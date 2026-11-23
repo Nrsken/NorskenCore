@@ -1,44 +1,13 @@
 --[[
-# Animation
+# Kaji animations
 
-* Animation helpers shared by Kaji's widgets and Core.
+Color tweens and a reject shake for Kaji's widgets, on Core.Animations
 
-Core files read `Core.Animations`.
+## Example
 
-# Animations APIs
-
-A! Creates a color animator for a frame, returning an animate(toR, toG, toB, toA) function and a setCurrent(r, g, b, a) function.
-API: Animations:CreateColorAnimator(frame, setter, initialColor, duration)
-* `frame`         -- Frame to animate.
-* `setter`        -- Function that applies the current color.
-* `initialColor`  -- Starting color value.
-* `duration`      -- Tween length in seconds, falls back to 0.15s if not provided.
-
-A! Creates a hover color animator for a frame, returning an animate(isHover) function and a setCurrent(r, g, b, a) function.
-API: Animations:CreateHoverColorAnimator(frame, setter, baseColor, hoverColor, duration)
-* `frame`         -- Frame to animate.
-* `setter`        -- Function that applies the current color.
-* `baseColor`     -- Resting color value.
-* `hoverColor`    -- Color used while hovered.
-* `duration`      -- Tween length in seconds, falls back to 0.15s if not provided.
-
-A! Shakes a frame horizontally once, used to reject invalid input.
-API: Animations:Wobble(frame)
-* `frame`         -- Frame to shake.
-
-## Examples
-
-local anim = Animations:CreateColorAnimator(frame, setter, {1, 0, 0, 1}, 0.2)
-anim(true)
-anim(false)
-
-local animHover = Animations:CreateHoverColorAnimator(frame, setter, {1, 0, 0, 1}, {0, 1, 0, 1}, 0.2)
-animHover(true)
-animHover(false)
-
-local animWobble = Animations:Wobble(frame)
-
---]]
+local animate = Animations:CreateHoverColorAnimator(frame, setter, baseColor, hoverColor)
+animate(true)
+]]
 
 ---@class NorskenCore
 local Core = select(2, ...)
@@ -56,20 +25,20 @@ local function EaseOutQuad(t)
     return 1 - (1 - t) * (1 - t)
 end
 
----Returns a function that tweens a color from an initial value to a target value over a duration, calling the provided setter with the current color each frame.
+---Tween a color to a target over a duration, the setter draws each step
 ---@param frame Frame
 ---@param setter fun(r: number, g: number, b: number, a: number)
----@param initialColor table {r,g,b} or {r,g,b,a}
+---@param initialColor number[]
 ---@param duration? number
 ---@return fun(toR: number, toG: number, toB: number, toA?: number) animate
 ---@return fun(r: number, g: number, b: number, a?: number) setCurrent
 function Animations:CreateColorAnimator(frame, setter, initialColor, duration)
     duration = duration or DEFAULT_DURATION
 
-    local curR = initialColor.r or initialColor[1]
-    local curG = initialColor.g or initialColor[2]
-    local curB = initialColor.b or initialColor[3]
-    local curA = initialColor.a or initialColor[4] or 1
+    local curR = initialColor[1]
+    local curG = initialColor[2]
+    local curB = initialColor[3]
+    local curA = initialColor[4] or 1
 
     local animGroup = frame:CreateAnimationGroup()
     animGroup:CreateAnimation('Animation'):SetDuration(duration)
@@ -78,7 +47,7 @@ function Animations:CreateColorAnimator(frame, setter, initialColor, duration)
     local toR, toG, toB, toA = curR, curG, curB, curA
 
     animGroup:SetScript('OnUpdate', function()
-        local progress = EaseOutQuad(animGroup:GetProgress() or 0)
+        local progress = EaseOutQuad(animGroup:GetProgress())
         curR = fromR + (toR - fromR) * progress
         curG = fromG + (toG - fromG) * progress
         curB = fromB + (toB - fromB) * progress
@@ -106,11 +75,11 @@ function Animations:CreateColorAnimator(frame, setter, initialColor, duration)
     return animate, setCurrent
 end
 
----Convenience wrapper over CreateColorAnimator, returns a setter(isHover) that tweens between a base and hover color.
+---Tween between a base and a hover color
 ---@param frame Frame
 ---@param setter fun(r: number, g: number, b: number, a: number)
----@param baseColor table
----@param hoverColor table
+---@param baseColor number[]
+---@param hoverColor number[]
 ---@param duration? number
 ---@return fun(isHover: boolean) animate
 ---@return fun(r: number, g: number, b: number, a?: number) setCurrent
@@ -119,18 +88,18 @@ function Animations:CreateHoverColorAnimator(frame, setter, baseColor, hoverColo
 
     local function applyHover(isHover)
         local color = isHover and hoverColor or baseColor
-        animate(color.r or color[1], color.g or color[2], color.b or color[3])
+        animate(color[1], color[2], color[3])
     end
 
     return applyHover, setCurrent
 end
 
----Shakes a frame horizontally once, used to reject invalid input.
+---Shake a frame sideways once, to reject invalid input
 ---@param frame Frame
 function Animations:Wobble(frame)
-    if frame._kaji_wobble and frame._kaji_wobble:IsPlaying() then return end
+    if frame.nuiWobble and frame.nuiWobble:IsPlaying() then return end
 
-    if not frame._kaji_wobble then
+    if not frame.nuiWobble then
         local animGroup = frame:CreateAnimationGroup()
         local stepDuration = WOBBLE_DURATION / #WOBBLE_OFFSETS
 
@@ -147,8 +116,8 @@ function Animations:Wobble(frame)
         reset:SetDuration(0.01)
         reset:SetOrder(#WOBBLE_OFFSETS + 1)
 
-        frame._kaji_wobble = animGroup
+        frame.nuiWobble = animGroup
     end
 
-    frame._kaji_wobble:Play()
+    frame.nuiWobble:Play()
 end

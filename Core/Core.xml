@@ -3,7 +3,9 @@
 
     <Script file='Init.lua' />
     <Script file='Pixel.lua' />
-    <Script file='Animations.lua' />
+    <Script file='Animations/Kaji.lua' />
+    <Script file='Animations/Presets.lua' />
+    <Script file='Animations/Animator.lua' />
     <Script file='Player.lua' />
     <Script file='Localization.lua' />
     <Include file='..\Locales\Locales.xml' />

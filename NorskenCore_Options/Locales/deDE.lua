@@ -293,4 +293,5 @@ L['Draw the tint over the bar instead of adding to it, so alpha reads as real op
 L['Test'] = "Test"
 L['On Show'] = "Beim Anzeigen"
 L['On Hide'] = "Beim Verbergen"
+L['Smoothing'] = "Glättung"
 L['Sound'] = "Sound"

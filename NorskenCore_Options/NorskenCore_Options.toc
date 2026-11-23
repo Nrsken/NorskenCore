@@ -20,3 +20,4 @@ GUI-AuraCards.lua
 GUI-AuraLook.lua
 GUI-TriggerEditor.lua
 GUI-Sounds.lua
+GUI-Animations.lua
