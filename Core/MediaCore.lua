@@ -329,11 +329,14 @@ function Core:SetSpark(texture, moduleDB, barHeight, override)
     end
 end
 
+-- What PlaySoundFile takes as a channel, in the options' order
+Core.SOUND_CHANNELS = { 'Master', 'SFX', 'Music', 'Ambience', 'Dialog' }
+
 ---@param name string LSM sound name or literal path
 ---@param channel string?
 function Core:PlaySafeSound(name, channel)
     local resolved = self:ResolveMediaPath('sound', name)
     if not resolved then return end
 
-    PlaySoundFile(resolved, channel or 'Master')
+    PlaySoundFile(resolved, channel or Core.SOUND_CHANNELS[1])
 end

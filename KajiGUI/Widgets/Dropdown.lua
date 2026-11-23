@@ -93,6 +93,28 @@ local SOLID_SPARK_WIDTH = 2
 local ACTION_SIZE = 14
 local ACTION_GAP = 6
 
+-- Every sound list plays an option without picking it, the list stays open to try the next
+---@type KajiGUIDropdownItemAction[]
+local SOUND_ACTIONS = {
+    {
+        icon = Core.Media.GUITextures .. 'audio-lines.png',
+        keepOpen = true,
+        onClick = function(value) Core:PlaySafeSound(value) end,
+    },
+}
+-- Core files load before the saved language is applied
+Core:OnLanguageSet(function()
+    SOUND_ACTIONS[1].tooltip = L['Play']
+end)
+
+---@param value any
+---@return KajiGUIDropdownItemAction[]?
+local function SoundActions(value)
+    if value ~= 'None' then
+        return SOUND_ACTIONS
+    end
+end
+
 local STANDARD_BACKDROP = { bgFile = Core.WhiteTexture, edgeFile = Core.WhiteTexture, edgeSize = 1 }
 local BORDER_ONLY_BACKDROP = { edgeFile = Core.WhiteTexture, edgeSize = 1 }
 
@@ -557,6 +579,7 @@ DropdownMixin.SetOptions = DropdownMixin.UpdateOptions
 ---@field disabled? boolean drawn faded, tooltip still shows, click does nothing
 ---@field color? number[] resting icon tint, textSecondary by default; hover is always the accent
 ---@field rotation? number radians
+---@field keepOpen? boolean the list stays open, for an action to try several options
 ---@field onClick fun(value: any) runs after the list starts closing
 
 ---Media mode: a sorted option list straight from LSM, with any explicit options kept in
@@ -1079,7 +1102,9 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
                 action._tooltip = def.tooltip
                 action._tooltipText = def.tooltipText
                 action._onClick = function()
-                    CloseDropdown()
+                    if not def.keepOpen then
+                        CloseDropdown()
+                    end
                     safecall(def.onClick, key)
                 end
                 action:ClearAllPoints()
@@ -1398,7 +1423,7 @@ function DropdownMixin:OnAcquire(parent, labelText, config)
         self._setSelectedPlaceholder()
     end
     self._callback = config.callback
-    self._itemActions = config.itemActions
+    self._itemActions = config.itemActions or (mediaType == 'sound' and SoundActions or nil)
 
     self:SetEnabled(true)
     self:SetAlpha(1)

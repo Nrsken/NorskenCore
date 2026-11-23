@@ -304,6 +304,7 @@ L['Borders'] = true
 L['Selection Colors'] = true
 L['Text Colors'] = true
 L['Conditions'] = true
+L['Play'] = true
 L['Tags'] = true
 L['New'] = true
 L['Settings'] = true

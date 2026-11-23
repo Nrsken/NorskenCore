@@ -300,3 +300,14 @@ L['Tint Color'] = true
 L['Opacity'] = true
 L['Leave empty for a flat color.'] = true
 L['Draw the tint over the bar instead of adding to it, so alpha reads as real opacity.'] = true
+L['Test'] = true
+L['On Show'] = true
+L['On Hide'] = true
+L['Sound'] = true
+
+-- Actions and animations
+L['Channel'] = true
+L['Master'] = true
+L['Sound Effects'] = true
+L['Music'] = true
+L['Ambience'] = true
