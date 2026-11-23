@@ -4,7 +4,8 @@
 * A compact square tick for dense grids and lists, drawn like the Checkbox knob: accent fill, checkmark
   and glow fade in when checked. An optional label sits to its right. The callback fires on the click.
 * `tristate = true` steps through off, must be and must not be: left click forward, right click back, the value is
-  nil, true or false. Must not be is a cross on the error colour and the label follows both.
+  nil, true or false. Must be is a tick on the success color, must not be a cross on the error color with
+  Not before the label, and the label takes the same color.
 * `align = 'CENTER'` centres the box in its share of the row, for matrix cells without a label.
 
 ## Examples
@@ -44,10 +45,11 @@ local safecall = Kaji.safecall
 local pixel = Core.Pixel
 
 local CreateFrame = CreateFrame
-local Mixin = Mixin
+local format = string.format
 local floor = math.floor
+local Mixin = Mixin
 
-local WIDGET_TYPE = "SlimCheckbox"
+local WIDGET_TYPE = 'SlimCheckbox'
 local BOX_SIZE = 16
 local LABEL_GAP = 6
 
@@ -56,16 +58,16 @@ local L = Core.L
 ---@param value boolean
 ---@return string
 local function DescribeValue(value)
-    return value and L["On"] or L["Off"]
+    return value and L['On'] or L['Off']
 end
 
 ---@param value boolean?
 ---@return string
 local function DescribeTriState(value)
     if value == nil then
-        return L["Off"]
+        return L['Off']
     end
-    return value and L["Must be"] or L["Must not be"]
+    return value and L['Must be'] or L['Must not be']
 end
 
 ---@class KajiGUISlimCheckboxMixin : Frame
@@ -74,6 +76,7 @@ end
 ---@field label FontString
 ---@field button Button
 ---@field _state boolean?
+---@field _labelText string
 ---@field _tristate boolean
 ---@field _hovered boolean
 ---@field _align 'LEFT'|'CENTER'
@@ -84,19 +87,29 @@ local SlimCheckboxMixin = {}
 function SlimCheckboxMixin:ApplyState(instant)
     local theme = self.gui.theme
     local state = self._state
-    -- kept through off, so a cross fades out as a cross
+    -- Kept through off, so a cross fades out as a cross
     if self._tristate and state ~= nil then
-        self.box:SetNegated(state == false)
+        self.box:SetTriState(state)
     end
     self.box:SetChecked(state ~= nil and (state or self._tristate), instant)
     self.box:SetHovered(self._hovered, instant)
 
     local text = state and theme.textPrimary or theme.textSecondary
     if self._tristate and state ~= nil then
-        text = state and theme.accent or theme.error
+        text = state and theme.success or theme.error
     end
+    self:WriteLabel()
     self.label:SetTextColor(text[1], text[2], text[3], 1)
     Kaji.PaintMixed(self, self.label)
+end
+
+-- Must not be reads as Not and the label
+function SlimCheckboxMixin:WriteLabel()
+    if self._tristate and self._state == false then
+        self.label:SetText(format(L['Not %s'], self._labelText))
+    else
+        self.label:SetText(self._labelText)
+    end
 end
 
 ---Left steps forward, right steps back: off, must be, must not be.
@@ -129,13 +142,13 @@ function SlimCheckboxMixin:LayoutContent(width)
     local mult = pixel.GetMult()
     local size = BOX_SIZE
     local x = 0
-    if self._align == "CENTER" and width and width > size then
+    if self._align == 'CENTER' and width and width > size then
         x = floor((width - size) / 2 / mult) * mult
     end
     local y = floor((self:GetHeight() - size) / 2 / mult) * mult
 
     self.box:ClearAllPoints()
-    self.box:NCSetPoint("TOPLEFT", self, "TOPLEFT", x, -y)
+    self.box:NCSetPoint('TOPLEFT', self, 'TOPLEFT', x, -y)
 end
 
 ---@param width number
@@ -196,15 +209,17 @@ function SlimCheckboxMixin:OnAcquire(parent, labelText, config)
         self._state = not config.mixed and config.value == true
     end
     self._hovered = false
-    self._align = config.align == "CENTER" and "CENTER" or "LEFT"
+    self._align = config.align == 'CENTER' and 'CENTER' or 'LEFT'
     self._callback = config.callback
 
-    self.label:SetText(labelText or "")
-    self.label:SetShown(labelText ~= nil and labelText ~= "")
+    -- Written before the notice, which measures it
+    self._labelText = labelText or ''
+    self:WriteLabel()
+    self.label:SetShown(labelText ~= nil and labelText ~= '')
     Kaji.SetTooltip(self, self.gui, labelText, config.tooltip)
     Kaji.SetNotice(self, self.gui, self.label, config.notice)
     Kaji.SetMixed(self, config.mixed, self._tristate and DescribeTriState or DescribeValue)
-    self.button:RegisterForClicks(self._tristate and "AnyUp" or "LeftButtonUp")
+    self.button:RegisterForClicks(self._tristate and 'AnyUp' or 'LeftButtonUp')
 
     self.button:EnableMouse(true)
     self.box:SetEnabled(true)
@@ -221,8 +236,9 @@ function SlimCheckboxMixin:OnRelease()
     self._state = false
     self._tristate = false
     self._hovered = false
-    self.box:SetNegated(false)
-    self.label:SetText("")
+    self.box:SetTriState(nil)
+    self._labelText = ''
+    self.label:SetText('')
     Kaji.ClearTooltip(self)
 end
 
@@ -239,44 +255,44 @@ end
 ---@field mixed? KajiGUIMixedEntry[] the things it edits disagree: unticked with a marked label, see Kaji.SetMixed
 
 Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
-    local row = CreateFrame("Frame", nil, gui._poolHost) --[[@as KajiGUISlimCheckbox]]
+    local row = CreateFrame('Frame', nil, gui._poolHost) --[[@as KajiGUISlimCheckbox]]
     row.gui = gui
 
     local box = Kaji.CreateTickBox(gui, row, BOX_SIZE)
     row.box = box
 
-    local label = row:CreateFontString(nil, "OVERLAY")
-    label:NCSetPoint("LEFT", box, "RIGHT", LABEL_GAP, 0)
-    label:NCSetPoint("RIGHT", row, "RIGHT", 0, 0)
-    label:SetJustifyH("LEFT")
+    local label = row:CreateFontString(nil, 'OVERLAY')
+    label:NCSetPoint('LEFT', box, 'RIGHT', LABEL_GAP, 0)
+    label:NCSetPoint('RIGHT', row, 'RIGHT', 0, 0)
+    label:SetJustifyH('LEFT')
     label:SetWordWrap(false)
-    gui:ApplyFont(label, "normal")
+    gui:ApplyFont(label, 'normal')
     row.label = label
 
     -- The whole share clicks, box and label as one, so a matrix cell is an easy target.
-    local button = CreateFrame("Button", nil, row)
+    local button = CreateFrame('Button', nil, row)
     button:SetAllPoints(row)
-    button:RegisterForClicks("LeftButtonUp")
+    button:RegisterForClicks('LeftButtonUp')
     row.button = button
 
     Mixin(row, SlimCheckboxMixin)
 
-    button:SetScript("OnClick", function(_, mouse)
+    button:SetScript('OnClick', function(_, mouse)
         row._mixed = nil -- ApplyState below repaints the label plain
         if row._tristate then
-            row:StepTriState(mouse == "RightButton")
+            row:StepTriState(mouse == 'RightButton')
         else
             row._state = not row._state
         end
         row:ApplyState()
         safecall(row._callback, row._state)
     end)
-    button:SetScript("OnEnter", function()
+    button:SetScript('OnEnter', function()
         row._hovered = true
         row:ApplyState()
         Kaji.ShowTooltip(row)
     end)
-    button:SetScript("OnLeave", function()
+    button:SetScript('OnLeave', function()
         row._hovered = false
         row:ApplyState()
         Kaji.HideTooltip()

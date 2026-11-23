@@ -928,7 +928,7 @@ end
 ---@class KajiTickBox : Frame, BackdropTemplate
 ---@field SetChecked fun(self: KajiTickBox, checked: boolean, instant?: boolean)
 ---@field SetHovered fun(self: KajiTickBox, hovered: boolean, instant?: boolean)
----@field SetNegated fun(self: KajiTickBox, negated: boolean) a cross on the error colour in place of the tick, for a tri-state's third state
+---@field SetTriState fun(self: KajiTickBox, state: boolean?) true a tick on success, false a cross on error, nil the accent
 ---@field Repaint fun(self: KajiTickBox) after a theme change
 ---@field SetEnabled fun(self: KajiTickBox, enabled: boolean) a disabled box keeps its fill but loses the glow
 
@@ -959,12 +959,17 @@ function Kaji.CreateTickBox(gui, parent, size)
     cross:NCDisablePixelSnap()
     cross:SetVertexColor(0, 0, 0, 1)
 
-    local progress, hovered, enabled, negated = 0, false, true, false
+    local progress, hovered, enabled = 0, false, true
+    local triState ---@type boolean?
 
-    -- One tween drives fill, mark and glow together; only its alpha channel is used.
+    -- One tween drives fill, mark and glow together, only its alpha channel is used
     local function Paint(_, _, _, p)
         progress = p
-        local color = negated and gui.theme.error or gui.theme.accent
+        local negated = triState == false
+        local color = gui.theme.accent
+        if triState ~= nil then
+            color = triState and gui.theme.success or gui.theme.error
+        end
         fill:SetColorTexture(color[1], color[2], color[3], p)
         check:SetAlpha(negated and 0 or p)
         cross:SetAlpha(negated and p or 0)
@@ -1008,8 +1013,8 @@ function Kaji.CreateTickBox(gui, parent, size)
         Paint(0, 0, 0, progress)
     end
 
-    function box:SetNegated(isNegated)
-        negated = isNegated
+    function box:SetTriState(state)
+        triState = state
         Paint(0, 0, 0, progress)
     end
 

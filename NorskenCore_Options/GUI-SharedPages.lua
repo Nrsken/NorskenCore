@@ -19,6 +19,20 @@ local CopyTable = CopyTable
 local Apply = Core.Enum.Apply
 local _G = _G
 
+-- Choice lists --
+
+---Dropdown options for a choice list an addon owns, labelled by the options
+---@param choices string[]
+---@param labels table<string, string>
+---@return { value: string, text: string }[]
+function Core.ChoiceOptions(choices, labels)
+    local options = {}
+    for index, value in ipairs(choices) do
+        options[index] = { value = value, text = labels[value] }
+    end
+    return options
+end
+
 -- Home page --
 
 local WELCOME_HEIGHT = 60

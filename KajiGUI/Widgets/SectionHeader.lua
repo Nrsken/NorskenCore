@@ -46,13 +46,13 @@ local SUMMARY_MIN = 24 -- narrower than this the summary would only be an ellips
 local TOOLTIP_OPTIONS = { anchor = "ANCHOR_TOP", x = 0, y = 4 }
 local HOVER_CLAIM_WINDOW = 0.05 -- how long a rebuilt row waits for OnEnter before it stops assuming the pointer
 
--- Right to left, so the rightmost action is the destructive one and the cluster keeps its order
--- however many of them a caller opts into.
+-- Right to left so Delete stays rightmost, a hint takes tooltip text in place of a callback
 local ACTIONS = {
-    { key = "onDelete",    texture = "crossCustomTexture",    color = "error",       size = 14,           rotation = 0,                  title = "Delete",    tooltipKey = "deleteTooltip" },
-    { key = "onDuplicate", texture = "duplicateTexture",      color = "textPrimary", size = 16,           rotation = 0,                  title = "Duplicate", tooltipKey = "duplicateTooltip" },
-    { key = "onMoveDown",  atlas = "channels-icon-arrowdown", rotation = 0,          title = "Move Down", tooltipKey = "moveDownTooltip" },
-    { key = "onMoveUp",    atlas = "channels-icon-arrowup",   rotation = mpi,        title = "Move Up",   tooltipKey = "moveUpTooltip" },
+    { key = 'onDelete',    texture = 'crossCustomTexture',    color = 'error',       size = 14,           rotation = 0,                  title = 'Delete',    tooltipKey = 'deleteTooltip' },
+    { key = 'onDuplicate', texture = 'duplicateTexture',      color = 'textPrimary', size = 16,           rotation = 0,                  title = 'Duplicate', tooltipKey = 'duplicateTooltip' },
+    { key = 'onMoveDown',  atlas = 'channels-icon-arrowdown', rotation = 0,          title = 'Move Down', tooltipKey = 'moveDownTooltip' },
+    { key = 'onMoveUp',    atlas = 'channels-icon-arrowup',   rotation = mpi,        title = 'Move Up',   tooltipKey = 'moveUpTooltip' },
+    { key = 'info',        texture = 'infoTexture',           color = 'textPrimary', size = 14,           rotation = 0,                  title = 'Info',      hint = true },
 }
 
 ---Atlas if the client still has one by that name, otherwise fall back to theme media so a button is
@@ -189,16 +189,19 @@ function SectionHeaderMixin:OnAcquire(parent, labelText, config)
     local x = -theme.paddingSmall
     for _, action in ipairs(ACTIONS) do
         local button = self.actions[action.key]
-        local callback = config[action.key]
-        local shown = callback ~= nil or inList and (action.key == "onMoveUp" or action.key == "onMoveDown")
+        local value = config[action.key]
+        local callback = not action.hint and value or nil
+        local shown = value ~= nil or inList and (action.key == 'onMoveUp' or action.key == 'onMoveDown')
 
         button:SetShown(shown)
         button._callback = callback
-        button._restAlpha = callback and ACTION_ALPHA or ACTION_ALPHA_INERT
+        button._restAlpha = value ~= nil and ACTION_ALPHA or ACTION_ALPHA_INERT
         button.icon:SetAlpha(button._restAlpha)
-        -- an inert slot lets clicks and hover through to the row
-        button:EnableMouse(callback ~= nil)
-        if callback then
+        -- An inert slot lets clicks and hover through to the row
+        button:EnableMouse(value ~= nil)
+        if action.hint and value then
+            Kaji.SetTooltip(button, self.gui, L[action.title], value, TOOLTIP_OPTIONS)
+        elseif callback then
             Kaji.SetTooltip(button, self.gui, L[action.title], config[action.tooltipKey], TOOLTIP_OPTIONS)
         else
             Kaji.ClearTooltip(button)
@@ -375,7 +378,7 @@ end)
 
 ---@param parent Frame
 ---@param labelText? string
----@param config? { collapsed?: boolean, summary?: string, notice?: KajiGUINotice, onToggle?: fun(), onMoveUp?: fun(), onMoveDown?: fun(), onDuplicate?: fun(), onDelete?: fun() }
+---@param config? { collapsed?: boolean, summary?: string, notice?: KajiGUINotice, onToggle?: fun(), onMoveUp?: fun(), onMoveDown?: fun(), onDuplicate?: fun(), onDelete?: fun(), info?: string }
 ---@return KajiGUISectionHeader
 function InstanceMixin:CreateSectionHeader(parent, labelText, config)
     return self:BuildWidget(WIDGET_TYPE, parent, labelText, config)

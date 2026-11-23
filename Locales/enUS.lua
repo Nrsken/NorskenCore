@@ -181,6 +181,7 @@ L["Spell Known"] = true
 L["Always Active"] = true
 L["General"] = true
 L["Has Pet"] = true
+L["Has Target"] = true
 L["Has Vehicle UI"] = true
 L["In Vehicle"] = true
 L["In War Mode"] = true

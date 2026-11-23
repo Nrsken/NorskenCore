@@ -86,7 +86,7 @@ local function CheckInstance(config)
     if not HasAnyEnabled(config.Types) then return true end
 
     local _, instanceType = IsInInstance()
-    instanceType = instanceType or "none"
+    instanceType = instanceType or 'none'
 
     if not config.Types[instanceType] then return false end
 
@@ -115,11 +115,11 @@ local function CheckGroup(config)
 
     local groupType
     if not inGroup then
-        groupType = "solo"
+        groupType = 'solo'
     elseif inRaid then
-        groupType = "raid"
+        groupType = 'raid'
     else
-        groupType = "party"
+        groupType = 'party'
     end
 
     if not config.Types[groupType] then return false end
@@ -169,23 +169,23 @@ local function ParseZones(text)
         include = { maps = {}, groups = {}, instances = {} },
         exclude = { maps = {}, groups = {}, instances = {} },
     }
-    for negate, prefix, id in text:gmatch("(%-?)(%a?)(%d+)") do
+    for negate, prefix, id in text:gmatch('(%-?)(%a?)(%d+)') do
         id = tonumber(id)
         prefix = prefix:lower()
-        local sets = negate == "-" and zones.exclude or zones.include
-        if prefix == "g" then
+        local sets = negate == '-' and zones.exclude or zones.include
+        if prefix == 'g' then
             sets.groups[id] = true
-        elseif prefix == "i" then
+        elseif prefix == 'i' then
             sets.instances[id] = true
-        elseif prefix == "" or prefix == "c" then
+        elseif prefix == '' or prefix == 'c' then
             sets.maps[id] = true
-            if prefix == "c" then
+            if prefix == 'c' then
                 for _, child in ipairs(GetMapChildrenInfo(id, nil, true) or {}) do
                     sets.maps[child.mapID] = true
                 end
             end
         end
-        if negate ~= "-" and (prefix == "" or prefix == "c" or prefix == "g" or prefix == "i") then zones.hasInclude = true end
+        if negate ~= '-' and (prefix == '' or prefix == 'c' or prefix == 'g' or prefix == 'i') then zones.hasInclude = true end
     end
     return zones
 end
@@ -209,7 +209,7 @@ local function CheckZone(config)
         zoneSets[text] = zones
     end
 
-    local mapID = GetBestMapForUnit("player")
+    local mapID = GetBestMapForUnit('player')
     local groupID = mapID and GetMapGroupID(mapID)
     local instanceID = select(8, GetInstanceInfo())
     if InZones(zones.exclude, mapID, groupID, instanceID) then return false end
@@ -284,13 +284,13 @@ end
 -- Race condition: any picked race, keyed by UnitRace's file name; none picked means any race.
 local function CheckRace(config)
     if not config or not config.Types or not HasAnyEnabled(config.Types) then return true end
-    local _, race = UnitRace("player")
+    local _, race = UnitRace('player')
     return config.Types[race] == true
 end
 
 -- Spell condition: the player's or the pet's spellbook, overrides included; answers are kept so an event can tell what changed.
 local knownSpells = {} ---@type table<number, boolean>
-local SPELL_EVENTS = { SPELLS_CHANGED = true, UNIT_PET = "player" }
+local SPELL_EVENTS = { SPELLS_CHANGED = true, UNIT_PET = 'player' }
 
 ---@param spellID number
 ---@return boolean
@@ -328,71 +328,78 @@ end
 local inEncounter = false
 
 local STATES = {
-    { key = "Always", label = "Always Active", read = function() return true end, triggerOnly = true },
-    { key = "InCombat", label = "In Combat", read = InCombat },
-    { key = "InEncounter", label = "In Encounter", read = function() return inEncounter end },
+    { key = 'Always', label = 'Always Active', read = function() return true end, triggerOnly = true },
+    { key = 'InCombat', label = 'In Combat', read = InCombat },
+    { key = 'InEncounter', label = 'In Encounter', read = function() return inEncounter end },
     {
-        key = "Alive",
-        label = "Alive",
-        read = function() return not UnitIsDeadOrGhost("player") end,
+        key = 'Alive',
+        label = 'Alive',
+        read = function() return not UnitIsDeadOrGhost('player') end,
         events = { PLAYER_DEAD = true, PLAYER_ALIVE = true, PLAYER_UNGHOST = true },
     },
-    { key = "WarMode", label = "In War Mode", read = IsWarModeActive, events = { PLAYER_FLAGS_CHANGED = "player" } },
+    { key = 'WarMode', label = 'In War Mode', read = IsWarModeActive, events = { PLAYER_FLAGS_CHANGED = 'player' } },
     {
-        key = "InPetBattle",
-        label = "In Pet Battle",
+        key = 'InPetBattle',
+        label = 'In Pet Battle',
         read = IsInPetBattle,
         events = { PET_BATTLE_OPENING_START = true, PET_BATTLE_CLOSE = true },
     },
     {
-        key = "InVehicle",
-        label = "In Vehicle",
-        read = function() return UnitInVehicle("player") end,
-        events = { UNIT_ENTERED_VEHICLE = "player", UNIT_EXITED_VEHICLE = "player" },
+        key = 'InVehicle',
+        label = 'In Vehicle',
+        read = function() return UnitInVehicle('player') end,
+        events = { UNIT_ENTERED_VEHICLE = 'player', UNIT_EXITED_VEHICLE = 'player' },
     },
     {
-        key = "VehicleUI",
-        label = "Has Vehicle UI",
-        read = function() return UnitHasVehicleUI("player") or HasOverrideActionBar() or HasVehicleActionBar() end,
+        key = 'VehicleUI',
+        label = 'Has Vehicle UI',
+        read = function() return UnitHasVehicleUI('player') or HasOverrideActionBar() or HasVehicleActionBar() end,
         events = { VEHICLE_UPDATE = true, UPDATE_VEHICLE_ACTIONBAR = true, UPDATE_OVERRIDE_ACTIONBAR = true },
     },
     {
         -- the control events are for taxis, UnitOnTaxi has no event of its own
-        key = "Skyriding",
-        label = "Skyriding",
+        key = 'Skyriding',
+        label = 'Skyriding',
         read = function()
             local _, canGlide = GetGlidingInfo()
-            return canGlide and not UnitOnTaxi("player")
+            return canGlide and not UnitOnTaxi('player')
         end,
         events = { PLAYER_CAN_GLIDE_CHANGED = true, PLAYER_CONTROL_LOST = true, PLAYER_CONTROL_GAINED = true },
     },
-    { key = "Mounted", label = "Mounted", read = IsMounted, events = { PLAYER_MOUNT_DISPLAY_CHANGED = true } },
+    { key = 'Mounted', label = 'Mounted', read = IsMounted, events = { PLAYER_MOUNT_DISPLAY_CHANGED = true } },
     {
-        key = "Restricted",
-        label = "Secret Restrictions Active",
+        key = 'Restricted',
+        label = 'Secret Restrictions Active',
         read = function() return Core:IsRestricted() end,
         events = { ADDON_RESTRICTION_STATE_CHANGED = true },
     },
-    { key = "Resting", label = "Resting", read = IsResting, events = { PLAYER_UPDATE_RESTING = true }, triggerOnly = true },
+    { key = 'Resting', label = 'Resting', read = IsResting, events = { PLAYER_UPDATE_RESTING = true }, triggerOnly = true },
     {
-        key = "HasPet",
-        label = "Has Pet",
-        read = function() return UnitExists("pet") and not UnitIsDead("pet") end,
-        events = { UNIT_PET = "player" },
+        key = 'HasPet',
+        label = 'Has Pet',
+        read = function() return UnitExists('pet') and not UnitIsDead('pet') end,
+        events = { UNIT_PET = 'player' },
         triggerOnly = true,
     },
     {
-        key = "Moving",
-        label = "Moving",
+        key = 'HasTarget',
+        label = 'Has Target',
+        read = function() return UnitExists('target') end,
+        events = { PLAYER_TARGET_CHANGED = true },
+        triggerOnly = true,
+    },
+    {
+        key = 'Moving',
+        label = 'Moving',
         read = IsPlayerMoving,
         events = { PLAYER_STARTED_MOVING = true, PLAYER_STOPPED_MOVING = true },
         triggerOnly = true,
     },
     {
-        key = "PvPFlagged",
-        label = "PvP Flagged",
-        read = function() return UnitIsPVP("player") end,
-        events = { PLAYER_FLAGS_CHANGED = "player" },
+        key = 'PvPFlagged',
+        label = 'PvP Flagged',
+        read = function() return UnitIsPVP('player') end,
+        events = { PLAYER_FLAGS_CHANGED = 'player' },
         triggerOnly = true,
     },
 }
@@ -467,18 +474,23 @@ local TALENT_EVENTS = {
 }
 
 -- What only a triggerOnly state reads: moving flips on every step, so these leave load alone.
-local STATE_ONLY_EVENTS = { PLAYER_STARTED_MOVING = true, PLAYER_STOPPED_MOVING = true, PLAYER_UPDATE_RESTING = true }
+local STATE_ONLY_EVENTS = {
+    PLAYER_STARTED_MOVING = true,
+    PLAYER_STOPPED_MOVING = true,
+    PLAYER_UPDATE_RESTING = true,
+    PLAYER_TARGET_CHANGED = true,
+}
 
 local function OnEvent(_, event, isInitialLogin)
-    if event == "PLAYER_REGEN_DISABLED" then
+    if event == 'PLAYER_REGEN_DISABLED' then
         inCombat = true
-    elseif event == "PLAYER_REGEN_ENABLED" then
+    elseif event == 'PLAYER_REGEN_ENABLED' then
         inCombat = false
-    elseif event == "ENCOUNTER_START" then
+    elseif event == 'ENCOUNTER_START' then
         inEncounter = true
-    elseif event == "ENCOUNTER_END" then
+    elseif event == 'ENCOUNTER_END' then
         inEncounter = false
-    elseif event == "PLAYER_ENTERING_WORLD" then
+    elseif event == 'PLAYER_ENTERING_WORLD' then
         -- hearthing out of a pull is the one way to leave without an ENCOUNTER_END
         inEncounter = IsEncounterInProgress()
         -- canGlide isn't settled yet on the first loading screen
@@ -491,17 +503,17 @@ local function OnEvent(_, event, isInitialLogin)
         FireStateCallbacks()
         return
     end
-    if event == "UNIT_PET" then
+    if event == 'UNIT_PET' then
         FireStateCallbacks()
     end
 
     -- SPELLS_CHANGED comes with every combat override swap, only a spell a condition asked about matters
-    if (event == "SPELLS_CHANGED" or event == "UNIT_PET") and not SpellsChanged() then return end
+    if (event == 'SPELLS_CHANGED' or event == 'UNIT_PET') and not SpellsChanged() then return end
 
     -- the talent config can still be missing on login, so a loading screen rescans too
-    local playerChanged = TALENT_EVENTS[event] or event == "PLAYER_SPECIALIZATION_CHANGED" or event == "PLAYER_ENTERING_WORLD"
+    local playerChanged = TALENT_EVENTS[event] or event == 'PLAYER_SPECIALIZATION_CHANGED' or event == 'PLAYER_ENTERING_WORLD'
     if playerChanged then talentsDirty = true end
-    local mapID = GetBestMapForUnit("player")
+    local mapID = GetBestMapForUnit('player')
     if ZONE_EVENTS[event] and mapID == lastMapID then return end
     lastMapID = mapID
     FireCallbacks(playerChanged == true)
@@ -511,20 +523,20 @@ local function SetupEventFrame()
     if eventFrame then return end
 
     -- a reload in combat starts here already in combat, before any REGEN event
-    inCombat = Core:InCombat() or UnitAffectingCombat("player")
+    inCombat = Core:InCombat() or UnitAffectingCombat('player')
     inEncounter = IsEncounterInProgress()
-    eventFrame = CreateFrame("Frame")
-    eventFrame:RegisterEvent("ENCOUNTER_START")
-    eventFrame:RegisterEvent("ENCOUNTER_END")
-    eventFrame:RegisterEvent("GROUP_ROSTER_UPDATE")
-    eventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
-    eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
-    eventFrame:RegisterEvent("PLAYER_REGEN_DISABLED")
-    eventFrame:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
+    eventFrame = CreateFrame('Frame')
+    eventFrame:RegisterEvent('ENCOUNTER_START')
+    eventFrame:RegisterEvent('ENCOUNTER_END')
+    eventFrame:RegisterEvent('GROUP_ROSTER_UPDATE')
+    eventFrame:RegisterEvent('PLAYER_ENTERING_WORLD')
+    eventFrame:RegisterEvent('PLAYER_REGEN_ENABLED')
+    eventFrame:RegisterEvent('PLAYER_REGEN_DISABLED')
+    eventFrame:RegisterEvent('PLAYER_SPECIALIZATION_CHANGED')
     for event in pairs(TALENT_EVENTS) do eventFrame:RegisterEvent(event) end
     for event in pairs(ZONE_EVENTS) do eventFrame:RegisterEvent(event) end
 
-    eventFrame:SetScript("OnEvent", OnEvent)
+    eventFrame:SetScript('OnEvent', OnEvent)
 end
 
 ---@param conditions table LoadConditions config with category tables
@@ -615,8 +627,8 @@ end
 ---@param fn fun(block: table)
 local function EachLoadBlock(saved, fn)
     for key, value in pairs(saved) do
-        if type(value) == "table" then
-            if (key == "LoadConditions" or key == "Load") and IsLoadBlock(value) then
+        if type(value) == 'table' then
+            if (key == 'LoadConditions' or key == 'Load') and IsLoadBlock(value) then
                 fn(value)
             else
                 EachLoadBlock(value, fn)
