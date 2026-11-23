@@ -613,7 +613,7 @@ function InstanceMixin:CreateContentHost(parent, opts)
     local function ShowBackButton(page)
         local first = page.cards[1]
         if not first then return end
-        first:HeaderButton({ texture = gui.theme.backTexture, size = 18, rotation = math.pi, tooltip = L['Back'], onClick = GoBack })
+        first:HeaderButton({ texture = gui.theme.backTexture, size = 18, tooltip = L['Back'], onClick = GoBack })
     end
 
     local function BuildPage(descriptor, tabId, itemKey, item)
