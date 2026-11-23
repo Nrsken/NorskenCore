@@ -1516,6 +1516,19 @@ function Anchors:Exit()
         activeAddon.GUI:CloseContextMenu()
     end
     HideGrid()
+    -- Pinned where they are, as what they track can hide or move while they fade
+    for _, overlay in pairs(Anchors.overlays) do
+        if overlay:IsShown() then
+            local left, bottom, width, height = scrubsecretvalues(overlay:GetRect())
+            overlay:ClearAllPoints()
+            if left and bottom and width and height then
+                overlay:SetPoint('BOTTOMLEFT', UIParent, 'BOTTOMLEFT', left, bottom)
+                overlay:SetSize(width, height)
+            else
+                overlay:Hide()
+            end
+        end
+    end
     FadeOverlays(0)
     keyHandler:Hide()
     eventHandler:UnregisterAllEvents()
