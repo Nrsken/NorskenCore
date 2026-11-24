@@ -57,9 +57,16 @@
 ---@field _contentH number
 
 ---@class NorskenCore.AnchorOverlay : Frame
----@field entry table the registry entry this overlay tracks
+---@field entry NorskenCore.AnchorEntry
 ---@field text FontString
+---@field fill Texture
+---@field edges Texture[]
+---@field animateFill fun(r: number, g: number, b: number, a?: number)
+---@field setFill fun(r: number, g: number, b: number, a?: number)
 ---@field isHovered boolean
 ---@field didDrag boolean
+---@field downX number the cursor at mouse down, in UIParent's units
+---@field downY number
+---@field area number? set while the boxes are stacked
 ---@field animateBorder fun(r: number, g: number, b: number, a?: number)
 ---@field fadeTo fun(alpha: number)

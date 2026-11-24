@@ -40,7 +40,12 @@
     <Script file='Dialog.lua' />
     <Script file='LoadConditions.lua' />
     <Script file='PreviewManager.lua' />
-    <Script file='Anchors.lua' />
+    <Script file='Anchors/Anchors.lua' />
+    <Script file='Anchors/Overlays.lua' />
+    <Script file='Anchors/Drag.lua' />
+    <Script file='Anchors/Session.lua' />
+    <Script file='Anchors/Panel.lua' />
+    <Script file='Anchors/Popup.lua' />
     <Script file='DynamicGroup.lua' />
     <Include file='..\KajiGUI\KajiGUI.xml' />
     <Script file='Addon.lua' />

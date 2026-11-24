@@ -1,0 +1,96 @@
+---@meta
+
+-- One system for every addon, the files in Core/Anchors share it through the _ fields
+
+---@class NorskenCore.Anchors
+---@field addon table the addon this handle belongs to, see NewAnchors
+---@field boxOnly boolean? its displays move in its window's box, it has no anchors mode
+---@field isActive boolean
+---@field registry table<string, NorskenCore.AnchorEntry>
+---@field overlays table<string, NorskenCore.AnchorOverlay>
+---@field snapshot table? key -> saved fields, what Undo All goes back to
+---@field selectedKey string?
+---@field hoverKey string?
+---@field boxKey string?
+---@field onlyModule table? the one module a view opened for
+---@field pointsOpen boolean?
+---@field suspended table[]?
+---@field _activeAddon table? the addon whose anchors or box show, only one addon's overlays exist at a time
+---@field _theme table? its theme, nil until the first Enter
+---@field _gridCenterX number
+---@field _gridCenterY number
+---@field _gridStep number
+---@field _addons table[]
+---@field _spareOverlays table<string, NorskenCore.AnchorOverlay>
+---@field _LAYOUT_SETTLE_DELAY number
+---@field _CreateFader fun(frame: Frame, duration?: number, onHidden?: fun(frame: Frame)): fun(toAlpha: number)
+---@field _GetTables fun(entry: NorskenCore.AnchorEntry): table?, table?
+---@field _Reapply fun(key: string)
+---@field _DefaultPosition fun(entry: NorskenCore.AnchorEntry): table[]?
+---@field _GetEntryFrame fun(entry: NorskenCore.AnchorEntry): Frame?
+---@field _NumPoints fun(frame: Frame): number?
+---@field _InView fun(entry: NorskenCore.AnchorEntry): boolean
+---@field _CreateGrid fun()
+---@field _ShowGrid fun()
+---@field _HideGrid fun()
+---@field _BuildGridLines fun()
+---@field _IsGridShown fun(): boolean?
+---@field _gridLinesX number[]
+---@field _gridLinesY number[]
+---@field _overlayHost Frame
+---@field _FadeOverlays fun(toAlpha: number)
+---@field _decorHost Frame
+---@field _PlaceRect fun(texture: Texture, left: number, bottom: number, right: number, top: number)
+---@field _StackOverlays fun()
+---@field _FormatOffset fun(value: number): string
+---@field _CancelDrag fun()
+---@field _DraggedKey fun(): string?
+---@field _HandleMouse fun(overlay: NorskenCore.AnchorOverlay)
+---@field _PlaceOverlays fun()
+---@field _ARROW_TEXTURE string
+---@field _GAP number
+---@field _BUTTON_HEIGHT number
+---@field _ARROWS NorskenCore.AnchorArrow[]
+---@field _NewStrip fun(gui: table, detach?: boolean): NorskenCore.AnchorsWindow
+---@field _MovedSinceOpen fun(key: string): boolean
+---@field _RevertKey fun(key: string)
+---@field _HidePanel fun()
+---@field _HidePopup fun()
+
+-- One of the four nudge arrows the keys card, the strip and the box share
+---@class NorskenCore.AnchorArrow
+---@field rotation number degrees
+---@field dx number
+---@field dy number
+---@field name string the English key of its name
+---@field pair 'row'|'column' which of the box's arrow pairs it sits in
+---@field point string its corner of that pair
+
+-- What Anchors:Register keeps for a key, its options with the defaults filled in
+---@class NorskenCore.AnchorEntry
+---@field key string
+---@field addon table
+---@field module NorskenCore.ModuleBase
+---@field frame Frame?
+---@field frameName string?
+---@field db (table|fun(module: table): table)?
+---@field positionKey string|fun(module: table): string
+---@field xKey string
+---@field yKey string
+---@field fromKey string
+---@field toKey string
+---@field fields string[] the four keys above, what a snapshot saves
+---@field defaultPath any[]|false|nil the keys down to its defaults, false once none were found
+---@field apply string|fun(module: table)
+---@field displayName string
+---@field guiPath string?
+---@field guiContext (string|table)?
+---@field overlayFrame Frame?
+---@field shown (fun(module: table): boolean)?
+---@field bounds (fun(module: table): number?, number?, number?, number?)?
+---@field locked (string|boolean)?
+---@field groups table<string, boolean>?
+
+---@class NorskenCore.AnchorsWindow : Frame
+---@field fader fun(alpha: number)
+---@field [string] any its widgets

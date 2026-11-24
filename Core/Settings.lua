@@ -138,8 +138,7 @@ local anchorsDefaults = {
         Snap = true,
         ArrowKeys = true,     -- anchors mode
         BoxArrowKeys = false, -- the box, up as long as its window
-        Help = false,         -- the panel's keys card
-        Show = {},   -- the Show group picked, per addon
+        Show = { ['*'] = 'all' }, -- The Show group picked, per addon
         Panels = {}, -- where each addon's panel was left
     },
 }
