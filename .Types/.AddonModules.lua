@@ -15,6 +15,6 @@
 ---@field SetEnabledState fun(self: NorskenCore.ModuleBase, state: boolean)
 
 ---@class AceModule : NorskenCore.ModuleBase
----@field ApplySettings fun(self: AceModule)
+---@field ApplySettings fun(self: AceModule, part: NorskenCore.Apply, ...: any)
 
 ---@class RestrictedModule : NorskenCore.ModuleBase, AceEvent-3.0

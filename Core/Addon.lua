@@ -2,7 +2,7 @@
 ---@field name string the addon's folder name, set by AceAddon
 ---@field GUI KajiGUIInstance
 ---@field Theme KajiTheme
----@field shortName string what follows Norsken in the addon's name, `UI` for NorskenUI
+---@field shortName string what follows Norsken in the addon's name, UI for NorskenUI
 ---@field Version string the TOC version, Development Version for a dev checkout
 ---@field Anchors NorskenCore.Anchors this addon's handle on the shared anchor system
 ---@field PreviewManager NorskenCore.PreviewManager
@@ -10,63 +10,65 @@
 local Core = select(2, ...)
 local L = Core.L
 
-local _G = _G
-local LibStub = LibStub
-local setmetatable = setmetatable
 local InCombatLockdown = InCombatLockdown
-local UnitGUID = UnitGUID
+local setmetatable = setmetatable
+local SlashCmdList = SlashCmdList
+local strlower = string.lower
 local format = string.format
 local tostring = tostring
-local ipairs, pairs = ipairs, pairs
+local UnitGUID = UnitGUID
+local LibStub = LibStub
+local ipairs = ipairs
+local unpack = unpack
+local pairs = pairs
 local print = print
-local strtrim, strlower = strtrim, strlower
-local SlashCmdList = SlashCmdList
+local _G = _G
 
 local GetAddOnMetadata = C_AddOns.GetAddOnMetadata
-local GetAddOnInfo = C_AddOns.GetAddOnInfo
 local IsAddOnLoaded = C_AddOns.IsAddOnLoaded
+local GetAddOnInfo = C_AddOns.GetAddOnInfo
 local EnableAddOn = C_AddOns.EnableAddOn
 local LoadAddOn = C_AddOns.LoadAddOn
 
-local LDBIcon = LibStub('LibDBIcon-1.0')
-
--- what every Norsken addon sets up the same way: identity, settings window, commands and launcher
-
--- the raw value stays English, exports and the version check carry it
-local DEV_VERSION = 'Development Version'
-local SHARED_OPTIONS = 'NorskenCore_Options'
-
--- Setup --
-
--- the saved half of a Kaji theme, copied into each addon's own store
+-- The saved half of a Kaji theme, copied into each addon's own store
 Core.ThemeDefaults = {
-    mode           = "preset",
-    selectedPreset = "NUI Neon",
+    mode           = 'preset',
+    selectedPreset = 'NUI Neon',
     customColors   = {},
     fontFace       = Core.Media.Fonts.Expressway,
     fontSizeNormal = 12,
     fontSizeSmall  = 12,
     fontSizeLarge  = 16,
-    fontOutline    = "OUTLINE",
+    fontOutline    = 'OUTLINE',
     fontShadow     = false,
-    windowOpacity  = 1, -- how solid the settings window is, 0.3-1
-    zoneContrast   = 1, -- spacing between the window zones' tones, 0.5-2
-    surfaceTint    = 1, -- how much of the base hue the surfaces carry, 0-3
+    windowOpacity  = 1, -- How solid the window is, 0.3-1
+    zoneContrast   = 1, -- Zone tone spacing, 0.5-2
+    surfaceTint    = 1, -- Base hue on surfaces, 0-3
 }
 
----An addon object reading Core through `__index`; what it stores itself stays its own.
+-- The raw value stays English, as exports and the version check carry it
+local DEV_VERSION = 'Development Version'
+local SHARED_OPTIONS = 'NorskenCore_Options'
+
+local LDBIcon = LibStub('LibDBIcon-1.0')
+
+-- Setup --
+
+---An addon object that reads Core through __index but keeps what it stores itself
 ---@param object table usually the addon's private table
 ---@param name string
----@param themeStore (fun(): table?)? the addon's saved theme, nil until its db exists; none keeps Kaji's defaults
+---@param themeStore (fun(): table?)? the saved theme, none keeps Kaji's defaults
 ---@param ... string AceAddon mixins
 ---@return table object
 function Core:NewAddon(object, name, themeStore, ...)
-    setmetatable(object, { __index = Core }) -- AceAddon copies an existing metatable, this one survives
+    -- AceAddon copies an existing metatable, so this one survives
+    setmetatable(object, { __index = Core })
     -- AceAddon's own annotation misses the form that takes an object
     ---@diagnostic disable-next-line: type-mismatch
     LibStub('AceAddon-3.0'):NewAddon(object, name, ...)
 
-    object.shortName = name:match('^Norsken(.+)$') -- NorskenUI -> UI, the grey half of the title
+    -- NorskenUI gives UI, the grey half of the title
+    object.shortName = name:match('^Norsken(.+)$')
 
     object.Version = GetAddOnMetadata(name, 'Version')
     if object.Version == '@project-version@' then
@@ -85,10 +87,10 @@ end
 
 -- Identity --
 
----The addon's title as the TOC shows it, `Norsken` in the theme colour and the rest grey.
+---The addon's title as the TOC shows it, Norsken in the theme color and the rest grey
 ---@return string
 function Core:GetTitle()
-    return self.GUI:ColorText('Norsken') .. '|cffb3b3b3' .. self.shortName .. '|r'
+    return self.GUI:ColorText('Norsken') .. self:ColorText(self.shortName, self.Theme.textSecondary)
 end
 
 ---@return string
@@ -106,7 +108,7 @@ end
 
 -- Options --
 
----The settings window lives in the LoadOnDemand `<addon>_Options`, loaded the first time it's opened.
+-- Loads the addon's LoadOnDemand options the first time its window opens
 ---@param addon table
 ---@return boolean loaded
 local function LoadOptions(addon)
@@ -119,12 +121,12 @@ local function LoadOptions(addon)
         return false
     end
 
-    -- a disabled options folder would leave the command doing nothing, so turn it back on for this character
+    -- A disabled folder would leave the command doing nothing
     local guid = UnitGUID('player')
     EnableAddOn(SHARED_OPTIONS, guid)
     EnableAddOn(options, guid)
 
-    -- the TOC only lists the shared parts as optional (see Bootstrap.lua), which doesn't load a LoadOnDemand addon
+    -- The TOC lists the shared parts as optional, which doesn't load a LoadOnDemand addon
     for _, folder in ipairs({ SHARED_OPTIONS, options }) do
         local loaded, failure = LoadAddOn(folder)
         if not loaded then
@@ -133,8 +135,8 @@ local function LoadOptions(addon)
         end
     end
 
-    -- folders from different releases mixed together break in odd ways, so say so up front
-    -- raw TOC values on both sides: Version shows a dev checkout as Development Version
+    -- Folders from different releases mixed together break in odd ways, so say so up front
+    -- Raw TOC values, since Version reads Development Version on a dev checkout
     local version = GetAddOnMetadata(options, 'Version')
     local addonVersion = GetAddOnMetadata(addon.name, 'Version')
     if version ~= addonVersion then
@@ -143,11 +145,11 @@ local function LoadOptions(addon)
     return true
 end
 
----Open the settings window, on a page when given one.
+---Open the settings window, on a page when given one
 ---@param pageId string?
----@param context table? { tabId, itemKey } inside that page
+---@param context KajiGUIPageTarget?
 function Core:OpenOptions(pageId, context)
-    -- loading builds the whole window, which waits until combat is over
+    -- Loading builds the whole window, which waits until combat is over
     if InCombatLockdown() then
         self:Print(L['Options will open after combat ends.'])
         self:RunWhenSafe(function()
@@ -175,9 +177,9 @@ function Core:ToggleOptions()
     end
 end
 
----Wipe the saved window position and size and snap the open window back to its defaults.
+---Wipe the saved window position and size and snap the open window back to its defaults
 function Core:ResetGUIState()
-    -- rebuilt rather than nil'd, AceDB only refills defaults on load
+    -- Rebuilt rather than nil'd, as AceDB only refills defaults on load
     self.db.global.GUIState = { frame = {} }
     if self.GUIFrame then
         self.GUIFrame:ResetPosition()
@@ -188,10 +190,10 @@ end
 
 -- Commands --
 
--- what every addon's slash command answers to; anything else, nothing included, toggles the window
+-- Shared slash words, anything else or nothing toggles the window
 local COMMANDS = {
     anchors = function(addon)
-        -- moved in its own window
+        -- A box only addon moves its displays in its settings window
         if addon.Anchors.boxOnly then
             addon:ToggleOptions()
         else
@@ -201,7 +203,7 @@ local COMMANDS = {
     reset = function(addon) addon:ResetGUIState() end,
 }
 
----The addon's slash commands with the shared words, plus any of its own.
+---The addon's slash commands with the shared words, plus any of its own
 ---@param slashes string[] e.g. { '/nui', '/norskenui' }
 ---@param own table<string, fun(addon: table)>? extra words, lowercase
 function Core:RegisterCommands(slashes, own)
@@ -213,7 +215,7 @@ function Core:RegisterCommands(slashes, own)
     end
 
     SlashCmdList[key] = function(input)
-        local command = strlower(strtrim(input or ''))
+        local command = strlower(input)
         local handler = (own and own[command]) or COMMANDS[command]
         if handler then
             handler(addon)
@@ -223,11 +225,11 @@ function Core:RegisterCommands(slashes, own)
     end
 end
 
----The addon's section in the game's Keybindings list, titled as the addon list titles it.
----Its Bindings.xml names the section with category="BINDING_HEADER_<ADDON NAME>".
+---The addon's section in the game's Keybindings list, titled as the addon list titles it
+---Its Bindings.xml names the section with category="BINDING_HEADER_<ADDON NAME>"
 ---@param labels table<string, string> binding name -> the locale key of what the list calls it
 function Core:RegisterBindings(labels)
-    -- the list reads these on our ADDON_LOADED, which can come before the language is set
+    -- The list reads these on our ADDON_LOADED, which can come before the language is set
     _G['BINDING_HEADER_' .. self.name:upper()] = GetAddOnMetadata(self.name, 'Title')
     local function Name()
         for name, key in pairs(labels) do
@@ -240,8 +242,8 @@ end
 
 -- Launcher --
 
----Minimap button and broker launcher: the Norsken mark in the accent. Called again with
----another table (a profile switch), it moves the button onto that one.
+---Minimap button and broker launcher with the Norsken mark in the accent color
+---Called again with a new table, as on a profile switch, the button moves onto it
 ---@param db table where the button keeps its position and hidden state
 function Core:RegisterLauncher(db)
     if self.launcherDB then
@@ -272,19 +274,20 @@ function Core:RegisterLauncher(db)
             end
         end,
         OnTooltipShow = function(tooltip)
+            local r, g, b = unpack(addon.Theme.textSecondary)
             tooltip:AddLine(addon:GetTitle())
-            tooltip:AddLine(L['Left-Click to open options'], 0.70, 0.70, 0.70)
+            tooltip:AddLine(L['Left-Click to open options'], r, g, b)
             if not addon.Anchors.boxOnly then
-                tooltip:AddLine(L['Right-Click to toggle anchors'], 0.70, 0.70, 0.70)
+                tooltip:AddLine(L['Right-Click to toggle anchors'], r, g, b)
             end
-            tooltip:AddLine(L['Middle-Click to reset the options window position'], 0.70, 0.70, 0.70)
+            tooltip:AddLine(L['Middle-Click to reset the options window position'], r, g, b)
         end,
     }
     local launcher = LibStub('LibDataBroker-1.1'):NewDataObject(self.name, data)
     ---@cast db LibDBIcon.button.DB
     LDBIcon:Register(self.name, launcher, db)
 
-    -- each field set recolours the button
+    -- Each field set recolors the button
     self.GUI:OnThemeChanged(function(theme)
         launcher.iconR, launcher.iconG, launcher.iconB = theme.accent[1], theme.accent[2], theme.accent[3]
     end)
