@@ -96,13 +96,13 @@ local SUPPORT_ICON = 21 -- the prompt's icon, as big as the footer's
 -- each site's brand colour tints its footer icon and glow, the prompt's icon and the name in the prompt's title;
 -- sized to look alike as the header's are: the full circle and solid shapes smaller, the thin cup larger, width the drawn shape's
 local SUPPORT_LINKS = {
-    { text = 'Twitch', title = L['Support My %s'], icon = 'twitchv2W', size = 20, width = 18, color = 'ff9146ff', link = 'www.twitch.tv/norskenwow' },
-    { text = 'Discord', title = L['Join My %s'], icon = 'discordv2W', size = 21, width = 21, color = 'ff5865f2', link = 'https://discord.com/invite/23bS8pHfuX' },
+    { text = 'Twitch',  title = L['Support My %s'],    icon = 'twitchv2W',  size = 20, width = 18, color = 'ff9146ff', link = 'www.twitch.tv/norskenwow' },
+    { text = 'Discord', title = L['Join My %s'],       icon = 'discordv2W', size = 21, width = 21, color = 'ff5865f2', link = 'https://discord.com/invite/23bS8pHfuX' },
     -- each addon has its own repo, its name ends the link and leads the title
-    { text = 'GitHub', title = L['View %s on %s'], icon = 'github2W', size = 19, width = 19, color = 'ffffffff', link = 'https://github.com/Nrsken/', repo = true },
-    { text = 'Ko-fi', title = L['Support Me on %s'], icon = 'kofiW', size = 22, width = 22, color = 'ffff6433', link = 'https://ko-fi.com/norskenwow' },
+    { text = 'GitHub',  title = L['View %s on %s'],    icon = 'github2W',   size = 19, width = 19, color = 'ffffffff', link = 'https://github.com/Nrsken/',               repo = true },
+    { text = 'Ko-fi',   title = L['Support Me on %s'], icon = 'kofiW',      size = 22, width = 22, color = 'ffff6433', link = 'https://ko-fi.com/norskenwow' },
     -- PayPal's lighter blue, its navy doesn't show on the dark footer
-    { text = 'PayPal', title = L['Support Me on %s'], icon = 'paypalW', size = 19, width = 15, color = 'ff009cde', link = 'https://streamelements.com/norskenwow/tip' },
+    { text = 'PayPal',  title = L['Support Me on %s'], icon = 'paypalW',    size = 19, width = 15, color = 'ff009cde', link = 'https://streamelements.com/norskenwow/tip' },
 }
 
 ---The window's footer: the Twitch, Discord, GitHub, Ko-fi and PayPal buttons, each opening its link to copy, then the addon's
@@ -110,7 +110,6 @@ local SUPPORT_LINKS = {
 ---@param window table
 ---@param addon table the addon whose window it is, its prompt shows the link
 function Shared:AddSupportFooter(window, addon)
-
     for _, site in ipairs(SUPPORT_LINKS) do
         local color = CreateColorFromHexString(site.color)
         local rgb = { color:GetRGB() }
@@ -142,7 +141,7 @@ function Shared:AddSupportFooter(window, addon)
             end,
         })
     end
-    window:SetFooterText(addon.slashCommand)
+    window:SetFooterText(addon.slashCommand .. ' . ' .. addon.slashCommand .. ' reset')
 end
 
 ---Where to report a bug, the last card on a home page.
@@ -240,14 +239,14 @@ local DispelColorTypes = {
 }
 
 local formatOptions = {
-    { key = '%0.1f',                        text = L['Tenths (2.4)'] },
-    { key = '%0.1fs',                       text = L['Tenths with s (2.4s)'] },
-    { key = '%d',                           text = L['Seconds (7)'] },
-    { key = '%ds',                          text = L['Seconds with s (7s)'] },
+    { key = '%0.1f',                     text = L['Tenths (2.4)'] },
+    { key = '%0.1fs',                    text = L['Tenths with s (2.4s)'] },
+    { key = '%d',                        text = L['Seconds (7)'] },
+    { key = '%ds',                       text = L['Seconds with s (7s)'] },
     { key = Core.MINUTES_SECONDS_FORMAT, text = L['Minutes and Seconds (2:10)'] },
-    { key = '%dm',                          text = L['Minutes (3m)'] },
-    { key = '%dh',                          text = L['Hours (2h)'] },
-    { key = '%dd',                          text = L['Days (3d)'] },
+    { key = '%dm',                       text = L['Minutes (3m)'] },
+    { key = '%dh',                       text = L['Hours (2h)'] },
+    { key = '%dd',                       text = L['Days (3d)'] },
 }
 
 -- rebuilt before the change goes out, so every addon redraws with the new ones
@@ -758,11 +757,11 @@ end
 function Shared:RegisterGlobalPage(gui, addon, open, extra)
     globalOpeners[gui] = open
     local items = {
-        { type = 'label', key = 'general', text = L['General'] },
-        { key = 'globalFonts', text = L['Fonts'] },
-        { key = 'globalTextures', text = L['Textures'] },
+        { type = 'label',                  key = 'general',          text = L['General'] },
+        { key = 'globalFonts',             text = L['Fonts'] },
+        { key = 'globalTextures',          text = L['Textures'] },
         { key = Shared.DURATION_TEXT_ITEM, text = L['Duration Text'] },
-        { key = 'globalLanguage', text = L['Language'] },
+        { key = 'globalLanguage',          text = L['Language'] },
     }
     local builds = {
         globalFonts = function(page) Shared:BuildFonts(page) end,
@@ -783,9 +782,9 @@ function Shared:RegisterGlobalPage(gui, addon, open, extra)
     -- the harvest skips card titles, so each item's name is a term of its own and opens it
     local search = {
         { text = L['Use Global Font'], itemKey = 'globalFonts' },
-        { text = L['Theme Mode'], itemKey = THEME_ITEM },
-        { text = L['Copy From'], itemKey = THEME_ITEM },
-        { text = L['Reset Custom'], itemKey = THEME_ITEM },
+        { text = L['Theme Mode'],      itemKey = THEME_ITEM },
+        { text = L['Copy From'],       itemKey = THEME_ITEM },
+        { text = L['Reset Custom'],    itemKey = THEME_ITEM },
     }
     for _, item in ipairs(items) do
         if item.type ~= 'label' then
