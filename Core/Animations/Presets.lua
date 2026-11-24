@@ -15,15 +15,35 @@ local sin = math.sin
 local pairs = pairs
 local PI = math.pi
 
+-- What a preset's build makes on the group and its configure sets
+---@class NorskenCore.AnimationFadeParts
+---@field fade Alpha
+
+---@class NorskenCore.AnimationSlideParts : NorskenCore.AnimationFadeParts
+---@field moves Translation[]
+
+---@class NorskenCore.AnimationScaleParts : NorskenCore.AnimationFadeParts
+---@field scale Scale
+
+---@class NorskenCore.AnimationStepParts
+---@field jump Translation
+---@field steps Translation[]
+
+---@class NorskenCore.AnimationCurveParts : NorskenCore.AnimationStepParts
+---@field fade Alpha
+
+---@alias NorskenCore.AnimationParts NorskenCore.AnimationFadeParts|NorskenCore.AnimationStepParts|Animation[]
+
 ---@class NorskenCore.AnimationPreset
----@field defaults table<string, any>
----@field build fun(group: AnimationGroup): table
----@field configure fun(parts: table, slot: NorskenCore.AnimationSlot, rest: number)
+---@field defaults NorskenCore.AnimationPresetDefaults
+---@field build fun(group: AnimationGroup): NorskenCore.AnimationParts
+---@field configure fun(parts: NorskenCore.AnimationParts, slot: NorskenCore.AnimationSlot, rest: number)
 ---@field scales boolean? Never on text or an aura button
 ---@field size (fun(p: number, slot: NorskenCore.AnimationSlot): number, number, number)? Width, height, alpha
 ---@field uniform boolean? width and height move together
 
 -- A new slot starts here, picking a preset writes that preset's defaults over it
+---@type NorskenCore.AnimationSlot
 Core.ANIMATION_SLOT_TEMPLATE = {
     Preset = 'none',
     Duration = 0.4,
@@ -40,15 +60,19 @@ Core.ANIMATION_TEMPLATE = {
     Finish = CopyTable(Core.ANIMATION_SLOT_TEMPLATE),
 }
 
+---@type NorskenCore.AnimationPhase[]
 Core.ANIMATION_PHASES = { 'Start', 'Main', 'Finish' }
 
+---@type SmoothingType[]
 Core.ANIMATION_SMOOTHING = { 'NONE', 'IN', 'OUT', 'IN_OUT' }
 
 -- In the order the WA style lists them
+---@type string[]
 local IN_OUT = {
     'none', 'bounce', 'fade', 'shrink', 'grow', 'slidebottom', 'slideleft', 'slideright', 'slidetop', 'spiral',
     'starshake',
 }
+---@type NorskenCore.AnimationPresetLists
 Core.ANIMATION_PRESETS = {
     Start = IN_OUT,
     Main = { 'none', 'flash', 'bounce', 'flip', 'pulse', 'shake', 'spin', 'spiral' },
@@ -61,10 +85,11 @@ local SQUEEZED = 0.02
 
 -- Parts --
 
+---@generic T: Animation
 ---@param group AnimationGroup
----@param kind string
+---@param kind `T`
 ---@param count number
----@return Animation[]
+---@return T[]
 local function Create(group, kind, count)
     local anims = {}
     for order = 1, count do
@@ -104,7 +129,11 @@ end
 ---@param wide boolean
 ---@return fun(p: number, slot: NorskenCore.AnimationSlot): number, number, number
 local function SqueezeSize(wide)
-    return function(p, slot)
+    return
+    ---@param p number
+    ---@param slot NorskenCore.AnimationSlot
+    ---@return number, number, number
+    function(p, slot)
         local quarter = floor(p * 4)
         if quarter > 3 then
             quarter = 3
@@ -144,11 +173,13 @@ end
 -- Each takes the progress and gives an offset at distance 1, ending at the resting spot
 
 ---@param p number
+---@return number, number
 local function BounceIn(p)
     return 0, abs(sin(p * 3.5 * PI)) * (1 - p)
 end
 
 ---@param p number
+---@return number, number
 local function SpiralIn(p)
     local angle = p * 3 * PI
     return (1 - p) * cos(angle), (1 - p) * sin(angle)
@@ -156,6 +187,7 @@ end
 
 -- Spokes of a star, shrinking in to the resting spot
 ---@param p number
+---@return number, number
 local function StarIn(p)
     local angle = floor(p * STAR_SPOKES + 0.5) * 0.8 * PI
     return (1 - p) * cos(angle), (1 - p) * sin(angle)
@@ -163,6 +195,7 @@ end
 
 -- A loop that ends where it began
 ---@param p number
+---@return number, number
 local function SpiralLoop(p)
     local angle = (p + 0.25) * 2 * PI
     return cos(angle) * cos(angle * 2), abs(cos(angle)) * sin(angle * 2)
@@ -174,7 +207,7 @@ local CURVES = { bounce = BounceIn, spiral = SpiralIn, starshake = StarIn }
 -- They share one order and start one after another, so a fade runs across the whole curve
 ---@param group AnimationGroup
 ---@param count number
----@return table parts
+---@return NorskenCore.AnimationStepParts
 local function BuildSteps(group, count)
     local jump = group:CreateAnimation('Translation') ---@type Translation
     jump:SetOrder(1)
@@ -189,7 +222,7 @@ local function BuildSteps(group, count)
     return { jump = jump, steps = steps }
 end
 
----@param parts table
+---@param parts NorskenCore.AnimationStepParts
 ---@param curve fun(p: number): number, number
 ---@param reverse boolean the curve run backwards, leaving the resting spot
 ---@param slot NorskenCore.AnimationSlot
@@ -226,7 +259,7 @@ local CURVE_POINTS = 24
 local function InOutPresets(phase)
     local into = phase == 'Start'
     -- An Alpha animation replaces the region's own alpha, so it runs to the resting one
-    ---@param parts table
+    ---@param parts NorskenCore.AnimationFadeParts|NorskenCore.AnimationCurveParts
     ---@param slot NorskenCore.AnimationSlot
     ---@param rest number
     local function Fade(parts, slot, rest)
@@ -237,9 +270,12 @@ local function InOutPresets(phase)
         end
     end
 
+    ---@type table<string, NorskenCore.AnimationPreset>
     local presets = {
         fade = {
             defaults = { Duration = 0.25, Alpha = 0 },
+            ---@param group AnimationGroup
+            ---@return NorskenCore.AnimationFadeParts
             build = function(group) return { fade = Create(group, 'Alpha', 1)[1] } end,
             configure = Fade,
         },
@@ -248,6 +284,8 @@ local function InOutPresets(phase)
     for key, step in pairs(SLIDES) do
         presets[key] = {
             defaults = { Duration = 0.25, Distance = 50, Alpha = 0 },
+            ---@param group AnimationGroup
+            ---@return NorskenCore.AnimationSlideParts
             build = function(group)
                 local moves = Create(group, 'Translation', into and 2 or 1)
                 -- Same order, so the jump adds to the move instead of going first
@@ -256,6 +294,9 @@ local function InOutPresets(phase)
                 end
                 return { moves = moves, fade = Create(group, 'Alpha', 1)[1] }
             end,
+            ---@param parts NorskenCore.AnimationSlideParts
+            ---@param slot NorskenCore.AnimationSlot
+            ---@param rest number
             configure = function(parts, slot, rest)
                 local x, y = step[1] * slot.Distance, step[2] * slot.Distance
                 local moves = parts.moves
@@ -281,12 +322,17 @@ local function InOutPresets(phase)
         presets[key] = {
             defaults = { Duration = 0.25, Scale = from, Alpha = 0 },
             scales = true,
+            ---@param group AnimationGroup
+            ---@return NorskenCore.AnimationScaleParts
             build = function(group)
                 return { scale = Create(group, 'Scale', 1)[1], fade = Create(group, 'Alpha', 1)[1] }
             end,
+            ---@param parts NorskenCore.AnimationScaleParts
+            ---@param slot NorskenCore.AnimationSlot
+            ---@param rest number
             configure = function(parts, slot, rest)
                 local size = max(slot.Scale, SQUEEZED)
-                local scale = parts.scale ---@type Scale
+                local scale = parts.scale
                 scale:SetScaleFrom(into and size or 1, into and size or 1)
                 scale:SetScaleTo(into and 1 or size, into and 1 or size)
                 scale:SetDuration(slot.Duration)
@@ -294,6 +340,9 @@ local function InOutPresets(phase)
                 Fade(parts, slot, rest)
             end,
             uniform = true,
+            ---@param p number
+            ---@param slot NorskenCore.AnimationSlot
+            ---@return number, number, number
             size = function(p, slot)
                 local size = max(slot.Scale, SQUEEZED)
                 local eased = Ease(slot.Smoothing, p)
@@ -310,11 +359,16 @@ local function InOutPresets(phase)
                 Distance = key == 'spiral' and 100 or 50,
                 Alpha = 0,
             },
+            ---@param group AnimationGroup
+            ---@return NorskenCore.AnimationCurveParts
             build = function(group)
-                local parts = BuildSteps(group, key == 'starshake' and STAR_SPOKES or CURVE_POINTS)
+                local parts = BuildSteps(group, key == 'starshake' and STAR_SPOKES or CURVE_POINTS) ---@type NorskenCore.AnimationCurveParts
                 parts.fade = Create(group, 'Alpha', 1)[1]
                 return parts
             end,
+            ---@param parts NorskenCore.AnimationCurveParts
+            ---@param slot NorskenCore.AnimationSlot
+            ---@param rest number
             configure = function(parts, slot, rest)
                 SetSteps(parts, curve, not into, slot)
                 Fade(parts, slot, rest)
@@ -327,10 +381,10 @@ end
 -- Main --
 
 -- Two steps rather than BOUNCE, which flashes a bigger copy at the turnaround
----@param parts table
+---@param parts Scale[]
 ---@param slot NorskenCore.AnimationSlot
 local function ConfigurePulse(parts, slot)
-    local grow, shrink = parts[1], parts[2] ---@type Scale, Scale
+    local grow, shrink = parts[1], parts[2]
     grow:SetScale(slot.Scale, slot.Scale)
     shrink:SetScale(1 / slot.Scale, 1 / slot.Scale)
     for _, anim in ipairs(parts) do
@@ -339,7 +393,7 @@ local function ConfigurePulse(parts, slot)
     end
 end
 
----@param parts table
+---@param parts Alpha[]
 ---@param slot NorskenCore.AnimationSlot
 ---@param rest number
 local function ConfigureFlash(parts, slot, rest)
@@ -352,7 +406,7 @@ end
 
 local SHAKE_STEPS = { 1, -2, 1 }
 
----@param parts table
+---@param parts Translation[]
 ---@param slot NorskenCore.AnimationSlot
 local function ConfigureShake(parts, slot)
     for index, anim in ipairs(parts) do
@@ -363,10 +417,10 @@ local function ConfigureShake(parts, slot)
 end
 
 -- Up easing out, down easing in, so it lands like a ball
----@param parts table
+---@param parts Translation[]
 ---@param slot NorskenCore.AnimationSlot
 local function ConfigureBounce(parts, slot)
-    local up, down = parts[1], parts[2] ---@type Translation, Translation
+    local up, down = parts[1], parts[2]
     up:SetOffset(0, slot.Distance)
     up:SetSmoothing('OUT')
     down:SetOffset(0, -slot.Distance)
@@ -379,11 +433,13 @@ end
 -- Not a turn, the width or height squeezes to nothing and back twice a loop
 -- Steps compound like Pulse's, so each scales from where the last one left it
 ---@param wide boolean
----@return fun(parts: table, slot: NorskenCore.AnimationSlot)
+---@return fun(parts: Scale[], slot: NorskenCore.AnimationSlot)
 local function Squeeze(wide)
-    return function(parts, slot)
+    return
+    ---@param parts Scale[]
+    ---@param slot NorskenCore.AnimationSlot
+    function(parts, slot)
         for index, anim in ipairs(parts) do
-            ---@cast anim Scale
             local by = index % 2 == 1 and SQUEEZED or 1 / SQUEEZED
             anim:SetScale(wide and by or 1, wide and 1 or by)
             anim:SetDuration(slot.Duration / 4)
@@ -397,23 +453,29 @@ end
 -- The loop runs long and wide, so it needs short steps to read as a curve
 local LOOP_POINTS = 120
 
----@type table<string, table<string, NorskenCore.AnimationPreset>>
+---@type table<NorskenCore.AnimationPhase, table<string, NorskenCore.AnimationPreset>>
 local PRESETS = {
     Start = InOutPresets('Start'),
     Main = {
         flash = {
             defaults = { Duration = 0.5, Alpha = 0.5 },
+            ---@param group AnimationGroup
+            ---@return Alpha[]
             build = function(group) return Create(group, 'Alpha', 2) end,
             configure = ConfigureFlash,
         },
         bounce = {
             defaults = { Duration = 0.6, Distance = 6 },
+            ---@param group AnimationGroup
+            ---@return Translation[]
             build = function(group) return Create(group, 'Translation', 2) end,
             configure = ConfigureBounce,
         },
         flip = {
             defaults = { Duration = 1, Smoothing = 'NONE' },
             scales = true,
+            ---@param group AnimationGroup
+            ---@return Scale[]
             build = function(group) return Create(group, 'Scale', 4) end,
             configure = Squeeze(false),
             size = SqueezeSize(false),
@@ -421,6 +483,8 @@ local PRESETS = {
         pulse = {
             defaults = { Duration = 0.8, Scale = 1.25 },
             scales = true,
+            ---@param group AnimationGroup
+            ---@return Scale[]
             build = function(group) return Create(group, 'Scale', 2) end,
             configure = ConfigurePulse,
             uniform = true,
@@ -428,19 +492,27 @@ local PRESETS = {
         },
         shake = {
             defaults = { Duration = 0.5, Distance = 10 },
+            ---@param group AnimationGroup
+            ---@return Translation[]
             build = function(group) return Create(group, 'Translation', 3) end,
             configure = ConfigureShake,
         },
         spin = {
             defaults = { Duration = 1, Smoothing = 'NONE' },
             scales = true,
+            ---@param group AnimationGroup
+            ---@return Scale[]
             build = function(group) return Create(group, 'Scale', 4) end,
             configure = Squeeze(true),
             size = SqueezeSize(true),
         },
         spiral = {
             defaults = { Duration = 6, Distance = 100 },
+            ---@param group AnimationGroup
+            ---@return NorskenCore.AnimationStepParts
             build = function(group) return BuildSteps(group, LOOP_POINTS) end,
+            ---@param parts NorskenCore.AnimationStepParts
+            ---@param slot NorskenCore.AnimationSlot
             configure = function(parts, slot) SetSteps(parts, SpiralLoop, false, slot) end,
         },
     },
@@ -448,16 +520,16 @@ local PRESETS = {
 }
 
 ---What picking a preset writes over a slot
----@param phase 'Start'|'Main'|'Finish'
+---@param phase NorskenCore.AnimationPhase
 ---@param preset string
----@return table<string, any>?
+---@return NorskenCore.AnimationPresetDefaults?
 function Core:GetAnimationPresetDefaults(phase, preset)
     local def = PRESETS[phase][preset]
     return def and def.defaults
 end
 
 ---Whether a preset scales, which a text or an aura button can't take
----@param phase 'Start'|'Main'|'Finish'
+---@param phase NorskenCore.AnimationPhase
 ---@param preset string
 ---@return boolean
 function Core:AnimationPresetScales(phase, preset)
@@ -466,7 +538,7 @@ function Core:AnimationPresetScales(phase, preset)
 end
 
 ---How a scaling preset sizes its region partway through, nil for one that doesn't scale
----@param phase 'Start'|'Main'|'Finish'
+---@param phase NorskenCore.AnimationPhase
 ---@param preset string
 ---@return (fun(p: number, slot: NorskenCore.AnimationSlot): number, number, number)? size
 ---@return boolean uniform width and height move together, so a frame's scale can play it smoothly
@@ -481,7 +553,7 @@ end
 ---The region's group for this phase and preset, set to the slot's values, nil for no preset
 ---Groups can't be destroyed, so a region keeps one per preset and reconfigures it
 ---@param region Region
----@param phase 'Start'|'Main'|'Finish'
+---@param phase NorskenCore.AnimationPhase
 ---@param slot NorskenCore.AnimationSlot
 ---@param rest number? the region's own alpha, which fades run to, 1 by default
 ---@return AnimationGroup?
@@ -489,7 +561,7 @@ function Core:GetAnimationGroup(region, phase, slot, rest)
     local def = PRESETS[phase][slot.Preset]
     if not def then return end
 
-    local cache = region.nuiAnimations
+    local cache = region.nuiAnimations ---@type table<string, NorskenCore.AnimationEntry>?
     if not cache then
         cache = {}
         region.nuiAnimations = cache

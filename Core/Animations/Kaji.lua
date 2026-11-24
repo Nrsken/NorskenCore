@@ -21,6 +21,8 @@ local DEFAULT_DURATION = 0.15
 local WOBBLE_OFFSETS = { -6, 5, -4, 3, -2, 1 }
 local WOBBLE_DURATION = 0.4
 
+---@param t number
+---@return number
 local function EaseOutQuad(t)
     return 1 - (1 - t) * (1 - t)
 end
@@ -60,6 +62,10 @@ function Animations:CreateColorAnimator(frame, setter, initialColor, duration)
         setter(curR, curG, curB, curA)
     end)
 
+    ---@param newR number
+    ---@param newG number
+    ---@param newB number
+    ---@param newA number?
     local function animate(newR, newG, newB, newA)
         animGroup:Stop()
         fromR, fromG, fromB, fromA = curR, curG, curB, curA
@@ -67,6 +73,10 @@ function Animations:CreateColorAnimator(frame, setter, initialColor, duration)
         animGroup:Play()
     end
 
+    ---@param r number
+    ---@param g number
+    ---@param b number
+    ---@param a number?
     local function setCurrent(r, g, b, a)
         animGroup:Stop()
         curR, curG, curB, curA = r, g, b, a or curA
@@ -86,6 +96,7 @@ end
 function Animations:CreateHoverColorAnimator(frame, setter, baseColor, hoverColor, duration)
     local animate, setCurrent = self:CreateColorAnimator(frame, setter, baseColor, duration)
 
+    ---@param isHover boolean
     local function applyHover(isHover)
         local color = isHover and hoverColor or baseColor
         animate(color[1], color[2], color[3])

@@ -142,6 +142,7 @@ end
 
 -- Animator --
 
+---@type table<NorskenCore.AnimationPhase, 'start'|'main'|'finish'>
 local PLAYERS = { Start = 'start', Main = 'main', Finish = 'finish' }
 
 ---@alias NorskenCore.AnimationPlayer AnimationGroup|NorskenCore.AnimationTrack
@@ -155,7 +156,7 @@ local PLAYERS = { Start = 'start', Main = 'main', Finish = 'finish' }
 ---@field restWidth number the region's size as the subscriber gave it, 0 until SetRestSize
 ---@field restHeight number
 ---@field settings NorskenCore.AnimationSettings?
----@field tracks table<string, NorskenCore.AnimationTrack> one per phase, made the first time it scales
+---@field tracks table<NorskenCore.AnimationPhase, NorskenCore.AnimationTrack> one per phase, made the first time it scales
 ---@field start NorskenCore.AnimationPlayer?
 ---@field main NorskenCore.AnimationPlayer?
 ---@field finish NorskenCore.AnimationPlayer?
@@ -181,7 +182,7 @@ end
 
 -- Tuned to the region's alpha as it starts, so one already playing is never changed mid-run
 ---@param animator NorskenCore.Animator
----@param phase 'Start'|'Main'|'Finish'
+---@param phase NorskenCore.AnimationPhase
 local function Play(animator, phase)
     local track = animator.tracks[phase]
     if track and animator[PLAYERS[phase]] == track then
@@ -356,7 +357,7 @@ end
 
 ---Hand an aura button its Start and Main, which the game plays whenever its aura shows
 ---Only an aura display's style may call this, the button is off limits anywhere else
----@param button table native AuraButton
+---@param button NorskenCore.AuraButton
 ---@param settings NorskenCore.AnimationSettings
 function Core:ApplyAuraButtonAnimations(button, settings)
     -- Re-applying stops a shown button's loop, so only a real change gets past here
