@@ -931,8 +931,7 @@ function InstanceMixin:CreateContentHost(parent, opts)
 
     ---Builds and shows the page registered under id.
     ---@param id string
-    ---@param target? table { tabId?, itemKey?, subItemKey? } a search result's context, so the shown page opens
-    --- on the tab / sidebar item that owns the matched widget. Consumed once by the initial show.
+    ---@param target? KajiGUIPageTarget
     function host:ShowPage(id, target)
         local descriptor = gui._pages and gui._pages[id]
 

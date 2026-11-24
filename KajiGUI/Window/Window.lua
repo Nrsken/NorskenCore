@@ -443,7 +443,7 @@ end
 ---Mirrors what selecting the entry in the sidebar does, so external navigation also
 ---expands the owning header rather than selecting an entry that stays hidden.
 ---@param id string
----@param target? table optional page target, e.g. { tabId = ..., itemKey = ... }
+---@param target? KajiGUIPageTarget
 function WindowMixin:ShowPage(id, target)
     self._currentId = id
     if self.content then self.content:ShowPage(id, target) end
