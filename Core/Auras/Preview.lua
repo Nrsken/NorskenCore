@@ -5,26 +5,33 @@ local Core = select(2, ...)
 local AuraPreview = {}
 Core.AuraPreview = AuraPreview
 
-local max, floor, ceil = math.max, math.floor, math.ceil
-local ipairs, pairs = ipairs, pairs
 local CreateFrame = CreateFrame
-local tsort = table.sort
+local CopyTable = CopyTable
+local tostring = tostring
+local floor = math.floor
 local GetTime = GetTime
+local sort = table.sort
+local ceil = math.ceil
+local ipairs = ipairs
+local max = math.max
 local Mixin = Mixin
+local pairs = pairs
 local next = next
 
 local CreateDurationTextBinding = C_DurationUtil.CreateDurationTextBinding
 local CreateDuration = C_DurationUtil.CreateDuration
 local GetSpellTexture = C_Spell.GetSpellTexture
 local GetSpellName = C_Spell.GetSpellName
+local NewTicker = C_Timer.NewTicker
 
 local IconStyle = Enum.CustomAuraButtonDispelTypeTextureStyle.Icon
-local Filters = AuraUtil.AuraFilters
-
-local FALLBACK_ICON = 136243
-local TICK = 0.1
+local FlowLayoutAxis = AnchorUtil.FlowLayoutAxis
+local FlowDirection = AnchorUtil.FlowDirection
+local AuraFilters = AuraUtil.AuraFilters
 
 -- Preview Data --
+
+local FALLBACK_ICON = 136243
 
 local DEBUFF_SPELLS = {
     Magic   = 589,    -- Shadow Word: Pain
@@ -36,7 +43,7 @@ local DEBUFF_SPELLS = {
     None    = 115804, -- Mortal Wounds
 }
 
--- Buffs the player will recognise, so a buff display previews with its own class's spells.
+-- Buffs the player will recognize, so a buff display previews with its own class's spells
 local CLASS_BUFF_SPELLS = {
     DEATHKNIGHT = { 48707, 48792, 55233, 49028, 51271 },
     DEMONHUNTER = { 187827, 198589, 258920, 196718 },
@@ -53,7 +60,7 @@ local CLASS_BUFF_SPELLS = {
     WARRIOR     = { 6673, 871, 12975, 97462 },
 }
 
--- cycled per slot so the count text, the swipe and the full color ramp all show at once
+-- Cycled per slot so the count text, the swipe and the full color ramp all show at once
 local TIMINGS = {
     { duration = 30,   stacks = 0 },
     { duration = 12,   stacks = 3 },
@@ -65,18 +72,9 @@ local TIMINGS = {
     { duration = 1800, stacks = 0 },
 }
 
--- The dispel types a preview can show, in the order they are cycled through.
+-- The dispel types a preview can show, in the order they are cycled through
 local HARMFUL_DISPELS = { 'Magic', 'Curse', 'Disease', 'Poison', 'Bleed', 'None' }
 local HELPFUL_DISPELS = { 'Magic', 'None', 'Enrage' }
-
--- Dispel icon atlases used by the skin, so the preview can match.
-local DISPEL_ICON_ATLASES = {
-    Magic   = 'RaidFrame-Icon-DebuffMagic',
-    Curse   = 'RaidFrame-Icon-DebuffCurse',
-    Disease = 'RaidFrame-Icon-DebuffDisease',
-    Poison  = 'RaidFrame-Icon-DebuffPoison',
-    Bleed   = 'RaidFrame-Icon-DebuffBleed',
-}
 
 local iconCache = {}
 
@@ -86,15 +84,16 @@ local function SpellIcon(spellID)
     local icon = iconCache[spellID]
     if not icon then
         icon = GetSpellTexture(spellID)
+        -- Not cached while the client still has nothing for it
         if icon then
-            iconCache[spellID] = icon -- not cached while the client still has nothing for it
+            iconCache[spellID] = icon
         end
     end
     return icon or FALLBACK_ICON
 end
 
----Dispel types a branch narrows to, keeping only the ones that have a color to draw with.
----@param includeDispelTypes table?
+-- Dispel types a branch narrows to, keeping only the ones that have a color to draw with
+---@param includeDispelTypes table<string, true>?
 ---@return string[]?
 local function BranchDispels(includeDispelTypes)
     if not includeDispelTypes then return nil end
@@ -109,21 +108,21 @@ local function BranchDispels(includeDispelTypes)
     end
 
     if types then
-        tsort(types)
+        sort(types)
     end
     return types
 end
 
----Spell IDs a filter narrows to, when that's exactly one branch of whitelisted spells:
----the closest a preview gets to the real display, so it wins over the fallback tables.
----@param branch table?
+-- Spell IDs a filter narrows to when that's exactly one branch of whitelisted spells
+-- It's the closest a preview gets to the real display, so it wins over the fallback tables
+---@param branch NorskenCore.AuraCompiledBranch?
 ---@return number[]?
 local function BranchSpells(branch)
     local candidates = branch and branch.candidateFilters
     local include = candidates and candidates.includeSpellIDs
     if not include then return nil end
 
-    -- the global blocklist is merged into every branch, so an excluded spell never shows live
+    -- An excluded spell never shows live, so the preview leaves it out too
     local exclude = candidates.excludeSpellIDs
     local spells
     for spellID in pairs(include) do
@@ -133,34 +132,30 @@ local function BranchSpells(branch)
         end
     end
 
-    -- includeSpellIDs is a set, so the preview sorts it to stay stable across rebuilds
+    -- The include list is a set, so the preview sorts it to stay stable across rebuilds
     if spells then
-        tsort(spells)
+        sort(spells)
     end
     return spells
 end
 
----What one display previews: its icons, their dispel types and which way round they read.
----@param branches table[]? compiled filter branches
+-- What one display previews, its icons, their dispel types and which way round they read
+---@param branches NorskenCore.AuraCompiledBranch[]
 ---@return number[]? spells nil to pick icons from the dispel type instead
 ---@return string[] dispels
 ---@return boolean harmful
 local function ResolveDisplay(branches)
-    -- helpful only when every branch is, so a multi-branch buff filter previews as buffs;
-    -- only a spec branch carries its base type, a bare HELPFUL/HARMFUL is the filter string
-    local harmful = true
-    if branches and branches[1] then
-        harmful = false
-        for _, entry in ipairs(branches) do
-            if (entry.type or entry.filterString) ~= Filters.Helpful then
-                harmful = true
-                break
-            end
+    -- Helpful only when every branch is, so a multi-branch buff filter previews as buffs
+    local harmful = false
+    for _, entry in ipairs(branches) do
+        if entry.type ~= AuraFilters.Helpful then
+            harmful = true
+            break
         end
     end
 
-    -- a filter's own spells and dispel types only read clearly when it narrows to one branch
-    local branch = branches and #branches == 1 and branches[1] or nil
+    -- A filter's own spells and dispel types only read clearly when it narrows to one branch
+    local branch = #branches == 1 and branches[1] or nil
     local spells = BranchSpells(branch)
     local dispels = BranchDispels(branch and branch.candidateFilters and branch.candidateFilters.includeDispelTypes)
 
@@ -172,7 +167,7 @@ end
 ---@return number[]? classSpells
 local function ClassSpells(spells, harmful)
     if spells or harmful then return nil end
-    return CLASS_BUFF_SPELLS[Core.MyClass] or CLASS_BUFF_SPELLS.PRIEST
+    return CLASS_BUFF_SPELLS[Core.MyClass]
 end
 
 ---@param spells number[]?
@@ -188,25 +183,30 @@ local function EntrySpell(spells, classSpells, dispel, slot)
         return classSpells[(slot - 1) % #classSpells + 1]
     end
 
-    -- harmful with no whitelist: the icon follows the dispel type, matching the border
+    -- Harmful with no whitelist, so the icon follows the dispel type to match the border
     return DEBUFF_SPELLS[dispel] or DEBUFF_SPELLS.None
 end
 
----Fill in one display's fake auras, reusing the entry tables so a rebuild allocates nothing.
----@param state table
+-- Fill in one display's fake auras, reusing the entry tables so a rebuild allocates nothing
+---@param state AuraPreviewState
 local function BuildEntries(state)
     local branches = Core:GetTriggerBranches(state.filter)
     local spells, dispels, harmful = ResolveDisplay(branches)
     local classSpells = ClassSpells(spells, harmful)
 
-    -- a display styling each trigger apart shares its dummies out, each with its own spells
+    -- A display styling each trigger apart shares its dummies out, each with its own spells
     local split = state.config.skin ~= nil and #branches > 1
     local own
     if split then
         own = {}
         for b, branch in ipairs(branches) do
             local branchSpells, branchDispels, branchHarmful = ResolveDisplay({ branch })
-            own[b] = { spells = branchSpells, dispels = branchDispels, harmful = branchHarmful, classSpells = ClassSpells(branchSpells, branchHarmful) }
+            own[b] = {
+                spells = branchSpells,
+                dispels = branchDispels,
+                harmful = branchHarmful,
+                classSpells = ClassSpells(branchSpells, branchHarmful)
+            }
         end
     end
 
@@ -221,12 +221,13 @@ local function BuildEntries(state)
             entries[index] = entry
         end
 
-        local slot = index - leadCount -- the lead runs its own spells, the rest carry on from one
+        -- The lead runs its own spells, the rest carry on from one
+        local slot = index - leadCount
         local timing = TIMINGS[(index - 1) % #TIMINGS + 1]
         local branchIndex = 1
         local entrySpells, entryDispels, entryHarmful, entryClassSpells = spells, dispels, harmful, classSpells
         if split then
-            -- spread so every trigger gets a share while there are enough, the remainder one each
+            -- Spread so every trigger gets a share while there are enough, the remainder one each
             branchIndex = floor((index - 1) * #branches / state.count) + 1
             local resolved = own[branchIndex]
             entrySpells, entryDispels, entryHarmful, entryClassSpells = resolved.spells, resolved.dispels, resolved.harmful, resolved.classSpells
@@ -270,49 +271,65 @@ local function BlankFontString(fontString)
     fontString:SetTextColor(1, 1, 1, 1)
 end
 
----@param frame Frame
----@param create function the frame's own constructor, captured before it is replaced
----@param blank fun(region: any)
----@return table pool
-local function CreatePool(frame, create, blank)
-    local pool = { regions = {}, index = 0 }
+---@class AuraPreviewPool
+---@field frame Frame
+---@field create function the frame's own constructor, captured before it is replaced
+---@field blank fun(region: any)
+---@field regions (Texture|FontString)[]
+---@field index number
+local PoolMixin = {}
 
-    function pool:Reset()
-        for _, region in ipairs(self.regions) do
-            region:Hide()
-        end
-        self.index = 0
+function PoolMixin:Reset()
+    for _, region in ipairs(self.regions) do
+        region:Hide()
     end
+    self.index = 0
+end
 
-    function pool:Take(layer, subLayer)
-        self.index = self.index + 1
+---@param layer string?
+---@param subLayer number?
+---@return any region
+function PoolMixin:Take(layer, subLayer)
+    self.index = self.index + 1
 
-        local region = self.regions[self.index]
-        if not region then
-            region = create(frame, nil, layer, nil, subLayer)
-            self.regions[self.index] = region
-            return region
-        end
-
-        region:ClearAllPoints()
-        region:SetDrawLayer(layer or 'ARTWORK', subLayer)
-        region:SetAlpha(1)
-        blank(region)
-        region:Show()
+    local region = self.regions[self.index]
+    if not region then
+        region = self.create(self.frame, nil, layer, nil, subLayer)
+        self.regions[self.index] = region
         return region
     end
 
-    return pool
+    region:ClearAllPoints()
+    region:SetDrawLayer(layer or 'ARTWORK', subLayer)
+    region:SetAlpha(1)
+    self.blank(region)
+    region:Show()
+    return region
+end
+
+-- The frame's own constructors, swapped for these so a reskin reuses its regions
+---@param frame Frame
+---@param layer string?
+---@param subLayer number?
+local function TakeTexture(frame, _, layer, _, subLayer)
+    return frame.nuiPools[1]:Take(layer, subLayer)
+end
+
+---@param frame Frame
+---@param layer string?
+---@param subLayer number?
+local function TakeFontString(frame, _, layer, _, subLayer)
+    return frame.nuiPools[2]:Take(layer, subLayer)
 end
 
 ---@param frame Frame
 local function PoolRegions(frame)
-    local textures = CreatePool(frame, frame.CreateTexture, BlankTexture)
-    local fontStrings = CreatePool(frame, frame.CreateFontString, BlankFontString)
-
-    frame.nuiPools = { textures, fontStrings }
-    frame.CreateTexture = function(_, _, layer, _, subLayer) return textures:Take(layer, subLayer) end
-    frame.CreateFontString = function(_, _, layer, _, subLayer) return fontStrings:Take(layer, subLayer) end
+    frame.nuiPools = {
+        Mixin({ frame = frame, create = frame.CreateTexture, blank = BlankTexture, regions = {}, index = 0 }, PoolMixin),
+        Mixin({ frame = frame, create = frame.CreateFontString, blank = BlankFontString, regions = {}, index = 0 }, PoolMixin),
+    }
+    frame.CreateTexture = TakeTexture
+    frame.CreateFontString = TakeFontString
 end
 
 ---@param frame Frame
@@ -324,26 +341,49 @@ end
 
 -- Dummy buttons --
 
+-- Dispel icon atlases used by the skin, so the preview can match
+local DISPEL_ICON_ATLASES = {
+    Magic   = 'RaidFrame-Icon-DebuffMagic',
+    Curse   = 'RaidFrame-Icon-DebuffCurse',
+    Disease = 'RaidFrame-Icon-DebuffDisease',
+    Poison  = 'RaidFrame-Icon-DebuffPoison',
+    Bleed   = 'RaidFrame-Icon-DebuffBleed',
+}
+
+-- One part AddDispelTypeTexture was handed
+---@class AuraPreviewDispel
+---@field texture Texture
+---@field options NorskenCore.AuraDispelTextureOptions
+
+---@class NorskenCore.AuraDummyButton
 local DummyMixin = {}
 
+---@param texture Texture
 function DummyMixin:SetIcon(texture)
     self.nuiIcon = texture
 end
 
+---@param cooldown Cooldown
 function DummyMixin:SetDurationCooldown(cooldown)
     self.nuiCooldown = cooldown
 end
 
+---@param fontString FontString
+---@param options NorskenCore.AuraCountOptions?
 function DummyMixin:SetApplicationCount(fontString, options)
     self.nuiCount = fontString
     self.nuiCountFormatter = options and options.formatter
 end
 
+---@param fontString FontString
+---@param options NorskenCore.AuraDurationTextOptions?
 function DummyMixin:SetDurationText(fontString, options)
     self.nuiTime = fontString
     self.nuiTimeOptions = options
 end
 
+---@param texture Texture
+---@param options NorskenCore.AuraDispelTextureOptions?
 function DummyMixin:AddDispelTypeTexture(texture, options)
     local index = self.nuiDispelCount + 1
     self.nuiDispelCount = index
@@ -354,7 +394,7 @@ function DummyMixin:AddDispelTypeTexture(texture, options)
         self.nuiDispel[index] = slot
     end
 
-    -- copied, as the game copies them: the caller reuses one table for every part
+    -- Copied as the game copies them, since the caller reuses one table for every part
     slot.texture, slot.options = texture, CopyTable(options)
 end
 
@@ -370,6 +410,7 @@ function DummyMixin:ClearDurationText()
     self.nuiTime, self.nuiTimeOptions = nil, nil
 end
 
+---@param fontString FontString
 function DummyMixin:SetSpellName(fontString)
     self.nuiName = fontString
 end
@@ -378,6 +419,8 @@ function DummyMixin:ClearSpellName()
     self.nuiName = nil
 end
 
+---@param fontString FontString
+---@param options NorskenCore.AuraCasterNameOptions?
 function DummyMixin:SetCasterName(fontString, options)
     self.nuiCaster, self.nuiCasterOptions = fontString, options
 end
@@ -390,28 +433,30 @@ function DummyMixin:ClearDispelTypeTextures()
     self.nuiDispelCount = 0
 end
 
--- A fake aura never reaches its pandemic window.
+-- A fake aura never reaches its pandemic window
+---@param region Region
 function DummyMixin:AddPandemicRegion(region)
     region:SetAlpha(0)
 end
 
--- a stand-in never shows a tooltip, hides in combat or cancels the aura
+-- A stand-in never shows a tooltip, hides in combat or cancels the aura
 function DummyMixin:SetTooltipAnchorPoint() end
 
 function DummyMixin:SetHideTooltipInCombat() end
 
 function DummyMixin:SetCancelAuraButtons() end
 
----@param display Frame
+---@param display AuraPreviewFrame
 ---@param index number
----@return table button
+---@return NorskenCore.AuraDummyButton button
 local function AcquireButton(display, index)
-    local button = display.buttons[index]
-    if button then
-        return button
+    local existing = display.buttons[index]
+    if existing then
+        return existing
     end
 
-    button = CreateFrame('Button', nil, display)
+    ---@type NorskenCore.AuraDummyButton
+    local button = CreateFrame('Button', nil, display)
     Mixin(button, DummyMixin)
     button.nuiDispel, button.nuiDispelCount = {}, 0
     PoolRegions(button)
@@ -420,8 +465,8 @@ local function AcquireButton(display, index)
     return button
 end
 
----Clear whatever the previous pass left on a dummy, so a rebuild starts from bare regions.
----@param button table
+-- Clear whatever the previous pass left on a dummy, so a rebuild starts from bare regions
+---@param button NorskenCore.AuraDummyButton
 local function ResetDummy(button)
     ResetPools(button)
 
@@ -429,31 +474,32 @@ local function ResetDummy(button)
     button.nuiTime, button.nuiTimeOptions, button.nuiName = nil, nil, nil
     button.nuiCaster, button.nuiCasterOptions = nil, nil
     button.nuiDispelCount = 0
-    -- its dispel parts start over too, so ApplyAuraLook mustn't think they're still held
+
+    -- Its dispel parts start over too, so ApplyAuraLook mustn't think they're still held
     local entry = button.nuiAuraEntry
     if entry then
         entry.refs.dispelBound = nil
     end
 end
 
----Settle a drawn dummy: anything that asked for duration text gets a live binding.
----@param button table
+-- Settle a drawn dummy, anything that asked for duration text gets a live binding
+---@param button NorskenCore.AuraDummyButton
 local function FinishDummy(button)
-    button:EnableMouse(false) -- a dummy sits under the mover, it must never take the click
+    -- A dummy sits under the mover, it must never take the click
+    button:EnableMouse(false)
 
     if button.nuiCooldown then
         button.nuiCooldown:Show()
     end
 
-    if button.nuiTime and CreateDurationTextBinding then
+    if button.nuiTime then
         local binding = button.nuiBinding
         if not binding then
             binding = CreateDurationTextBinding()
             button.nuiBinding = binding
         end
 
-        -- as a real button's SetDurationText does (CustomAuraButtonSharedMixin), so the text
-        -- matches down to the colour codes
+        -- As a real button's SetDurationText does, so the text matches down to the color codes
         local options = button.nuiTimeOptions
         binding:SetToDefaults()
         if options and options.textFormat then
@@ -468,32 +514,32 @@ local function FinishDummy(button)
     end
 end
 
----Run the display's own `options.skin` over a dummy, as its live buttons are styled.
----@param button table
----@param options table
+-- Run the display's own skin over a dummy, as its live buttons are styled
+---@param button NorskenCore.AuraDummyButton
+---@param options NorskenCore.AuraContainerConfig
 ---@param branch number the trigger branch the dummy stands in for
 local function SkinButton(button, options, branch)
     local cooldown = button.nuiCooldown
     ResetDummy(button)
-    -- the skin builds its parts once and restyles after, so its swipe stays
+
+    -- The skin builds its parts once and restyles after, so its swipe stays
     button.nuiCooldown = cooldown
     options.skin(button, branch)
     FinishDummy(button)
 end
 
----The color curve a real button colors its duration text with; nil in every other mode,
----where the formatter has already baked the color in.
----@param button table
----@return table? curve
+-- The curve a real button colors its duration text with
+-- Nil in every other mode, where the formatter has already baked the color in
+---@param button NorskenCore.AuraDummyButton
+---@return LuaColorCurveObject? curve
 local function DurationCurve(button)
     local textColor = button.nuiTimeOptions and button.nuiTimeOptions.textColor
     return textColor and textColor.curve or nil
 end
 
----Apply the skin's dispel policy to one fake aura: the client's helpful/harmful/untyped
----rules and the same color map.
----@param button table
----@param entry table
+-- The skin's dispel rules on one fake aura, with the same color map the client uses
+---@param button NorskenCore.AuraDummyButton
+---@param entry AuraPreviewEntry
 local function ApplyDispel(button, entry)
     for index = 1, button.nuiDispelCount do
         local slot = button.nuiDispel[index]
@@ -507,14 +553,16 @@ local function ApplyDispel(button, entry)
         if show then
             if options.style == IconStyle then
                 local atlas = entry.dispel and DISPEL_ICON_ATLASES[entry.dispel]
+                -- Art only, so it keeps the size the skin gave it
+                -- Enrage and untyped auras have no icon of their own
                 if atlas then
-                    texture:SetAtlas(atlas) -- art only, so it keeps the size the skin gave it
+                    texture:SetAtlas(atlas)
                 else
-                    show = false            -- enrage and untyped auras have no icon of their own
+                    show = false
                 end
             else
-                -- an untyped aura takes the map's None entry, which the palette carries for that case
-                -- plain r, g, b, as the game is handed (Core:LoadCustomColors' dispelRGB)
+                -- An untyped aura takes the None entry, which the palette carries for that case
+                -- Plain r, g, b as the game is handed them by LoadCustomColors
                 local color = options.customDispelColorMap[entry.dispel or 'None']
                 if color then
                     texture:SetVertexColor(color.r, color.g, color.b, 1)
@@ -528,9 +576,9 @@ local function ApplyDispel(button, entry)
     end
 end
 
----Start one fake aura on a dummy and note when it ends, so the ticker can restart it.
----@param button table
----@param entry table
+-- Start one fake aura on a dummy and note when it ends, so the ticker can restart it
+---@param button NorskenCore.AuraDummyButton
+---@param entry AuraPreviewEntry
 ---@param now number
 local function StartAura(button, entry, now)
     local start = button.nuiStart
@@ -548,7 +596,7 @@ local function StartAura(button, entry, now)
         button.nuiName:SetText(entry.name)
     end
     if button.nuiCaster then
-        local options = button.nuiCasterOptions or {}
+        local options = button.nuiCasterOptions
         button.nuiCaster:SetText(Core:FormatUnit(nil, options.useClassColors, options.showRealmName, true))
     end
     if button.nuiCooldown then
@@ -556,10 +604,10 @@ local function StartAura(button, entry, now)
     end
     if button.nuiCount then
         local formatter = button.nuiCountFormatter
-        button.nuiCount:SetText(formatter and formatter:FormatNumber(entry.stacks) or entry.stacks > 1 and entry.stacks or '')
+        button.nuiCount:SetText(formatter and formatter:FormatNumber(entry.stacks) or entry.stacks > 1 and tostring(entry.stacks) or '')
     end
 
-    if button.nuiBinding and CreateDuration then
+    if button.nuiBinding then
         local duration = button.nuiDuration
         if not duration then
             duration = CreateDuration()
@@ -574,35 +622,17 @@ end
 
 -- Displays --
 
+local TICK = 0.1
+
 local active = {}
 local ticker
 
----@param state table
+---@param state AuraPreviewState
 local function Layout(state)
     local config = state.config
-    local width = config.width or config.size or 24
-    local height = config.height or config.size or 24
-    local frameWidth, frameHeight, perLine = Core:GetAuraGridSize(config, state.count)
-    -- a vertical flow fills columns first: element spacing runs down, line spacing across
-    local byColumn = config.layoutAxis == AnchorUtil.FlowLayoutAxis.Vertical
-    local xGap, yGap = config.elementSpacing or 0, config.lineSpacing or 0
-    if byColumn then
-        xGap, yGap = yGap, xGap
-    end
-    local xStep, yStep = width + xGap, height + yGap
-
-    -- growth starts at anchorPoint: LEFT walks back from the right edge, UP from the bottom.
-    -- The config carries either the plain token or a FlowDirection value.
-    local flow = AnchorUtil.FlowDirection
-    local horizontal = config.horizontalGrowthDirection
-    local vertical = config.verticalGrowthDirection
-    local xDir = (horizontal == 'LEFT' or horizontal == flow.Left) and -1 or 1
-    local yDir = (vertical == 'UP' or vertical == flow.Up) and 1 or -1
-    local point = config.anchorPoint or 'TOPLEFT'
-
     local frame = state.frame
 
-    -- a slot's button covers its host, so its dummy does too
+    -- A slot's button covers its host, so its dummy does too
     if config.fill then
         local button = AcquireButton(frame, 1)
         button:ClearAllPoints()
@@ -615,6 +645,21 @@ local function Layout(state)
         frame:SetAllPoints(state.anchorTo)
         return
     end
+
+    local width, height = config.width, config.height
+    local frameWidth, frameHeight, perLine = Core:GetAuraGridSize(config, state.count)
+    -- A vertical flow fills columns first, element spacing runs down and line spacing across
+    local byColumn = config.layoutAxis == FlowLayoutAxis.Vertical
+    local xGap, yGap = config.elementSpacing, config.lineSpacing
+    if byColumn then
+        xGap, yGap = yGap, xGap
+    end
+    local xStep, yStep = width + xGap, height + yGap
+
+    -- Growth starts at anchorPoint, so Left walks back from the right and Up from the bottom
+    local xDir = config.horizontalGrowthDirection == FlowDirection.Left and -1 or 1
+    local yDir = config.verticalGrowthDirection == FlowDirection.Up and 1 or -1
+    local point = config.anchorPoint or 'TOPLEFT'
 
     for index = 1, state.count do
         local button = AcquireButton(frame, index)
@@ -635,16 +680,15 @@ local function Layout(state)
         frame.buttons[index]:Hide()
     end
 
-    -- Anchored the way the container is anchored, never to the container,
-    -- it carries forbidden aspects and nothing unrestricted is allowed to hang off it.
+    -- Anchored the way the container is, never to it, as nothing unrestricted may hang off it
     frame:ClearAllPoints()
     frame:SetPoint(config.containerPoint or point, state.anchorTo, state.anchorPoint, state.anchorX, state.anchorY)
     frame:SetSize(frameWidth, frameHeight)
 end
 
----Redraw a display. Geometry and aura data redo on every change, the skin pass only when
----the caller asks for it or a button never had one.
----@param state table
+-- Geometry and aura data redo on every change
+-- The skin pass only when the caller asks for it or a button never had one
+---@param state AuraPreviewState
 ---@param reskin boolean
 local function Refresh(state, reskin)
     if reskin then
@@ -673,12 +717,12 @@ local function Refresh(state, reskin)
     end
 end
 
----Restart the auras that ran out and follow the duration color curve on every display.
+-- Restart the auras that ran out and follow the duration color curve on every display
 local function Tick()
     local now = GetTime()
 
     for state in pairs(active) do
-        -- Re-skinning is coalesced onto the tick, so a slider drag costs one pass per tick at most.
+        -- Re-skinning waits for the tick, so a slider drag costs one pass per tick at most
         if state.dirtySkin then
             Refresh(state, true)
         end
@@ -702,52 +746,65 @@ end
 local function UpdateTicker()
     local wanted = next(active) ~= nil
     if wanted and not ticker then
-        ticker = C_Timer.NewTicker(TICK, Tick)
+        ticker = NewTicker(TICK, Tick)
     elseif not wanted and ticker then
         ticker:Cancel()
         ticker = nil
     end
 end
 
----A container's preview state, created on the first call. The container is only ever a key,
----the preview never calls a method on it, since it carries forbidden aspects.
+-- One container's preview, filled by Attach and Update before it shows
+-- One fake aura, filled by BuildEntries
+---@class AuraPreviewEntry
+---@field branch number
+---@field harmful boolean
+---@field dispel string? nil for an untyped aura
+---@field duration number
+---@field stacks number
+---@field icon number|string
+---@field name string
+
+---@class AuraPreviewFrame : Frame
+---@field buttons NorskenCore.AuraDummyButton[]
+
+---@class AuraPreviewState
+---@field entries AuraPreviewEntry[] the fake auras, reused across rebuilds
+---@field anchorTo Frame?
+---@field anchorPoint string?
+---@field anchorX number?
+---@field anchorY number?
+---@field level number?
+---@field config NorskenCore.AuraContainerConfig?
+---@field count number?
+---@field filter (NorskenCore.AuraTrigger|string)?
+---@field lead NorskenCore.AuraPreviewLead?
+---@field frame AuraPreviewFrame? built the first time it shows
+---@field dirtySkin boolean?
+
+-- The container is only ever a key, a method call on it would touch its forbidden aspects
 ---@param container table
----@return table state
+---@return AuraPreviewState state
 local function GetState(container)
     local state = container.nuiPreview
     if not state then
-        state = { entries = {} }
+        state = { entries = {} } ---@type AuraPreviewState
         container.nuiPreview = state
     end
     return state
 end
 
---[[
-
-API: NRSKNUI.AuraPreview:Attach(container, relativeTo, relativePoint[, x, y, level])
-
-Where a container's preview lives, which is wherever the container itself was anchored: pass the same
-frame and point the container's own :SetPoint was given. The preview can never hang off the container,
-since an AuraContainer carries forbidden aspects that an unrestricted frame is not allowed to inherit.
-
-* container     - a container from frame:CreateAuraContainer
-* relativeTo    - the frame the container is anchored to, which also parents the preview
-* relativePoint - the point on that frame
-* x, y          - the container's own offsets
-* level         - the container's frame level, so the preview layers where the real display does
-
---]]
----@param container table
----@param relativeTo Frame
+---Place a container's preview with the same anchor the container itself was given
+---@param container table? only ever a key
+---@param relativeTo Frame the container's anchor, which also parents the preview
 ---@param relativePoint string
----@param x number?
----@param y number?
----@param level number? frame level to match the container's, passed in rather than read off the container
+---@param x number
+---@param y number
+---@param level number? the container's frame level
 function AuraPreview:Attach(container, relativeTo, relativePoint, x, y, level)
     if not container then return end
 
     local state = GetState(container)
-    state.anchorTo, state.anchorPoint, state.anchorX, state.anchorY = relativeTo, relativePoint, x or 0, y or 0
+    state.anchorTo, state.anchorPoint, state.anchorX, state.anchorY = relativeTo, relativePoint, x, y
     state.level = level
 
     if state.frame then
@@ -761,52 +818,27 @@ function AuraPreview:Attach(container, relativeTo, relativePoint, x, y, level)
     end
 end
 
---[[
-
-API: NRSKNUI.AuraPreview:Update(container, config, count, trigger[, lead])
-
-Tell a container what its preview should look like. Cheap and safe to call from any settings pass:
-nothing is built until the preview is actually shown and a display that is already up redraws.
-
-* container  - a container from frame:CreateAuraContainer
-* config     - the same table that container was created with
-* count      - how many dummies to show, normally the display's worst-case aura count
-* trigger    - the trigger or filter string the container runs, so the preview can borrow its spells
-* lead       - { count, config, spells } for displays that flow a second group in front of their auras,
-*               i.e. the weapon enchants. They lay out in the same flow rather than a group of their own,
-*               so the seam carries elementSpacing instead of groupSpacing.
-
---]]
----@param container table
----@param config table
+---What a container's preview shows, cheap to call as nothing is built until it shows
+---@param container table? only ever a key
+---@param config NorskenCore.AuraContainerConfig the table the container was created with
 ---@param count number
----@param trigger (string|table)?
----@param lead table?
+---@param trigger (NorskenCore.AuraTrigger|string)?
+---@param lead NorskenCore.AuraPreviewLead?
 function AuraPreview:Update(container, config, count, trigger, lead)
     if not container then return end
 
     local state = GetState(container)
-    state.config, state.count, state.filter, state.lead = config, max(1, count or 1), trigger, lead
+    state.config, state.count, state.filter, state.lead = config, max(1, count), trigger, lead
 
-    -- Geometry follows the cursor, the skin catches up on the next tick.
+    -- Geometry follows the cursor, the skin catches up on the next tick
     if state.frame and state.frame:IsShown() then
         state.dirtySkin = true
         Refresh(state, false)
     end
 end
 
---[[
-
-API: NRSKNUI.AuraPreview:SetShown(container, shown)
-
-Show or hide a container's dummy auras. The real container's own visibility is the caller's to manage,
-since only the caller knows whether it should come back.
-
-* container - a container from frame:CreateAuraContainer
-* shown     - whether the dummies are on screen
-
---]]
----@param container table
+---Show or hide a container's dummies, the real container stays the caller's to show
+---@param container table? only ever a key
 ---@param shown boolean
 function AuraPreview:SetShown(container, shown)
     local state = container and container.nuiPreview

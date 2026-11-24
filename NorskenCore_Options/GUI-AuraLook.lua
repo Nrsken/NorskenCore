@@ -756,7 +756,7 @@ function AuraLook.TextRows(card, page, element, set, mixed, key, ctx)
     end
     -- an aura group text naming a trigger shows only on that trigger's buttons
     local groupTrigger = not triggers[1] and displays[1].Trigger
-    local named = groupTrigger and tonumber(strmatch(element.Text or '', '%%(%d+)%.'))
+    local named = groupTrigger and tonumber(strmatch(element.Text, '%%(%d+)%.'))
     if source and not sourceTrigger and triggers[1] or named and named > #Core:GetTriggerBranches(groupTrigger) then
         notes[#notes + 1] = format(L["There's no Trigger %d, so this text stays empty."], named or source)
         level = 'warning'
@@ -848,7 +848,7 @@ function AuraLook.TextRows(card, page, element, set, mixed, key, ctx)
     page:SetCondition(key .. ':numberDecimals', function() return element.NumberFormat == 'decimals' or mixed({ 'NumberFormat' }, 'auto') end)
 
     -- only a text with a time, value, count or name has anything to format
-    local readsName = strfind(element.Text or '', '%%%d*%.?n') ~= nil
+    local readsName = strfind(element.Text, '%%%d*%.?n') ~= nil
     local readsCaster = ReadsUnit(element.Text)
     for i = 2, #displays do
         local other = displays[i].SubRegions[ctx.slot].Text

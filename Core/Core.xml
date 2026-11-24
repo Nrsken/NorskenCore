@@ -34,6 +34,7 @@
     <Script file='Auras/Triggers.lua' />
     <Script file='Auras/Preview.lua' />
     <Script file='Auras/Text.lua' />
+    <Script file='Auras/Templates.lua' />
     <Script file='Auras/Look.lua' />
     <Script file='Auras/Display.lua' />
     <Script file='Dialog.lua' />

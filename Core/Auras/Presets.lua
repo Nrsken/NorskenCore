@@ -5,23 +5,24 @@ local Premade = {}
 Core.AuraFiltersPremade = Premade
 local L = Core.L
 
-local ipairs, pairs = ipairs, pairs
-local tsort = table.sort
+local sort = table.sort
+local ipairs = ipairs
+local pairs = pairs
 
-local Filters = AuraUtil.AuraFilters
+local LOCALIZED_CLASS_NAMES_MALE = LOCALIZED_CLASS_NAMES_MALE
+local AuraFilters = AuraUtil.AuraFilters
 
-local BL_DEBUFFS = Core.AuraFilters.BloodlustDebuffs
-local MISC_DEBUFFS = Core.AuraFilters.Misc
-
--- Display order: classes, then shared groups.
+-- Display order, classes then shared groups
 Premade.Groups = {
     'DEATHKNIGHT', 'DEMONHUNTER', 'DRUID', 'EVOKER', 'HUNTER', 'MAGE', 'MONK', 'PALADIN', 'PRIEST', 'ROGUE',
     'SHAMAN', 'WARLOCK', 'WARRIOR', 'EXTERNALS', 'RAIDCDS', 'RACIALS', 'TRINKETS', 'BLOODLUST', 'LOCKOUTS', 'OTHER',
 }
 
-local SHARED_GROUP_NAMES
+-- Group names --
+
+local sharedGroupNames
 Core:OnLanguageSet(function()
-    SHARED_GROUP_NAMES = {
+    sharedGroupNames = {
         EXTERNALS = L['Externals'],
         RAIDCDS = L['Raid Cooldowns'],
         RACIALS = L['Racials'],
@@ -35,7 +36,7 @@ end)
 ---@param group string
 ---@return string
 function Premade:GetGroupName(group)
-    return LOCALIZED_CLASS_NAMES_MALE[group] or SHARED_GROUP_NAMES[group] or group
+    return LOCALIZED_CLASS_NAMES_MALE[group] or sharedGroupNames[group]
 end
 
 ---@param group string?
@@ -44,18 +45,9 @@ function Premade:IsClassGroup(group)
     return group ~= nil and LOCALIZED_CLASS_NAMES_MALE[group] ~= nil
 end
 
----@param map table<number, boolean>
----@return number[]
-local function SortedIds(map)
-    local ids = {}
-    for id in pairs(map) do
-        ids[#ids + 1] = id
-    end
-    tsort(ids)
-    return ids
-end
+-- Spell lists --
 
--- In Defensive Buffs and a list of their own, which an aura group can show apart.
+-- In Defensive Buffs and a list of their own, which an aura group can show apart
 local EXTERNAL_DEFENSIVES = {
     group = 'EXTERNALS',
     ids = {
@@ -70,7 +62,7 @@ local EXTERNAL_DEFENSIVES = {
     },
 }
 
--- the player's own defensives, raid cooldowns, racials and trinkets, without externals
+-- The player's own defensives, raid cooldowns, racials and trinkets, without externals
 local PERSONAL_DEFENSIVES = {
     {
         group = 'DEATHKNIGHT',
@@ -195,7 +187,7 @@ local PERSONAL_DEFENSIVES = {
             209426, -- Darkness
             374227, -- Zephyr
             325174, -- Spirit Link Totem
-            81772,  -- Power World: Barrier
+            81772,  -- Power Word: Barrier
         }
     },
     {
@@ -213,14 +205,71 @@ local PERSONAL_DEFENSIVES = {
     },
 }
 
--- both lists, so an aura group can show externals apart while everything stays one key
+-- Both lists, so an aura group can show externals apart while everything stays one key
 local DEFENSIVE_BUFFS = { EXTERNAL_DEFENSIVES }
 for _, group in ipairs(PERSONAL_DEFENSIVES) do
     DEFENSIVE_BUFFS[#DEFENSIVE_BUFFS + 1] = group
 end
--- presets with `spells` are editable: triggers lay Added/Removed over the shipped list
-local ByKey = {}
+
+-- Never secret auras, https://www.wowhead.com/spells?filter=131%3B1%3B0
+
+-- BL debuffs that are never secret
+local BL_DEBUFFS = {
+    [160455] = true, -- Hunter Pet Fatigued
+    [264689] = true, -- Hunter Pet Fatigued
+    [390435] = true, -- Exhaustion
+    [57723] = true,  -- Exhaustion
+    [57724] = true,  -- Sated
+    [80354] = true,  -- Temporal Displacement
+    [95809] = true,  -- Hunter Pet Insanity
+}
+
+-- Miscellaneous debuffs that are never secret
+local MISC_DEBUFFS = {
+    [26013] = true, -- Deserter
+    [71041] = true, -- Dungeon Deserter
+}
+
+-- Presets --
+
+---@type table<string, NorskenCore.AuraPreset>
+local byKey = {}
+
+-- Party and raid frames show the same auras, each under its own key
+local GROUP_BUFFS = {
+    {
+        type = AuraFilters.Helpful,
+        tokens = {
+            [AuraFilters.Important] = true,
+            [AuraFilters.BigDefensive] = false
+        }
+    },
+}
+
+local GROUP_DEBUFFS = {
+    {
+        type = AuraFilters.Harmful,
+        candidates = {
+            isFromPlayerOrPlayerPet = false,
+            excludeSpellIDs = BL_DEBUFFS,
+        }
+    },
+}
+
+---@param map table<number, boolean>
+---@return number[]
+local function SortedIds(map)
+    local ids = {}
+    for id in pairs(map) do
+        ids[#ids + 1] = id
+    end
+    sort(ids)
+    return ids
+end
+
+-- Presets with spells are editable, as triggers lay Added and Removed over the shipped list
 Core:OnLanguageSet(function()
+    ---@type NorskenCore.AuraPreset[]
     Premade.Presets = {
         {
             key = 'preset:advancedDebuffs',
@@ -232,8 +281,8 @@ Core:OnLanguageSet(function()
             },
             branches = {
                 {
-                    type = Filters.Harmful,
-                    tokens = { [Filters.Player] = false },
+                    type = AuraFilters.Harmful,
+                    tokens = { [AuraFilters.Player] = false },
                     candidates = { isFromPlayerOrPlayerPet = false },
                 },
             },
@@ -243,7 +292,7 @@ Core:OnLanguageSet(function()
             name = L['Debuffs (No Bloodlust)'],
             branches = {
                 {
-                    type = Filters.Harmful,
+                    type = AuraFilters.Harmful,
                     candidates = {
                         excludeSpellIDs = BL_DEBUFFS,
                     }
@@ -256,7 +305,7 @@ Core:OnLanguageSet(function()
             spellField = 'includeSpellIDs',
             spells = DEFENSIVE_BUFFS,
             branches = {
-                { type = Filters.Helpful },
+                { type = AuraFilters.Helpful },
             },
         },
         {
@@ -265,7 +314,7 @@ Core:OnLanguageSet(function()
             spellField = 'includeSpellIDs',
             spells = PERSONAL_DEFENSIVES,
             branches = {
-                { type = Filters.Helpful },
+                { type = AuraFilters.Helpful },
             },
         },
         {
@@ -274,7 +323,7 @@ Core:OnLanguageSet(function()
             spellField = 'includeSpellIDs',
             spells = { EXTERNAL_DEFENSIVES },
             branches = {
-                { type = Filters.Helpful },
+                { type = AuraFilters.Helpful },
             },
         },
         {
@@ -369,7 +418,7 @@ Core:OnLanguageSet(function()
                 },
             },
             branches = {
-                { type = Filters.Helpful },
+                { type = AuraFilters.Helpful },
             },
         },
         {
@@ -414,7 +463,7 @@ Core:OnLanguageSet(function()
                 },
             },
             branches = {
-                { type = Filters.Helpful },
+                { type = AuraFilters.Helpful },
             },
         },
         {
@@ -495,8 +544,8 @@ Core:OnLanguageSet(function()
             },
             branches = {
                 {
-                    type = Filters.Helpful,
-                    tokens = { [Filters.Player] = true },
+                    type = AuraFilters.Helpful,
+                    tokens = { [AuraFilters.Player] = true },
                 },
             },
         },
@@ -508,8 +557,8 @@ Core:OnLanguageSet(function()
             name = L['External Defensives'],
             branches = {
                 {
-                    type = Filters.Helpful,
-                    tokens = { [Filters.ExternalDefensive] = true },
+                    type = AuraFilters.Helpful,
+                    tokens = { [AuraFilters.ExternalDefensive] = true },
                 },
             },
         },
@@ -518,10 +567,10 @@ Core:OnLanguageSet(function()
             name = L['Big Defensives'],
             branches = {
                 {
-                    type = Filters.Helpful,
+                    type = AuraFilters.Helpful,
                     tokens = {
-                        [Filters.BigDefensive] = true,
-                        [Filters.ExternalDefensive] = false,
+                        [AuraFilters.BigDefensive] = true,
+                        [AuraFilters.ExternalDefensive] = false,
                     },
                 },
             },
@@ -531,8 +580,8 @@ Core:OnLanguageSet(function()
             name = L['Crowd Control'],
             branches = {
                 {
-                    type = Filters.Harmful,
-                    tokens = { [Filters.CrowdControl] = true },
+                    type = AuraFilters.Harmful,
+                    tokens = { [AuraFilters.CrowdControl] = true },
                 },
             },
         },
@@ -541,7 +590,7 @@ Core:OnLanguageSet(function()
             name = L['Boss / Role Debuffs'],
             branches = {
                 {
-                    type = Filters.Harmful,
+                    type = AuraFilters.Harmful,
                     candidates = { isBossOrRoleAura = true },
                 },
             },
@@ -554,20 +603,20 @@ Core:OnLanguageSet(function()
             name = L['Enemy Buffs'],
             branches = {
                 {
-                    type = Filters.Helpful,
-                    tokens = { [Filters.Player] = true },
+                    type = AuraFilters.Helpful,
+                    tokens = { [AuraFilters.Player] = true },
                 },
                 {
-                    type = Filters.Helpful,
-                    tokens = { [Filters.Player] = false, [Filters.Important] = true },
+                    type = AuraFilters.Helpful,
+                    tokens = { [AuraFilters.Player] = false, [AuraFilters.Important] = true },
                 },
                 {
-                    type = Filters.Helpful,
-                    tokens = { [Filters.Player] = false, [Filters.Important] = false, [Filters.Dispellable] = true },
+                    type = AuraFilters.Helpful,
+                    tokens = { [AuraFilters.Player] = false, [AuraFilters.Important] = false, [AuraFilters.Dispellable] = true },
                 },
                 {
-                    type = Filters.Helpful,
-                    tokens = { [Filters.Player] = false, [Filters.Important] = false, [Filters.Dispellable] = false },
+                    type = AuraFilters.Helpful,
+                    tokens = { [AuraFilters.Player] = false, [AuraFilters.Important] = false, [AuraFilters.Dispellable] = false },
                     candidates = { isBossOrRoleAura = true },
                 },
             },
@@ -577,12 +626,12 @@ Core:OnLanguageSet(function()
             name = L['Target Buffs'],
             branches = {
                 {
-                    type = Filters.Helpful,
+                    type = AuraFilters.Helpful,
                     candidates = { isBossOrRoleAura = true },
                 },
                 {
-                    type = Filters.Helpful,
-                    tokens = { [Filters.RaidPlayerDispellable] = true }
+                    type = AuraFilters.Helpful,
+                    tokens = { [AuraFilters.RaidPlayerDispellable] = true }
                 },
             },
         },
@@ -591,7 +640,7 @@ Core:OnLanguageSet(function()
             name = L['Target Debuffs'],
             branches = {
                 {
-                    type = Filters.Harmful,
+                    type = AuraFilters.Harmful,
                     candidates = {
                         includeSpellIDs = {
                             [164815] = true, -- Sunfire
@@ -606,7 +655,7 @@ Core:OnLanguageSet(function()
             name = L['Boss Buffs'],
             branches = {
                 {
-                    type = Filters.Helpful,
+                    type = AuraFilters.Helpful,
                     candidates = { isBossAura = true }
                 },
             },
@@ -616,8 +665,8 @@ Core:OnLanguageSet(function()
             name = L['Boss Debuffs'],
             branches = {
                 {
-                    type = Filters.Harmful,
-                    tokens = { [Filters.Player] = true },
+                    type = AuraFilters.Harmful,
+                    tokens = { [AuraFilters.Player] = true },
                     candidates = { nameplateShowPersonal = true }
                 },
             },
@@ -628,61 +677,30 @@ Core:OnLanguageSet(function()
         {
             key = 'preset:partyBuffs',
             name = L['Party Buffs'],
-            branches = {
-                {
-                    type = Filters.Helpful,
-                    tokens = {
-                        [Filters.Important] = true,
-                        [Filters.BigDefensive] = false
-                    }
-                },
-            },
+            branches = GROUP_BUFFS,
         },
         {
             key = 'preset:partyDebuffs',
             name = L['Party Debuffs'],
-            branches = {
-                {
-                    type = Filters.Harmful,
-                    candidates = {
-                        isFromPlayerOrPlayerPet = false,
-                        excludeSpellIDs = BL_DEBUFFS,
-                    }
-                },
-            },
+            branches = GROUP_DEBUFFS,
         },
         {
             key = 'preset:raidBuffs',
             name = L['Raid Buffs'],
-            branches = {
-                {
-                    type = Filters.Helpful,
-                    tokens = {
-                        [Filters.Important] = true,
-                        [Filters.BigDefensive] = false
-                    }
-                },
-            },
+            branches = GROUP_BUFFS,
         },
         {
             key = 'preset:raidDebuffs',
             name = L['Raid Debuffs'],
-            branches = {
-                {
-                    type = Filters.Harmful,
-                    candidates = {
-                        isFromPlayerOrPlayerPet = false,
-                        excludeSpellIDs = BL_DEBUFFS,
-                    }
-                },
-            },
+            branches = GROUP_DEBUFFS,
         },
     }
 
-    -- keyed for lookup, the array keeps display order; editable presets get their spell map
+    -- Keyed for lookup while the array keeps display order
     for _, preset in ipairs(Premade.Presets) do
-        ByKey[preset.key] = preset
+        byKey[preset.key] = preset
 
+        -- Editable presets get their spell map
         if preset.spells then
             local map = {}
             for _, group in ipairs(preset.spells) do
@@ -691,22 +709,24 @@ Core:OnLanguageSet(function()
                 end
             end
             local branch = preset.branches[1]
-            branch.candidates = branch.candidates or {}
+            if not branch.candidates then
+                branch.candidates = {}
+            end
             branch.candidates[preset.spellField] = map
         end
     end
 end)
 
----The spec behind a preset key, in the branch shape AuraFilters:Compile reads.
+---The spec behind a preset key, in the branch shape AuraFilterCompiler:Compile reads
 ---@param key string?
----@return table? spec
+---@return NorskenCore.AuraPreset?
 function Premade:Get(key)
-    return key and ByKey[key] or nil
+    return key and byKey[key]
 end
 
----An editable preset's shipped spells, { [spellID] = group }. Read only.
+---An editable preset's shipped spells as { [spellID] = group }, read only
 ---@param key string?
----@return table? map
+---@return table<number, string|true>? map
 ---@return string? field the candidate field the list fills
 function Premade:GetShippedSpells(key)
     local preset = self:Get(key)
@@ -714,8 +734,8 @@ function Premade:GetShippedSpells(key)
     return preset.branches[1].candidates[preset.spellField], preset.spellField
 end
 
----{ key, text } entries for dropdowns, flagged so the GUI groups them and refuses rename.
----@return table[]
+---{ key, text } entries for dropdowns, flagged so the GUI groups them and refuses rename
+---@return NorskenCore.AuraPresetEntry[]
 function Premade:GetList()
     local list = {}
 

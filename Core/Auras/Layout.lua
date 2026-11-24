@@ -1,22 +1,37 @@
 ---@class NorskenCore
 local Core = select(2, ...)
 
-local min, max, ceil, floor = math.min, math.max, math.ceil, math.floor
+local floor = math.floor
+local ceil = math.ceil
+local max = math.max
+local min = math.min
 
--- each other Grow as the first letter of a Grid Fill, so one parser reads them all
-local GROW_FILL = { RIGHT = 'R', LEFT = 'L', HORIZONTAL = 'R', DOWN = 'D', UP = 'U', VERTICAL = 'D' }
+local AuraContainerSortDirection = AuraContainerSortDirection
+local AuraContainerSortMethod = AuraContainerSortMethod
+local FlowLayoutAxis = AnchorUtil.FlowLayoutAxis
+local FlowDirection = AnchorUtil.FlowDirection
 
----The flow layout a dynamic group's Layout asks for, so an aura group grows like one.
----@param layout table a dynamic group's Layout: Grow, Align, Spacing, RowSpacing, GridType, GridWidth
+-- Each other Grow as the first letter of a Grid Fill, so one parser reads them all
+local GROW_FILL = {
+    RIGHT = 'R',
+    LEFT = 'L',
+    HORIZONTAL = 'R',
+    DOWN = 'D',
+    UP = 'U',
+    VERTICAL = 'D'
+}
+
+---The flow layout a dynamic group's Layout asks for, so an aura group grows like one
+---@param layout NorskenCore.DynamicGroupConfig
 ---@param width number one button's width
 ---@param height number one button's height
----@return table flow the container config's layout keys
+---@return NorskenCore.AuraContainerConfig flow the container config's layout keys
 function Core:ResolveAuraFlow(layout, width, height)
     local grow = layout.Grow
     local grid = grow == 'GRID'
     local fill = layout.GridType
     if not grid then
-        local first = GROW_FILL[grow] or 'D' -- a dynamic group's default
+        local first = GROW_FILL[grow] or 'D' -- A dynamic group's default
         if first == 'R' or first == 'L' then
             fill = first .. (layout.Align == 'BOTTOM' and 'U' or 'D')
         else
@@ -25,7 +40,7 @@ function Core:ResolveAuraFlow(layout, width, height)
     end
     local rowFirst, xSign, ySign, corner = Core:ParseGridType(fill)
 
-    -- the container sizes itself to its auras, so a centre anchor keeps them centred
+    -- The container sizes itself to its auras, so a centre anchor keeps them centred
     local centred = grow == 'HORIZONTAL' or grow == 'VERTICAL'
     local alignCentre = not grid and (layout.Align or 'CENTER') == 'CENTER'
     local centreV = rowFirst and alignCentre or not rowFirst and centred
@@ -41,19 +56,19 @@ function Core:ResolveAuraFlow(layout, width, height)
     end
 
     return {
-        layoutAxis = rowFirst and AnchorUtil.FlowLayoutAxis.Horizontal or AnchorUtil.FlowLayoutAxis.Vertical,
+        layoutAxis = rowFirst and FlowLayoutAxis.Horizontal or FlowLayoutAxis.Vertical,
         anchorPoint = corner,
         containerPoint = containerPoint ~= '' and containerPoint or 'CENTER',
-        horizontalGrowthDirection = xSign > 0 and 'RIGHT' or 'LEFT',
-        verticalGrowthDirection = ySign > 0 and 'UP' or 'DOWN',
+        horizontalGrowthDirection = xSign > 0 and FlowDirection.Right or FlowDirection.Left,
+        verticalGrowthDirection = ySign > 0 and FlowDirection.Up or FlowDirection.Down,
         elementSpacing = spacing,
         lineSpacing = grid and layout.RowSpacing or spacing,
         maximumLineSize = maximumLineSize,
     }
 end
 
----How a count of buttons falls into lines, the way the native flow layout wraps them.
----@param config table a container config: size or width/height, elementSpacing, lineSpacing, maximumLineSize, layoutAxis
+---How a count of buttons falls into lines, the way the native flow layout wraps them
+---@param config NorskenCore.AuraContainerConfig a group's, from GetAuraGroupConfig
 ---@param count number most buttons that can be placed
 ---@return number width
 ---@return number height
@@ -61,10 +76,9 @@ end
 ---@return number lines
 function Core:GetAuraGridSize(config, count)
     count = max(1, count)
-    local width = config.width or config.size or 24
-    local height = config.height or config.size or 24
-    local spacing, lineSpacing = config.elementSpacing or 0, config.lineSpacing or 0
-    local vertical = config.layoutAxis == AnchorUtil.FlowLayoutAxis.Vertical
+    local width, height = config.width, config.height
+    local spacing, lineSpacing = config.elementSpacing, config.lineSpacing
+    local vertical = config.layoutAxis == FlowLayoutAxis.Vertical
     local primary, cross = width, height
     if vertical then
         primary, cross = height, width
@@ -85,14 +99,14 @@ function Core:GetAuraGridSize(config, count)
     return primarySize, crossSize, perLine, lines
 end
 
----An aura group's container config; it grows like a dynamic group with the same Layout.
----@param db table
----@param style table read through its template
----@return table
+---An aura group's container config, grown like a dynamic group with the same Layout
+---@param db NorskenCore.AuraGroupSettings
+---@param style NorskenCore.IconStyle read through its template
+---@return NorskenCore.AuraContainerConfig
 function Core:GetAuraGroupConfig(db, style)
     local config = Core:ResolveAuraFlow(db.Layout, style.Width, style.Height)
     config.width, config.height = style.Width, style.Height
-    -- else the layout reads each button's size, which a restyle changes after it ran
+    -- Else the layout reads each button's size, which a restyle changes after it ran
     config.elementWidth, config.elementHeight = style.Width, style.Height
     config.maxFrameCount = db.maxFrameCount
     config.sortMethod = AuraContainerSortMethod[db.sortMethod]
@@ -100,8 +114,8 @@ function Core:GetAuraGroupConfig(db, style)
     return config
 end
 
----Most auras an aura group can put on screen, one group per trigger.
----@param db table
+---Most auras an aura group can put on screen, one group per trigger
+---@param db NorskenCore.AuraGroupSettings
 ---@return number
 function Core:GetAuraPreviewCount(db)
     return min(db.maxFrameCount * Core:CountTriggerBranches(db.Trigger), db.previewLimit)

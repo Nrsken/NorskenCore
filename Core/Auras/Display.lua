@@ -2,52 +2,45 @@
 local Core = select(2, ...)
 local AuraPreview = Core.AuraPreview
 
-local ipairs, pairs = ipairs, pairs
-local CreateFrame = CreateFrame
-local Mixin = Mixin
-local wipe = wipe
-local tremove = table.remove
-local type = type
-local setmetatable = setmetatable
-local RunNextFrame = RunNextFrame
-local InCombatLockdown = InCombatLockdown
-local debugprofilestop = debugprofilestop
-local next = next
-
-local ENCHANT_SLOTS = { AuraContainerItemEnchantmentSlot.MainHand, AuraContainerItemEnchantmentSlot.OffHand }
-
 --[[
 # NewAuraDisplay
 
-Auras drawn through a native aura container. The display owns a host frame, the container
-on it, every button the game hands over and their preview stand-ins. The subscriber places
-the host and says what a button looks like.
-
-* `group` - a group per trigger branch, laid out like a dynamic group from a container config
-* `slots` - slots by id, each one aura at a time from its trigger's first branch, on a host of its own: one container for every indicator on a unit frame
-
-Any setter can run at any time. The container is made once there's a layout (and a trigger,
-for a group) and combat allows it, and takes on whatever was set before then. That can
-happen inside a setter, so set what `style` reads before calling it.
-
-`style(entry)` runs on hand-over and on every restyle, the only times a button may be
-touched: a button denies access while auras are secret, so `Restyle` waits for that to end.
+Auras through a native container, as a group per trigger branch or as slots by id
 
 ## Example
 
-    local display = addon:NewAuraDisplay(frame, { shape = 'group', style = StyleButton })
-    display:SetLayout(addon:GetAuraGroupConfig(db, style), addon:GetAuraPreviewCount(db))
-    display:SetTrigger(db.Trigger)
-    display:SetUnit('player')
-    display.host:SetPoint('CENTER')
+local display = addon:NewAuraDisplay(frame, { shape = 'group', style = StyleButton })
+display:SetLayout(addon:GetAuraGroupConfig(db, style), addon:GetAuraPreviewCount(db))
+display:SetTrigger(db.Trigger)
+display:SetUnit('player')
 
-    local display = addon:NewAuraDisplay(frame, { shape = 'slots', style = StyleIndicator })
-    display:SetLayout({ width = 24, height = 24, disableMouse = true })
-    display:SetSlot('dispel', trigger, frame.Health)
+local slots = addon:NewAuraDisplay(frame, { shape = 'slots', style = StyleIndicator })
+slots:SetLayout({ width = 24, height = 24, disableMouse = true })
+slots:SetSlot('dispel', trigger, frame.Health)
 ]]
 
+local debugprofilestop = debugprofilestop
+local InCombatLockdown = InCombatLockdown
+local RunNextFrame = RunNextFrame
+local setmetatable = setmetatable
+local CreateFrame = CreateFrame
+local tremove = table.remove
+local wipe = table.wipe
+local ipairs = ipairs
+local Mixin = Mixin
+local pairs = pairs
+local next = next
+local type = type
+
+local AuraContainerItemEnchantmentSlot = AuraContainerItemEnchantmentSlot
+
+local ENCHANT_SLOTS = {
+    AuraContainerItemEnchantmentSlot.MainHand,
+    AuraContainerItemEnchantmentSlot.OffHand,
+}
+
 ---@class AuraDisplayEntry
----@field refs table from InitAuraButton, with the button as refs.button
+---@field refs NorskenCore.AuraButtonRefs
 ---@field branch number the trigger branch it shows
 ---@field preview boolean? a preview stand-in, never a live aura
 ---@field enchant boolean? a weapon enchant, flowing in front of a group's auras
@@ -56,7 +49,7 @@ touched: a button denies access while auras are secret, so `Restyle` waits for t
 ---@field host Frame? the frame a slot's button covers
 
 ---@class AuraDisplaySlot : AuraDisplayEntry
----@field trigger table
+---@field trigger NorskenCore.AuraTrigger
 ---@field shown boolean
 ---@field previewing boolean?
 ---@field sortMethod number?
@@ -64,24 +57,29 @@ touched: a button denies access while auras are secret, so `Restyle` waits for t
 ---@field assistOnly boolean? kept to units the player can help, set when its native slot is added
 ---@field index number? its native slot, once added
 ---@field key string?
----@field candidates table? what was last pushed, to skip a repeat
+---@field candidates NorskenCore.AuraCandidateFilters? what was last pushed, to skip a repeat
 ---@field sorted (number?)[]? the sort method and direction last pushed
----@field previewConfig table what its preview dummy is skinned with
+---@field previewConfig NorskenCore.AuraContainerConfig what its preview dummy is skinned with
+
+---@class AuraDisplaySlotOptions
+---@field sortMethod number? AuraContainerSortMethod, which aura wins
+---@field sortDirection number?
+---@field assistOnly boolean? kept to units the player can help, fixed once its native slot is added
 
 ---@class AuraDisplayOptions
 ---@field shape 'group'|'slots'
----@field style fun(entry: AuraDisplayEntry)
+---@field style fun(entry: AuraDisplayEntry) on hand-over and restyle, the only times a button may be touched
 ---@field name string? the host's global name, for a frame others anchor to by name
 
 ---@class AuraDisplay
----@field host Frame placed by the subscriber; a group display sizes it to its grid
----@field container table? once made
+---@field host Frame placed by the subscriber, a group display sizes it to its grid
+---@field container NUIAuraContainer? made inside a setter, so set what style reads before calling one
 ---@field shape 'group'|'slots'
 ---@field style fun(entry: AuraDisplayEntry)
----@field config table?
+---@field config NorskenCore.AuraContainerConfig?
 ---@field count number
 ---@field level number?
----@field trigger table?
+---@field trigger (NorskenCore.AuraTrigger|string)?
 ---@field unit string?
 ---@field previewing boolean
 ---@field released true?
@@ -89,10 +87,10 @@ touched: a button denies access while auras are secret, so `Restyle` waits for t
 ---@field slots table<any, AuraDisplaySlot> by id
 ---@field free AuraDisplaySlot[] removed slots, which a new id takes over
 ---@field pending table<AuraDisplaySlot, true> slots waiting to be pointed at their trigger
----@field initButton fun(button: table, branch: number)
----@field skin fun(button: table, branch: number)
----@field SlotSkin fun(slot: AuraDisplaySlot): fun(button: table, branch: number)
----@field restyleList table[]? what the restyle queue still has to style, see QueueRestyle
+---@field initButton fun(button: NorskenCore.AuraButton, branch: number)
+---@field skin fun(button: NorskenCore.AuraDummyButton, branch: number)
+---@field SlotSkin fun(slot: AuraDisplaySlot): fun(button: NorskenCore.AuraDummyButton, branch: number)
+---@field restyleList AuraDisplayEntry[]? what the restyle queue still has to style, see QueueRestyle
 ---@field restyleAt number the next of them
 ---@field lookStamp any? the look its buttons were last restyled with
 ---@field restylePending true? a restyle waits for auras to stop being secret
@@ -100,35 +98,35 @@ touched: a button denies access while auras are secret, so `Restyle` waits for t
 ---@field runRestyle fun()
 ---@field build fun()
 ---@field applySlots fun()
----@field enchantsShown boolean?
----@field enchantLayout table?
+---@field enchantsShown boolean
+---@field enchantLayout NorskenCore.AuraEnchantLayout?
 ---@field enchantsReady true? the game has the enchant frames
----@field previewLead table? the preview's enchant dummies, see AuraPreview:Update
----@field enchantConfig table a preview enchant's config: the group's, with the enchant skin
+---@field previewLead NorskenCore.AuraPreviewLead?
+---@field enchantConfig NorskenCore.AuraContainerConfig a preview enchant's config: the group's, with the enchant skin
 ---@field applyEnchants fun()
 ---@field addingEnchants true? waiting a frame to add them
 ---@field addEnchants fun()
----@field initEnchant fun(button: table)
+---@field initEnchant fun(button: NorskenCore.AuraButton)
 ---@field park fun()
 local DisplayMixin = {}
 
 -- Restyle --
 
--- a big restyle (a raid's aura buttons) spreads over frames, this long a frame
+-- Milliseconds a frame, so a raid's buttons restyle over a few frames
 local RESTYLE_BUDGET = 4
 
--- displays with buttons left to style, worked through by the frame below
+-- Displays with buttons left to style, worked through by the frame below
 local queue = {}
 local worker = CreateFrame('Frame')
 worker:Hide()
 
----Wait for the restriction to lift: a button denies access while auras are secret.
----The restriction queue keeps every entry, so a display waits there once.
+-- A button denies access while auras are secret, so wait for the restriction to lift
 ---@param display AuraDisplay
 local function WaitForAccess(display)
     queue[display] = nil
     display.restyleList = nil
     display.restylePending = true
+    -- The restriction queue keeps every entry, so a display waits there once
     if not display.restyleQueued then
         display.restyleQueued = true
         Core:DeferUntilUnrestricted(0, display.runRestyle)
@@ -137,9 +135,9 @@ end
 
 worker:SetScript('OnUpdate', function(self)
     if Core:AreAurasSecret() then
-        -- secret without a restriction to wait on, the queue tries again next frame
+        -- Secret without a restriction to wait on, the queue tries again next frame
         if Core:IsRestricted() then
-            -- collected first: a wait that ends at once queues the display again
+            -- Collected first, as a wait that ends at once queues the display again
             local waiting = {}
             for display in pairs(queue) do
                 waiting[#waiting + 1] = display
@@ -157,13 +155,14 @@ worker:SetScript('OnUpdate', function(self)
     local stop = debugprofilestop() + RESTYLE_BUDGET
     local display = next(queue)
     while display do
-        local list, style = display.restyleList, display.style
+        local list = display.restyleList
+        local style = display.style
         local group = display.shape == 'group'
         for i = display.restyleAt, #list do
             local entry = list[i]
-            -- moved on first, so a style that errors fails once, not every frame
+            -- Moved on first, so a style that errors fails once, not every frame
             display.restyleAt = i + 1
-            -- a slot removed since it was queued has nothing to show
+            -- A slot removed since it was queued has nothing to show
             if group or entry.shown then
                 style(entry)
             end
@@ -178,10 +177,10 @@ worker:SetScript('OnUpdate', function(self)
     self:Hide()
 end)
 
----Restyle every button over the next frames; the worker waits while auras are secret.
 ---@param display AuraDisplay
 local function QueueRestyle(display)
-    -- the buttons as they are now; one handed over later is styled when it's made
+    -- The buttons as they are now
+    -- One handed over later is styled when it's made
     local list = {}
     if display.shape == 'group' then
         for i, entry in ipairs(display.entries) do
@@ -206,7 +205,7 @@ local function ApplyUnit(display)
     local unit, container = display.unit, display.container
     if not unit then return end
 
-    container:SetUnit(unit) -- early-outs when the token is unchanged
+    container:SetUnit(unit) -- Early-outs on the same token
     if container:UpdateUnitGate() then
         container:UpdateAllAuras()
     end
@@ -217,7 +216,7 @@ local function AttachPreview(display)
     AuraPreview:Attach(display.container, display.host, display.config.containerPoint, 0, 0, display.level)
 end
 
--- a slot's dummy covers its host, so it is keyed by the slot and needs no container
+-- A slot's dummy covers its host, so it is keyed by the slot and needs no container
 ---@param display AuraDisplay
 ---@param slot AuraDisplaySlot
 local function AttachSlotPreview(display, slot)
@@ -244,9 +243,9 @@ local function ApplyPreview(display)
     display.container:SetShown(not previewing)
 end
 
----The container, out of its parking spot if Release put it there; nil until it's made.
+-- The container, out of its parking spot if Release put it there, nil until it's made
 ---@param display AuraDisplay
----@return table? container
+---@return NUIAuraContainer? container
 local function Ready(display)
     local released = display.released
     display.released = nil
@@ -265,7 +264,7 @@ end
 
 -- Slots --
 
--- compiled filters are fresh tables, so an unchanged trigger is found by value
+-- Compiled filters are fresh tables, so an unchanged trigger is found by value
 ---@param a any
 ---@param b any
 ---@return boolean
@@ -282,7 +281,7 @@ local function Same(a, b)
     return true
 end
 
----Point a slot's one native slot at its trigger's first branch, adding it the first time.
+-- Point the slot's native slot at its trigger's first branch, adding it the first time
 ---@param display AuraDisplay
 ---@param slot AuraDisplaySlot
 ---@return boolean reshown a slot with a button that was off, which keeps its old look
@@ -292,9 +291,9 @@ local function ApplySlot(display, slot)
 
     local reshown = false
     if slot.index then
-        reshown = slot.shown and slot.refs.button ~= nil and not container.slotShown[slot.index]
+        reshown = slot.shown and slot.refs.button ~= nil and not container._slotShown[slot.index]
         container:SetSlotFilterString(slot.index, branch.filterString)
-        -- each push makes the game re-read every aura, and an edit to the look changes none of this
+        -- Each push makes the game re-read every aura and a look edit changes none of this
         if not Same(slot.candidates, branch.candidateFilters) then
             slot.candidates = branch.candidateFilters
             container:SetSlotCandidates(slot.index, branch.candidateFilters)
@@ -312,6 +311,7 @@ local function ApplySlot(display, slot)
             sortMethod = slot.sortMethod,
             sortDirection = slot.sortDirection,
             assistOnly = slot.assistOnly,
+            ---@param button NorskenCore.AuraButton
             initializeFrame = function(button)
                 Core:InitAuraButton(button, slot.host, slot.refs, display.config.width, display.config.height)
                 display.style(slot)
@@ -325,8 +325,20 @@ end
 
 -- API --
 
----Where the buttons go: a group's flow layout, the size a new slot button starts at.
----@param config table GetAuraGroupConfig's for a group; width, height and disableMouse for slots
+---@param display AuraDisplay
+---@param button NorskenCore.AuraButton
+---@param branch number
+---@param preview boolean?
+---@param enchant boolean?
+---@return AuraDisplayEntry
+local function NewEntry(display, button, branch, preview, enchant)
+    local refs = {} ---@type NorskenCore.AuraButtonRefs
+    Core:InitAuraButton(button, nil, refs, display.config.width, display.config.height)
+    return { refs = refs, branch = branch, preview = preview, enchant = enchant, display = display }
+end
+
+---Where the buttons go, a group's flow layout or the size a new slot button starts at
+---@param config NorskenCore.AuraContainerConfig GetAuraGroupConfig's for a group
 ---@param count number? a group's most buttons, which its preview and host size allow for
 ---@param level number? the preview's frame level, so it layers where the live buttons do
 function DisplayMixin:SetLayout(config, count, level)
@@ -347,8 +359,8 @@ function DisplayMixin:SetLayout(config, count, level)
     UpdatePreview(self)
 end
 
----What a group display shows. Call it again with the same trigger after editing it.
----@param trigger table? an inline trigger (see Core/Auras/Triggers.lua)
+---What a group display shows, called again with the same trigger after an edit
+---@param trigger (NorskenCore.AuraTrigger|string)?
 function DisplayMixin:SetTrigger(trigger)
     self.trigger = trigger
 
@@ -359,9 +371,9 @@ function DisplayMixin:SetTrigger(trigger)
     UpdatePreview(self)
 end
 
----Weapon enchants in front of a group display's auras, switched on and off live.
+---Weapon enchants in front of a group display's auras, switched on and off live
 ---@param shown boolean
----@param layout table? their flow group's layout, see ContainerMixin:SetItemEnchantLayout
+---@param layout NorskenCore.AuraEnchantLayout? their flow group's layout
 ---@param previewSpells number[] what the preview's enchant dummies show
 function DisplayMixin:SetItemEnchants(shown, layout, previewSpells)
     self.enchantsShown, self.enchantLayout = shown, layout
@@ -372,37 +384,38 @@ function DisplayMixin:SetItemEnchants(shown, layout, previewSpells)
     UpdatePreview(self)
 end
 
----Add a slot or re-point it; call it again after editing its trigger.
+---Add a slot or re-point it, called again after an edit to its trigger
 ---@param id any
----@param trigger table an inline trigger; its first branch is the slot's
+---@param trigger NorskenCore.AuraTrigger whose first branch is the slot's
 ---@param host Frame? what its button covers, the display's host when nil
----@param opts { sortMethod: number?, sortDirection: number?, assistOnly: boolean? }? sort: which aura
----wins (AuraContainerSortMethod); assistOnly: kept off units the player can't help
+---@param opts AuraDisplaySlotOptions?
 function DisplayMixin:SetSlot(id, trigger, host, opts)
     local slot = self.slots[id]
     if not slot then
-        -- the game can't remove a slot, so a removed one serves the next id
+        -- The game can't remove a slot, so a removed one serves the next id
         slot = tremove(self.free)
         if not slot then
-            slot = { refs = {}, branch = 1, display = self }
+            local refs = {} ---@type NorskenCore.AuraButtonRefs
+            slot = { refs = refs, branch = 1, display = self }
             slot.previewConfig = { fill = true, skin = self.SlotSkin(slot) }
         end
         slot.id = id
         self.slots[id] = slot
     end
-    opts = opts or {}
     slot.trigger, slot.host, slot.shown = trigger, host or self.host, true
-    slot.sortMethod, slot.sortDirection, slot.assistOnly = opts.sortMethod, opts.sortDirection, opts.assistOnly
+    slot.sortMethod = opts and opts.sortMethod
+    slot.sortDirection = opts and opts.sortDirection
+    slot.assistOnly = opts and opts.assistOnly
     UpdateSlotPreview(self, slot)
 
     self.pending[slot] = true
     if not Ready(self) then return end
 
-    -- adding a slot waits for combat to end, as the groups' rebind does
+    -- Adding a slot waits for combat to end, as the groups' rebind does
     Core:RunWhenSafe(self.applySlots)
 end
 
----Switch a slot off; the game can't remove one, so it waits for SetSlot to use it again.
+---Switch a slot off until SetSlot uses it again, as the game can't remove one
 ---@param id any
 function DisplayMixin:RemoveSlot(id)
     local slot = self.slots[id]
@@ -426,7 +439,7 @@ function DisplayMixin:SetUnit(unit)
     ApplyUnit(self)
 end
 
----Re-read the unit gate and every aura, for a token that now points at someone else.
+---Re-read the unit gate and every aura, for a token that now points at someone else
 function DisplayMixin:Refresh()
     local container = self.container
     if not container then return end
@@ -435,7 +448,7 @@ function DisplayMixin:Refresh()
     container:UpdateAllAuras()
 end
 
----Run `style` over every button again, the preview's too, spread over frames.
+---Run style over every button again, the preview's too, spread over frames
 ---@param look any? Core:LookStamp of what the look reads; the same one again does nothing
 function DisplayMixin:Restyle(look)
     if self.released then return end
@@ -454,12 +467,12 @@ function DisplayMixin:Restyle(look)
     QueueRestyle(self)
 end
 
----The preview dummies' level, as SetLayout's: all a layer move changes. The host's own level
----stays the subscriber's.
+---The preview dummies' level as SetLayout takes it, all a layer move changes
+---The host's own level stays the subscriber's
 ---@param level number
 function DisplayMixin:SetLevel(level)
     self.level = level
-    -- attached again only: an update would reskin every dummy
+    -- Attached again only, as an update would reskin every dummy
     if self.shape == 'group' then
         if self.container then
             AttachPreview(self)
@@ -471,7 +484,7 @@ function DisplayMixin:SetLevel(level)
     end
 end
 
----Dummy auras in place of the live ones: one slot's, every slot's when id is nil.
+---Dummy auras in place of the live ones, every slot's when id is nil
 ---@param shown boolean
 ---@param id any?
 function DisplayMixin:SetPreview(shown, id)
@@ -498,18 +511,18 @@ function DisplayMixin:SetPreview(shown, id)
     end
 end
 
----Hide and stop the container; it can't be destroyed, so it parks until a setter wakes it.
----Waking leaves the host hidden, showing it is the subscriber's.
+---Hide and stop the container, parked until a setter wakes it as it can't be destroyed
+---Waking leaves the host hidden, showing it is the subscriber's
 function DisplayMixin:Release()
     self.released = true
-    -- a queued restyle would touch buttons nobody shows
+    -- A queued restyle would touch buttons nobody shows
     self.restylePending = nil
     queue[self] = nil
     self.restyleList = nil
     self.lookStamp = nil
     self.host:Hide()
 
-    -- the live container comes back with the display, not the dummies
+    -- The live container comes back with the display, not the dummies
     local previewing = self.previewing
     self.previewing = false
     if self.shape == 'slots' then
@@ -525,7 +538,7 @@ function DisplayMixin:Release()
     Core:RunWhenSafe(self.park)
 end
 
----Auras on a native container: its host, the buttons it hands over and their previews.
+---Auras on a native container, with its host, the buttons it hands over and their previews
 ---@param parent Frame
 ---@param opts AuraDisplayOptions
 ---@return AuraDisplay
@@ -540,46 +553,53 @@ function Core:NewAuraDisplay(parent, opts)
         pending = {},
         count = 1,
         previewing = false,
+        enchantsShown = false,
     }, DisplayMixin)
-    local entries, slots, pending, style = display.entries, display.slots, display.pending, display.style
+    local entries = display.entries
+    local pending = display.pending
+    local style = display.style
 
-    -- the only time the game hands a group's button over, so it is kept to restyle later
+    -- The only time the game hands a group's button over, so it is kept to restyle later
+    ---@param button NorskenCore.AuraButton
+    ---@param branch number
     display.initButton = function(button, branch)
-        local entry = { refs = {}, branch = branch, display = display }
-        Core:InitAuraButton(button, nil, entry.refs, display.config.width, display.config.height)
+        local entry = NewEntry(display, button, branch)
         entries[#entries + 1] = entry
         style(entry)
     end
 
-    -- a preview stand-in takes the same look, built once and restyled after
+    -- A preview stand-in takes the same look, built once and restyled after
+    ---@param button NorskenCore.AuraDummyButton
+    ---@param branch number
     display.skin = function(button, branch)
         local entry = button.nuiAuraEntry
         if entry then
-            entry.branch = branch -- a dummy can stand in for another trigger on the next pass
+            -- A dummy can stand in for another trigger on the next pass
+            entry.branch = branch
         else
-            entry = { refs = {}, branch = branch, preview = true, display = display }
-            Core:InitAuraButton(button, nil, entry.refs, display.config.width, display.config.height)
+            entry = NewEntry(display, button, branch, true)
             button.nuiAuraEntry = entry
         end
-        entry.enchant = nil -- and an enchant dummy for an aura, when the enchants go
+        -- Or an enchant dummy for an aura, once the enchants go
+        entry.enchant = nil
         style(entry)
     end
 
-    -- an enchant has no trigger, so a text naming one never shows on it
+    -- An enchant has no trigger, so a text naming one never shows on it
+    ---@param button NorskenCore.AuraButton
     display.initEnchant = function(button)
-        local entry = { refs = {}, branch = 0, enchant = true, display = display }
-        Core:InitAuraButton(button, nil, entry.refs, display.config.width, display.config.height)
+        local entry = NewEntry(display, button, 0, nil, true)
         entries[#entries + 1] = entry
         style(entry)
     end
 
-    -- the group's own config, read live, with dummies skinned as enchants
+    -- The group's own config, read live, with dummies skinned as enchants
     display.enchantConfig = setmetatable({
+        ---@param button NorskenCore.AuraDummyButton
         skin = function(button)
             local entry = button.nuiAuraEntry
             if not entry then
-                entry = { refs = {}, preview = true, display = display }
-                Core:InitAuraButton(button, nil, entry.refs, display.config.width, display.config.height)
+                entry = NewEntry(display, button, 0, true)
                 button.nuiAuraEntry = entry
             end
             entry.branch, entry.enchant = 0, true
@@ -590,11 +610,11 @@ function Core:NewAuraDisplay(parent, opts)
     display.applyEnchants = function()
         if display.enchantsReady then
             for _, slot in ipairs(ENCHANT_SLOTS) do
-                display.container:SetItemEnchantmentEnabled(slot, display.enchantsShown == true)
+                display.container:SetItemEnchantmentEnabled(slot, display.enchantsShown)
             end
             display.container:SetItemEnchantLayout(display.enchantLayout)
         elseif display.enchantsShown and not display.addingEnchants then
-            -- the game reads them only when they're added, and at login not before the next frame
+            -- The game reads them only when they're added and at login not before the next frame
             display.addingEnchants = true
             RunNextFrame(display.addEnchants)
         end
@@ -608,23 +628,22 @@ function Core:NewAuraDisplay(parent, opts)
         local container = display.container
         for _, slot in ipairs(ENCHANT_SLOTS) do
             container:AddItemEnchant(slot, { initializeFrame = display.initEnchant })
-            container:SetItemEnchantmentEnabled(slot, display.enchantsShown == true)
+            container:SetItemEnchantmentEnabled(slot, display.enchantsShown)
         end
         container:SetItemEnchantLayout(display.enchantLayout)
         display.enchantsReady = true
     end
 
     ---@param slot AuraDisplaySlot
-    ---@return fun(button: table, branch: number)
+    ---@return fun(button: NorskenCore.AuraDummyButton, branch: number)
     display.SlotSkin = function(slot)
         return function(button)
             local entry = button.nuiAuraEntry
             if not entry then
-                entry = { refs = {}, branch = 1, preview = true, display = display }
-                Core:InitAuraButton(button, nil, entry.refs, display.config.width, display.config.height)
+                entry = NewEntry(display, button, 1, true)
                 button.nuiAuraEntry = entry
             end
-            -- a reused slot stands in for another id
+            -- A reused slot stands in for another id
             entry.id, entry.host = slot.id, slot.host
             style(entry)
         end
@@ -638,7 +657,7 @@ function Core:NewAuraDisplay(parent, opts)
         end
     end
 
-    -- one function per display, so building again in combat doesn't queue another
+    -- One function per display, so building again in combat doesn't queue another
     display.build = function()
         if display.container or display.released then return end
         local config, trigger, host = display.config, display.trigger, display.host
@@ -672,14 +691,14 @@ function Core:NewAuraDisplay(parent, opts)
         if reshown then
             QueueRestyle(display)
         end
-        -- a spellID list new to this container has no verdict yet, so it would show unfiltered
+        -- A spellID list new to this container has no verdict yet, so it would show unfiltered
         ApplyUnit(display)
     end
 
     display.park = function()
         local container = display.container
         container:SetEnabled(not display.released)
-        -- a parked container mustn't keep redrawing on every target or gate event
+        -- A parked container mustn't keep redrawing on every target or gate event
         if display.released then
             container:StopUnitGate()
         else

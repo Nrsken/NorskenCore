@@ -87,34 +87,94 @@ function EditBox:SetFontJustify(source, parent, offsetX, offsetY, skip, bound, f
 ---@field SetOnUpdateMode fun(self: Frame, mode: number) Set the OnUpdateMode (Enum.OnUpdateMode) for this frame; see docs for details
 ---@field NCFitBackdropToText fun(self: Frame, fontString: FontString, text: string, padX: number, padY: number): boolean Size the backdrop to the widest string sharing text's digit shape; returns true if it resized
 ---@field SetAlphaFromBoolean fun(self: Frame, value: boolean|number|nil, alphaIfTrue?: number, alphaIfFalse?: number)
----@field CreateAuraContainer fun(self: Frame, config: table?): NUIAuraContainer?
+---@field CreateAuraContainer fun(self: Frame, config: NorskenCore.AuraContainerConfig): NUIAuraContainer?
 ---@field container NUIAuraContainer?
 ---@field _PixelGlow Frame? Attached by LibCustomGlow's PixelGlow_Start
 ---@field _AutoCastGlow Frame? Attached by LibCustomGlow's AutoCastGlow_Start
 local Frame
 
+-- The config keys Container.lua copies onto a container for its groups and slots
+---@class NUIAuraElementOptions
+---@field maxFrameCount number?
+---@field sortMethod number
+---@field sortDirection number
+---@field hidePermanent boolean?
+---@field elementSpacing number?
+---@field lineSpacing number?
+---@field groupSpacing number?
+---@field groupLineSpacing number?
+---@field forceNewLine boolean?
+---@field elementWidth number?
+---@field elementHeight number?
+
+-- Native methods from Blizzard_CustomAuraContainer.lua and its flow layout (live 12.1.5)
 ---@class NUIAuraContainer : Frame
----@field AddGroup fun(self: NUIAuraContainer, filter: string, options: table?): string, number
----@field AddSlot fun(self: NUIAuraContainer, filter: string, options: table?): table?, string, number
+---@field AddAuraGroup fun(self: NUIAuraContainer, groupKey: string, filterString: string, options: NorskenCore.AuraGroupOptions?)
+---@field AddAuraSlot fun(self: NUIAuraContainer, slotKey: string, filterString: string, options: NorskenCore.AuraNativeOptions?): NorskenCore.SecretAuraButton?
+---@field AddItemEnchantment fun(self: NUIAuraContainer, slot: number, options: NorskenCore.AuraEnchantOptions?): NorskenCore.SecretAuraButton?
+---@field SetItemEnchantmentEnabled fun(self: NUIAuraContainer, slot: number, enabled: boolean)
+---@field SetAuraGroupFilterString fun(self: NUIAuraContainer, groupKey: string, filterString: string)
+---@field SetAuraGroupMaxFrameCount fun(self: NUIAuraContainer, groupKey: string, maxFrameCount: number)
+---@field SetAuraGroupCandidateFilters fun(self: NUIAuraContainer, groupKey: string, candidateFilters: NorskenCore.AuraCandidateFilters?)
+---@field SetAuraGroupSortMethod fun(self: NUIAuraContainer, groupKey: string, sortMethod: number, sortDirection: number)
+---@field SetAuraGroupLayout fun(self: NUIAuraContainer, groupKey: string, layoutOptions: NorskenCore.AuraGroupLayout)
+---@field SetAuraSlotFilterString fun(self: NUIAuraContainer, slotKey: string, filterString: string)
+---@field SetAuraSlotCandidateFilters fun(self: NUIAuraContainer, slotKey: string, candidateFilters: NorskenCore.AuraCandidateFilters?)
+---@field SetAuraSlotSortMethod fun(self: NUIAuraContainer, slotKey: string, sortMethod: number, sortDirection: number)
+---@field SetAuraProcessingPolicy fun(self: NUIAuraContainer, policy: number, options: NorskenCore.AuraProcessPolicyOptions?)
+---@field SetItemEnchantmentSortMethod fun(self: NUIAuraContainer, sortMethod: number, sortDirection: number)
+---@field SetItemEnchantmentLayout fun(self: NUIAuraContainer, layoutOptions: NorskenCore.AuraEnchantLayout)
+---@field SetFlowLayoutAxis fun(self: NUIAuraContainer, layoutAxis: number)
+---@field SetFlowLayoutAnchorPoint fun(self: NUIAuraContainer, anchorPoint: string)
+---@field SetFlowLayoutGrowthDirection fun(self: NUIAuraContainer, horizontalDirection: number, verticalDirection: number)
+---@field SetFlowLayoutPadding fun(self: NUIAuraContainer, left: number, right: number, top: number, bottom: number)
+---@field SetFlowLayoutMaximumLineSize fun(self: NUIAuraContainer, maximumLineSize: number?)
+---@field GetUnit fun(self: NUIAuraContainer): string?
+-- Container.lua's own state
+---@field _options NUIAuraElementOptions
+---@field _processAuraPolicy boolean?
+---@field _processAuraPolicyOptions NorskenCore.AuraProcessPolicyOptions?
+---@field _filterBindings NUIAuraBinding[]
+---@field _groupCaps table<number, number>
+---@field _groupKeys string[]
+---@field _groupIdentity table<number, boolean>
+---@field _groupNarrowing table<number, true>
+---@field _parkedSlots table<number, true>
+---@field _slotPushed table<number, NorskenCore.AuraCandidateFilters>
+---@field _slotKeys string[]
+---@field _slotFilters string[]
+---@field _slotCandidates table<number, NorskenCore.AuraCandidateFilters>
+---@field _slotShown table<number, boolean>
+---@field _slotIdentity table<number, boolean>
+---@field _slotNarrowing table<number, true>
+---@field _slotAssistOnly table<number, true>
+---@field _needsAssist true?
+---@field _needsVisible true?
+---@field _gateWatcher NUIAuraGateWatcher?
+---@field _unitCanAssist boolean?
+---@field _unitAlwaysHelpful boolean?
+---@field _unitInvisible true?
+---@field AddGroup fun(self: NUIAuraContainer, filter: string, options: NorskenCore.AuraGroupOptions): string, number
+---@field AddSlot fun(self: NUIAuraContainer, filter: string, options: NorskenCore.AuraSlotOptions): NorskenCore.SecretAuraButton?, string, number
 ---@field SetSlotShown fun(self: NUIAuraContainer, index: number, shown: boolean)
----@field SetSlotCandidates fun(self: NUIAuraContainer, index: number, candidateFilters: table?)
+---@field SetSlotCandidates fun(self: NUIAuraContainer, index: number, candidateFilters: NorskenCore.AuraCandidateFilters?)
 ---@field SetSlotFilterString fun(self: NUIAuraContainer, index: number, filter: string)
 ---@field StopUnitGate fun(self: NUIAuraContainer)
----@field AddFilteredGroup fun(self: NUIAuraContainer, trigger: table?, options: table?): string[]
+---@field AddFilteredGroup fun(self: NUIAuraContainer, trigger: (NorskenCore.AuraTrigger|string)?, options: NorskenCore.AuraFilteredGroupOptions): string[]
 ---@field ReapplyFilters fun(self: NUIAuraContainer)
----@field RebindFilteredGroups fun(self: NUIAuraContainer, trigger: table?)
----@field EnsureProcessAuraPolicy fun(self: NUIAuraContainer, candidateFilters: table?)
----@field SetItemEnchantLayout fun(self: NUIAuraContainer, config: table)
----@field AddItemEnchant fun(self: NUIAuraContainer, slot: number)
+---@field RebindFilteredGroups fun(self: NUIAuraContainer, trigger: (NorskenCore.AuraTrigger|string)?)
+---@field EnsureProcessAuraPolicy fun(self: NUIAuraContainer, candidateFilters: NorskenCore.AuraCandidateFilters?)
+---@field SetItemEnchantLayout fun(self: NUIAuraContainer, options: NorskenCore.AuraEnchantLayout?)
+---@field AddItemEnchant fun(self: NUIAuraContainer, slot: number, options: NorskenCore.AuraEnchantOptions): NorskenCore.SecretAuraButton?
 ---@field SetUnit fun(self: NUIAuraContainer, unit: string)
 ---@field UpdateAllAuras fun(self: NUIAuraContainer)
 ---@field UpdateUnitGate fun(self: NUIAuraContainer): boolean
----@field ApplyLayout fun(self: NUIAuraContainer, config: table)
+---@field ApplyLayout fun(self: NUIAuraContainer, config: NorskenCore.AuraContainerConfig)
 ---@field SetEnabled fun(self: NUIAuraContainer, enabled: boolean) Blizzard_AuraContainer.lua AuraContainerSharedMixin
 
 ---@class NUIAuraHostFrame : Frame
 ---@field container NUIAuraContainer?
----@field CreateAuraContainer fun(self: NUIAuraHostFrame, config: table?): NUIAuraContainer?
+---@field CreateAuraContainer fun(self: NUIAuraHostFrame, config: NorskenCore.AuraContainerConfig): NUIAuraContainer?
 
 ---Strip Blizzard art: the mode picks the textures, the action what happens to them.
 ---

@@ -10,7 +10,7 @@ local AuraTriggers = Core.AuraTriggers
 local Premade = Core.AuraFiltersPremade
 local Apply = Core.Enum.Apply
 local SpellList = Core.GUISpellList
-local AF = AuraUtil.AuraFilters
+local AuraFilters = AuraUtil.AuraFilters
 
 local ipairs, tonumber, tostring = ipairs, tonumber, tostring
 local format = string.format
@@ -22,8 +22,8 @@ local nop = nop
 -- A "trigger" here is one branch of the saved trigger: an aura group inside the display's container.
 
 local AURA_TYPES = {
-    { value = AF.Helpful, text = L['Buffs'] },
-    { value = AF.Harmful, text = L['Debuffs'] },
+    { value = AuraFilters.Helpful, text = L['Buffs'] },
+    { value = AuraFilters.Harmful, text = L['Debuffs'] },
 }
 TriggerEditor.AuraTypes = AURA_TYPES
 local SPELL_MODES = {
@@ -77,17 +77,17 @@ local GROUPS = {
         title = L['Aura Filters'],
         desc = L['The tags Blizzard puts on the aura. Yes needs the tag, No hides auras that have it.'],
         fields = {
-            { key = AF.Player,                label = L['Player'] },
-            { key = AF.Raid,                  label = L['Raid'] },
-            { key = AF.Cancelable,            label = L['Cancelable'] },
-            { key = AF.ExternalDefensive,     label = L['External Defensive'] },
-            { key = AF.CrowdControl,          label = L['Crowd Control'] },
-            { key = AF.RaidInCombat,          label = L['Raid In Combat'] },
-            { key = AF.RaidPlayerDispellable, label = L['Raid Player Dispellable'] },
-            { key = AF.BigDefensive,          label = L['Big Defensive'] },
-            { key = AF.Important,             label = L['Important'] },
-            { key = AF.Dispellable,           label = L['Dispellable'] },
-            { key = AF.IncludeNameplateOnly,  label = L['Include Nameplate Only'], yesOnly = true }, -- not negatable
+            { key = AuraFilters.Player,                label = L['Player'] },
+            { key = AuraFilters.Raid,                  label = L['Raid'] },
+            { key = AuraFilters.Cancelable,            label = L['Cancelable'] },
+            { key = AuraFilters.ExternalDefensive,     label = L['External Defensive'] },
+            { key = AuraFilters.CrowdControl,          label = L['Crowd Control'] },
+            { key = AuraFilters.RaidInCombat,          label = L['Raid In Combat'] },
+            { key = AuraFilters.RaidPlayerDispellable, label = L['Raid Player Dispellable'] },
+            { key = AuraFilters.BigDefensive,          label = L['Big Defensive'] },
+            { key = AuraFilters.Important,             label = L['Important'] },
+            { key = AuraFilters.Dispellable,           label = L['Dispellable'] },
+            { key = AuraFilters.IncludeNameplateOnly,  label = L['Include Nameplate Only'], yesOnly = true }, -- not negatable
         },
         get = function(branch, key) return branch.tokens and branch.tokens[key] end,
         set = function(branch, key, state) Sub(branch, 'tokens')[key] = state end,
@@ -251,7 +251,7 @@ end
 ---@param index number
 ---@return string
 function TriggerEditor:Label(theme, trigger, index)
-    local auraType = (trigger.branches[index].type or trigger.Base) == AF.Helpful and L['Buffs'] or L['Debuffs']
+    local auraType = (trigger.branches[index].type or trigger.Base) == AuraFilters.Helpful and L['Buffs'] or L['Debuffs']
     return format('%s  %s', format(L['Trigger %d'], index), Muted(theme, auraType))
 end
 
