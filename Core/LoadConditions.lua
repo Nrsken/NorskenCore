@@ -347,8 +347,14 @@ local STATES = {
     {
         key = 'InVehicle',
         label = 'In Vehicle',
-        read = function() return UnitInVehicle('player') end,
-        events = { UNIT_ENTERED_VEHICLE = 'player', UNIT_EXITED_VEHICLE = 'player' },
+        read = function() return UnitInVehicle('player') or UnitOnTaxi('player') end,
+        -- The control events are for taxis, UnitOnTaxi has no event of its own
+        events = {
+            UNIT_ENTERED_VEHICLE = 'player',
+            UNIT_EXITED_VEHICLE = 'player',
+            PLAYER_CONTROL_LOST = true,
+            PLAYER_CONTROL_GAINED = true,
+        },
     },
     {
         key = 'VehicleUI',
