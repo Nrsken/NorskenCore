@@ -27,6 +27,7 @@ local IsEncounterInProgress = IsEncounterInProgress
 local UnitAffectingCombat = UnitAffectingCombat
 local ipairs, pairs = ipairs, pairs
 local type = type
+local NewTimer = C_Timer.NewTimer
 local After = C_Timer.After
 local GetInstanceInfo = GetInstanceInfo
 
@@ -324,6 +325,43 @@ local function CheckSpells(config)
     return true
 end
 
+local function FireStateCallbacks()
+    for aceModule, callback in pairs(stateCallbacks) do
+        if aceModule:IsEnabled() then
+            callback(aceModule)
+        end
+    end
+end
+
+-- A demon swap leaves no pet for up to a third of a second
+-- So a lost pet only counts for Has Pet once it stays gone
+local PET_GRACE = 0.5
+local hasPet = false
+local petTimer ---@type FunctionContainer?
+
+local function PetIsOut()
+    return UnitExists('pet') and not UnitIsDead('pet')
+end
+
+local function SettlePet()
+    petTimer = nil
+    hasPet = PetIsOut()
+    FireStateCallbacks()
+end
+
+local function HasPet()
+    if PetIsOut() then
+        hasPet = true
+        if petTimer then
+            petTimer:Cancel()
+            petTimer = nil
+        end
+    elseif hasPet and not petTimer then
+        petTimer = NewTimer(PET_GRACE, SettlePet)
+    end
+    return hasPet
+end
+
 -- State condition: true = must be, false = must not be, unset leaves it out. Load and the Conditions trigger list these in order.
 local inEncounter = false
 
@@ -383,7 +421,7 @@ local STATES = {
     {
         key = 'HasPet',
         label = 'Has Pet',
-        read = function() return UnitExists('pet') and not UnitIsDead('pet') end,
+        read = HasPet,
         events = { UNIT_PET = 'player' },
         triggerOnly = true,
     },
@@ -448,14 +486,6 @@ local SITUATIONAL = {
     Difficulty = true,
     State = true,
 }
-
-local function FireStateCallbacks()
-    for aceModule, callback in pairs(stateCallbacks) do
-        if aceModule:IsEnabled() then
-            callback(aceModule)
-        end
-    end
-end
 
 ---@param playerChanged boolean spec or talents may have changed
 local function FireCallbacks(playerChanged)
