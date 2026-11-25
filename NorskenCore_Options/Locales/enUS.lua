@@ -137,7 +137,6 @@ L['Reaction Colors'] = true
 L['Class Colors'] = true
 L['Tapped'] = true
 L['Disconnected'] = true
-L['Dead'] = true
 L['Days (3d)'] = true
 L['Kicks in when this much time is left. Type 90, 5m, 1h or 1d.'] = true
 L['Blood'] = true
