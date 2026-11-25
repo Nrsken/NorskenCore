@@ -435,8 +435,10 @@ function Anchors:CreatePanel()
     else
         panel:NCSetGridPoint('TOP', UIParent, 'TOP', 0, -inset)
     end
+    -- Before clearing, an unanchored frame has no top to read
+    local room = ToPixelGrid(panel.show:GetTop() - panel.show:GetField():GetTop())
     panel.show:ClearAllPoints()
-    panel.show:NCSetPoint('TOPLEFT', show, 'TOPLEFT', 0, ToPixelGrid(panel.show:GetTop() - panel.show:GetField():GetTop()))
+    panel.show:NCSetPoint('TOPLEFT', show, 'TOPLEFT', 0, room)
 
     local function Paint()
         local muted, line, text, accent = theme.textMuted, theme.widgetBorder, theme.textSecondary, theme.accent
