@@ -114,26 +114,6 @@ Core.CLASS_INTERRUPTS = {
     [13] = { 351338 },                                       -- Evoker
 }
 
--- A nil specId means every spec of the class has a pet, a number restricts it to that one spec.
-Core.PET_CLASSES = {
-    HUNTER = {
-        summonSpellId = 883,
-        specId = nil
-    },
-    WARLOCK = {
-        summonSpellId = 688,
-        specId = nil,
-    },
-    DEATHKNIGHT = {
-        summonSpellId = 46584,
-        specId = 252
-    },
-    MAGE = {
-        summonSpellId = 31687,
-        specId = 64
-    },
-}
-
 -- Character Panel Constants
 
 ---@class NorskenCore.ItemSlotInfo
