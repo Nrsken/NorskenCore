@@ -89,8 +89,6 @@ function EditBox:SetFontJustify(source, parent, offsetX, offsetY, skip, bound, f
 ---@field SetAlphaFromBoolean fun(self: Frame, value: boolean|number|nil, alphaIfTrue?: number, alphaIfFalse?: number)
 ---@field CreateAuraContainer fun(self: Frame, config: NorskenCore.AuraContainerConfig): NUIAuraContainer?
 ---@field container NUIAuraContainer?
----@field _PixelGlow Frame? Attached by LibCustomGlow's PixelGlow_Start
----@field _AutoCastGlow Frame? Attached by LibCustomGlow's AutoCastGlow_Start
 local Frame
 
 -- The config keys Container.lua copies onto a container for its groups and slots

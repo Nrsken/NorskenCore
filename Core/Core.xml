@@ -26,7 +26,10 @@
     <Script file='FontCore.lua' />
     <Script file='Curves.lua' />
     <Script file='Colors.lua' />
-    <Script file='Glow.lua' />
+    <Script file='Glow/Glow.lua' />
+    <Script file='Glow/Flipbook.lua' />
+    <Script file='Glow/Pixel.lua' />
+    <Script file='Glow/Autocast.lua' />
     <Script file='Auras/Layout.lua' />
     <Script file='Auras/Container.lua' />
     <Script file='Auras/Filters.lua' />

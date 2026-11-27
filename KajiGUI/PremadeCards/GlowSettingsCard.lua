@@ -1,288 +1,305 @@
 --[[
 # GlowSettingsCard
 
-* Premade card for glow settings: enable, type, color, speed and the per-type params.
-* The visible rows depend on the glow type, so changing Type rebuilds the card in place.
-* Every control except the enable checkbox follows the glow-enable toggle.
+A glow's settings (Core/Glow), the rows NorskenAuras' glow sub elements build with too
 
-## Examples
+## Example
 
-    page:GlowSettingsCard({
-        db = db,
-        onChangeCallback = Apply
-    })
-
---]]
+page:GlowSettingsCard({
+    db = db.Glow,
+    onChangeCallback = function(part) Module:ApplySettings(part) end,
+})
+]]
 
 ---@class NorskenCore
 local Core = select(2, ...)
 ---@class Kaji
 local Kaji = Core.Kaji
-
-
+local Apply = Core.Enum.Apply
 local L = Core.L
+
 local ipairs = ipairs
-local tinsert = table.insert
 
--- Types that show the shared "Speed" (frequency) control.
-local FREQUENCY_TYPES = { pixel = true, autocast = true, button = true }
+local TYPE_LABELS = {
+    modern = L['Modern WoW Glow'],
+    pixel = L['Pixel Glow'],
+    button = L['Action Button Glow'],
+    autocast = L['Auto-Cast Shine'],
+    gcd = L['GCD Glow'],
+    classic = L['Classic WoW Glow'],
+}
 
----Glow enable / type / color / speed / per-type params bound to a db table.
-Kaji.premadeCards.GlowSettingsCard = {
-    title = "Glow Settings",
+local COLOR_MODE_LABELS = {
+    default = L['Default'],
+    class = L['Class Color'],
+    custom = L['Custom'],
+}
 
-    ---@param card KajiGUIFluentCard
-    ---@param config table
-    ---@param gui KajiGUIInstance
-    build = function(card, config, gui)
-        local theme = gui.theme
-        local db = config.db
-        local dbKeys = config.dbKeys or {}
-        local onChange = config.onChangeCallback
-        local showGlowMode = config.showGlowMode
-        local allowedTypes = config.glowTypes
+-- Glow rows --
 
-        local glowTypes = {
-            { key = "pixel",    text = L["Pixel"] },
-            { key = "autocast", text = L["Autocast"] },
-            { key = "button",   text = L["Button"] },
-            { key = "proc",     text = L["Proc"] },
-        }
-        local glowTypeOptions = glowTypes
-        if allowedTypes then
-            glowTypeOptions = {}
-            for _, glowType in ipairs(glowTypes) do
-                for _, allowed in ipairs(allowedTypes) do
-                    if glowType.key == allowed then
-                        tinsert(glowTypeOptions, glowType)
-                        break
-                    end
-                end
-            end
-        end
+---@class KajiGlowRowsOptions
+---@field mixed (fun(key: NorskenCore.GlowKey): KajiGUIMixedEntry[]?)? where the glows edited together disagree
+---@field types NorskenCore.GlowType[]? the types offered, every one when nil
+---@field gate (fun(widget: table): table)? each widget passes through it, for a card's own enable
+---@field lastRow boolean? the offsets row closes the card
 
-        local keys = {
-            enabled = dbKeys.enabled or "GlowEnabled",
-            type = dbKeys.type or "GlowType",
-            color = dbKeys.color or "GlowColor",
-            lines = dbKeys.lines or "GlowLines",
-            frequency = dbKeys.frequency or "GlowFrequency",
-            length = dbKeys.length or "GlowLength",
-            thickness = dbKeys.thickness or "GlowThickness",
-            border = dbKeys.border or "GlowBorder",
-            scale = dbKeys.scale or "GlowScale",
-            startAnim = dbKeys.startAnim or "GlowStartAnim",
-            duration = dbKeys.duration or "GlowDuration",
-            glowMode = dbKeys.glowMode or "GlowMode",
-        }
+---Every glow setting but its Enable, which each caller words itself
+---@param card KajiGUIFluentCard
+---@param glow NorskenCore.GlowSettings|NorskenCore.SubElement
+---@param set fun(key: NorskenCore.GlowKey, value: any, part: NorskenCore.Apply)
+---@param opts KajiGlowRowsOptions?
+function Kaji.GlowRows(card, glow, set, opts)
+    opts = opts or {}
+    local theme = card.page.gui.theme
+    local rowH = theme.rowHeight
+    ---@type fun(key: NorskenCore.GlowKey): KajiGUIMixedEntry[]?
+    local mixed = opts.mixed or function() end
+    local gate = opts.gate or function(widget) return widget end
+    -- A type shows its own rows, every type's when several glows disagree
+    local function Is(glowType) return glow.Type == glowType or mixed('Type') ~= nil end
 
-        local function setValue(key, val)
-            db[key] = val
-            if onChange then onChange() end
-        end
+    local types = {}
+    for _, glowType in ipairs(opts.types or Core.GLOW_TYPES) do
+        types[#types + 1] = { value = glowType, text = TYPE_LABELS[glowType] }
+    end
+    local colorModes = {}
+    for _, mode in ipairs(Core.GLOW_COLOR_MODES) do
+        colorModes[#colorModes + 1] = { value = mode, text = COLOR_MODE_LABELS[mode] }
+    end
 
-        -- Everything the glow-enable toggle greys out (i.e. all but the toggle itself).
-        local gated = {}
-        local function Gate(widget)
-            gated[#gated + 1] = widget
-            return widget
-        end
+    local typeRow = card:Row(rowH)
+    gate(typeRow:Dropdown(L['Glow Type'], {
+        width = 0.5,
+        options = types,
+        value = glow.Type,
+        mixed = mixed('Type'),
+        callback = function(value)
+            set('Type', value, Apply.Look)
+            card:Rebuild()
+        end,
+    }))
+    gate(typeRow:Dropdown(L['Glow Color'], {
+        width = 0.5,
+        options = colorModes,
+        value = glow.ColorMode,
+        mixed = mixed('ColorMode'),
+        callback = function(value)
+            set('ColorMode', value, Apply.Color)
+            card:Rebuild()
+        end,
+    }))
+    if glow.ColorMode == 'custom' or mixed('ColorMode') then
+        gate(card:Row(rowH):ColorPicker(L['Color'], {
+            width = 0.5,
+            value = glow.Color,
+            mixed = mixed('Color'),
+            callback = function(r, g, b, a) set('Color', { r, g, b, a }, Apply.Color) end,
+        }))
+    end
 
-        local function UpdateGlowState()
-            local enabled = db[keys.enabled]
-            for _, widget in ipairs(gated) do
-                if widget.SetEnabled then widget:SetEnabled(enabled) end
-            end
-        end
-
-        local glowType = db[keys.type]
-
-        -- Which per-type rows are emitted for the current type.
-        local isPixel = glowType == "pixel"
-        local isAutocast = glowType == "autocast"
-        local isProc = glowType == "proc"
-        local showFrequencyRow = showGlowMode and FREQUENCY_TYPES[glowType]
-
-        -- Resolve the last content row so it gets the trailing (spacing = 0) treatment.
-        local lastSection
-        if isPixel then
-            lastSection = "pixel2"
-        elseif isAutocast then
-            lastSection = "autocast"
-        elseif isProc then
-            lastSection = "proc"
-        elseif showFrequencyRow then
-            lastSection = "frequency"
-        else
-            lastSection = "row2"
-        end
-
-        local function Row(id)
-            local isLast = id == lastSection
-            return card:Row(isLast and theme.rowHeightLast or theme.rowHeight, isLast and 0 or nil)
-        end
-
-        -- The type dropdown sits in row 1 or row 2 depending on the layout, but behaves the same.
-        local function AddTypeDropdown(row)
-            Gate(row:Dropdown(L["Type"], {
+    -- The modern glow's speed is its Duration
+    if not Is('modern') or mixed('Type') then
+        local speedRow = card:Row(rowH)
+        gate(speedRow:Slider(L['Speed'], {
+            width = 0.5,
+            min = 0.05,
+            max = 1,
+            step = 0.05,
+            value = glow.Frequency,
+            mixed = mixed('Frequency'),
+            callback = function(value) set('Frequency', value, Apply.Look) end,
+        }))
+        if Is('pixel') or Is('autocast') then
+            gate(speedRow:Checkbox(L['Reverse'], {
                 width = 0.5,
-                options = glowTypeOptions,
-                value = glowType,
-                callback = function(val)
-                    setValue(keys.type, val)
-                    -- Different types show different rows, so rebuild the card.
-                    card:Rebuild()
-                end,
+                tooltip = L['Runs the other way around.'],
+                value = glow.Reverse,
+                mixed = mixed('Reverse'),
+                callback = function(checked) set('Reverse', checked, Apply.Look) end,
             }))
         end
+    end
 
-        -- Row 1: Enable Glow + (When to Glow | Type)
-        local row1 = card:Row(theme.rowHeight)
-        row1:Checkbox(L["Enable Glow"], {
+    if Is('pixel') then
+        local linesRow = card:Row(rowH)
+        gate(linesRow:Slider(L['Lines'], {
             width = 0.5,
-            value = db[keys.enabled],
+            min = 1,
+            max = 16,
+            step = 1,
+            value = glow.Lines,
+            mixed = mixed('Lines'),
+            callback = function(value) set('Lines', value, Apply.Look) end,
+        }))
+        gate(linesRow:Slider(L['Length'], {
+            width = 0.5,
+            min = 1,
+            max = 20,
+            step = 1,
+            value = glow.Length,
+            mixed = mixed('Length'),
+            callback = function(value) set('Length', value, Apply.Look) end,
+        }))
+        local sizeRow = card:Row(rowH)
+        gate(sizeRow:Slider(L['Thickness'], {
+            width = 0.5,
+            min = 1,
+            max = 8,
+            step = 1,
+            value = glow.Thickness,
+            mixed = mixed('Thickness'),
+            callback = function(value) set('Thickness', value, Apply.Look) end,
+        }))
+        gate(sizeRow:Checkbox(L['Border'], {
+            width = 0.5,
+            tooltip = L['A dark band behind the lines.'],
+            value = glow.Border,
+            mixed = mixed('Border'),
+            callback = function(checked) set('Border', checked, Apply.Look) end,
+        }))
+    end
+
+    if Is('autocast') then
+        local sparkRow = card:Row(rowH)
+        gate(sparkRow:Slider(L['Particles'], {
+            width = 0.5,
+            min = 1,
+            max = 16,
+            step = 1,
+            value = glow.Particles,
+            mixed = mixed('Particles'),
+            callback = function(value) set('Particles', value, Apply.Look) end,
+        }))
+        gate(sparkRow:Slider(L['Scale'], {
+            width = 0.5,
+            min = 0.5,
+            max = 3,
+            step = 0.1,
+            value = glow.Scale,
+            mixed = mixed('Scale'),
+            callback = function(value) set('Scale', value, Apply.Look) end,
+        }))
+    end
+
+    if Is('modern') then
+        local procRow = card:Row(rowH)
+        gate(procRow:Checkbox(L['Start Animation'], {
+            width = 0.5,
+            tooltip = L["Plays Blizzard's proc burst when the glow starts."],
+            value = glow.StartAnim,
+            mixed = mixed('StartAnim'),
+            callback = function(checked) set('StartAnim', checked, Apply.Look) end,
+        }))
+        gate(procRow:Slider(L['Duration'], {
+            width = 0.5,
+            min = 0.5,
+            max = 5,
+            step = 0.1,
+            value = glow.Duration,
+            mixed = mixed('Duration'),
+            callback = function(value) set('Duration', value, Apply.Look) end,
+        }))
+    end
+
+    local offsetRow = opts.lastRow and card:Row(theme.rowHeightLast, 0) or card:Row(rowH)
+    gate(offsetRow:Slider(L['X Offset'], {
+        width = 0.5,
+        min = -20,
+        max = 20,
+        step = 1,
+        value = glow.XOffset,
+        mixed = mixed('XOffset'),
+        callback = function(value) set('XOffset', value, Apply.Look) end,
+    }))
+    gate(offsetRow:Slider(L['Y Offset'], {
+        width = 0.5,
+        min = -20,
+        max = 20,
+        step = 1,
+        value = glow.YOffset,
+        mixed = mixed('YOffset'),
+        callback = function(value) set('YOffset', value, Apply.Look) end,
+    }))
+end
+
+-- Card --
+
+---@class KajiGlowSettingsCardConfig
+---@field db NorskenCore.GlowSettings
+---@field onChangeCallback fun(part: NorskenCore.Apply)?
+---@field glowTypes NorskenCore.GlowType[]? the types offered, every one when nil
+---@field modeDb table? holds GlowMode, which adds When to Glow beside Enable
+---@field title string?
+
+Kaji.premadeCards.GlowSettingsCard = {
+    title = 'Glow Settings',
+
+    ---@param card KajiGUIFluentCard
+    ---@param config KajiGlowSettingsCardConfig
+    ---@param gui KajiGUIInstance
+    build = function(card, config, gui)
+        local db = config.db
+        local modeDb = config.modeDb
+        local onChange = config.onChangeCallback
+
+        -- Everything the Enable checkbox greys out
+        local gated = {}
+        local function UpdateGlowState()
+            for _, widget in ipairs(gated) do
+                widget:SetEnabled(db.Enabled)
+            end
+        end
+
+        local enableRow = card:Row(gui.theme.rowHeight)
+        enableRow:Checkbox(L['Enable Glow'], {
+            width = 0.5,
+            value = db.Enabled,
             callback = function(checked)
-                setValue(keys.enabled, checked)
+                db.Enabled = checked
                 UpdateGlowState()
+                if onChange then
+                    onChange(Apply.Visibility)
+                end
+            end,
+        })
+        if modeDb then
+            gated[#gated + 1] = enableRow:Dropdown(L['When to Glow'], {
+                width = 0.5,
+                options = {
+                    { value = 'always', text = L['Always Glow'] },
+                    { value = 'expiration', text = L['Expiration Glow'] },
+                },
+                value = modeDb.GlowMode,
+                callback = function(value)
+                    modeDb.GlowMode = value
+                    if onChange then
+                        onChange(Apply.Visibility)
+                    end
+                end,
+            })
+        end
+        card:Separator()
+
+        Kaji.GlowRows(card, db, function(key, value, part)
+            db[key] = value
+            if onChange then
+                onChange(part)
+            end
+        end, {
+            types = config.glowTypes,
+            lastRow = true,
+            gate = function(widget)
+                gated[#gated + 1] = widget
+                return widget
             end,
         })
 
-        if showGlowMode then
-            local storedGlowMode = db[keys.glowMode]
-            local validGlowMode = (storedGlowMode == "always" or storedGlowMode == "expiration") and storedGlowMode or
-                "always"
-            Gate(row1:Dropdown(L["When to Glow"], {
-                width = 0.5,
-                options = {
-                    { key = "always",     text = L["Always Glow"] },
-                    { key = "expiration", text = L["Expiration Glow"] },
-                },
-                value = validGlowMode,
-                callback = function(key) setValue(keys.glowMode, key) end,
-            }))
-        else
-            AddTypeDropdown(row1)
-        end
-
-        card:Separator()
-
-        -- Row 2: (Type | Speed) + Color
-        local row2 = Row("row2")
-        if showGlowMode then
-            AddTypeDropdown(row2)
-        else
-            Gate(row2:Slider(L["Speed"], {
-                width = 0.5,
-                min = 0.05,
-                max = 1,
-                step = 0.05,
-                value = db[keys.frequency],
-                callback = function(val) setValue(keys.frequency, val) end,
-            }))
-        end
-
-        Gate(row2:ColorPicker(L["Color"], {
-            width = 0.5,
-            value = db[keys.color],
-            callback = function(r, g, b, a)
-                db[keys.color] = { r, g, b, a }
-                if onChange then onChange() end
-            end,
-        }))
-
-        -- Frequency (full width) - only in glow-mode layout, for types that support it.
-        if showFrequencyRow then
-            Gate(Row("frequency"):Slider(L["Speed"], {
-                width = 1,
-                min = 0.05,
-                max = 1,
-                step = 0.05,
-                value = db[keys.frequency],
-                callback = function(val) setValue(keys.frequency, val) end,
-            }))
-        end
-
-        -- Pixel: Lines / Length, then Thickness / Border.
-        if isPixel then
-            local rowPixel1 = card:Row(theme.rowHeight)
-            Gate(rowPixel1:Slider(L["Lines"], {
-                width = 0.5,
-                min = 1,
-                max = 16,
-                step = 1,
-                value = db[keys.lines],
-                callback = function(val) setValue(keys.lines, val) end,
-            }))
-            Gate(rowPixel1:Slider(L["Length"], {
-                width = 0.5,
-                min = 1,
-                max = 20,
-                step = 1,
-                value = db[keys.length],
-                callback = function(val) setValue(keys.length, val) end,
-            }))
-
-            local rowPixel2 = Row("pixel2")
-            Gate(rowPixel2:Slider(L["Thickness"], {
-                width = 0.5,
-                min = 1,
-                max = 8,
-                step = 1,
-                value = db[keys.thickness],
-                callback = function(val) setValue(keys.thickness, val) end,
-            }))
-            Gate(rowPixel2:Checkbox(L["Border"], {
-                width = 0.5,
-                value = db[keys.border],
-                callback = function(checked) setValue(keys.border, checked) end,
-            }))
-        end
-
-        -- Autocast: Particles / Scale.
-        if isAutocast then
-            local rowAutocast = Row("autocast")
-            Gate(rowAutocast:Slider(L["Particles"], {
-                width = 0.5,
-                min = 1,
-                max = 16,
-                step = 1,
-                value = db[keys.lines],
-                callback = function(val) setValue(keys.lines, val) end,
-            }))
-            Gate(rowAutocast:Slider(L["Scale"], {
-                width = 0.5,
-                min = 0.5,
-                max = 3,
-                step = 0.1,
-                value = db[keys.scale],
-                callback = function(val) setValue(keys.scale, val) end,
-            }))
-        end
-
-        -- Proc: Start Animation / Duration.
-        if isProc then
-            local rowProc = Row("proc")
-            Gate(rowProc:Checkbox(L["Start Animation"], {
-                width = 0.5,
-                value = db[keys.startAnim],
-                callback = function(checked) setValue(keys.startAnim, checked) end,
-            }))
-            Gate(rowProc:Slider(L["Duration"], {
-                width = 0.5,
-                min = 0.5,
-                max = 5,
-                step = 0.1,
-                value = db[keys.duration],
-                callback = function(val) setValue(keys.duration, val) end,
-            }))
-        end
-
-        -- The glow-enable toggle decides the rest, so re-derive after the manager's
-        -- blanket pass. When the card itself is off, that pass has already disabled everything.
+        -- The Enable checkbox decides the rest once the card itself is on
         card:SetEnabledHandler(function(enabled)
-            if enabled then UpdateGlowState() end
+            if enabled then
+                UpdateGlowState()
+            end
         end)
-
         UpdateGlowState()
     end,
 }

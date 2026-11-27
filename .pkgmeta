@@ -31,9 +31,6 @@ externals:
     Libs/LibDeflate:
         url: https://github.com/SafeteeWoW/LibDeflate.git
         tag: latest
-    Libs/LibCustomGlow-1.0:
-        url: https://github.com/Stanzilla/LibCustomGlow.git
-        branch: master
     Libs/LibSpecialization:
         url: https://github.com/BigWigsMods/LibSpecialization.git
         tag: master

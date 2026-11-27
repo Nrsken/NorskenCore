@@ -46,6 +46,9 @@ Core.ICON_STYLE_TEMPLATE = {
     },
 }
 
+-- The glow's is built by a call, which the checker can't follow into a type
+---@class NorskenCore.SubRegionTemplates
+---@field glow NorskenCore.GlowSettings
 Core.SUBREGION_TEMPLATES = {
     text = {
         type = 'text',
@@ -124,19 +127,7 @@ Core.SUBREGION_TEMPLATES = {
         Color = { 1, 1, 1, 0.4 },
         DispelUntyped = false,
     },
-    glow = {
-        type = 'glow',
-        Enabled = false,
-        Type = 'modern',
-        ColorMode = 'default',
-        Color = { 0.95, 0.95, 0.32, 1 },
-        Lines = 8,
-        Frequency = 0.25,
-        Length = 10,
-        Thickness = 2,
-        Border = true,
-        StartAnim = true,
-    },
+    glow = Core:NewGlowSettings({ type = 'glow' }),
 }
 
 ---A new sub element of a type, changed by each overrides table in turn

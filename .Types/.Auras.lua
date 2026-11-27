@@ -422,8 +422,14 @@
 ---@field Texture string? tint, empty for a flat color
 ---@field Solid boolean? tint
 ---@field ColorMode string? tint and glow
----@field Type string? glow
+---@field Type string? glow, the rest of the glow keys are NorskenCore.GlowSettings'
 ---@field Lines number? glow
+---@field Particles number? glow
 ---@field Frequency number? glow
+---@field Reverse boolean? glow
 ---@field Border boolean? glow
+---@field Scale number? glow
 ---@field StartAnim boolean? glow
+---@field Duration number? glow
+---@field XOffset number? glow
+---@field YOffset number? glow
