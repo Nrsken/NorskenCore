@@ -234,7 +234,7 @@ function Frame:NCStyleChildFontStrings(source, getSize, outline, shadow, skip, s
 ---@field NCSetGridPoint fun(self: Button, point: string, relativeTo?: Frame|string, relativePoint?: string, offsetX?: number, offsetY?: number) SetPoint but snaps the resulting edges onto the pixel grid (for anchoring to off-grid frames)
 ---@field NCRefreshGridPoint fun(self: Button) places it again where its last NCSetGridPoint put it, for after it resized
 ---@field NCDisablePixelSnap fun(self: Button) Disable Blizzard's grid snapping / texel bias on this object
----@field NCStyleButton fun(self: Button, noHover?: boolean, noPushed?: boolean, noChecked?: boolean) Swap Blizzard highlight/pushed/checked art for flat additive overlays
+---@field NCStyleButton fun(self: Button, style: NorskenCore.ButtonStyle, noHover?: boolean, noPushed?: boolean, noChecked?: boolean) Hover, pushed and checked looks in the button's own state slots
 ---@field NCAddBorders fun(self: Button, inset: number?, keepPixelSnap: boolean?) Four 1px OVERLAY edges, inset from the frame's edges (default 0); does nothing on a frame that has them
 ---@field SetBorderLayer fun(self: Button, layer: string, sublevel?: number) Set the draw layer of all 4 edges (e.g. 'ARTWORK', 'OVERLAY')
 ---@field SetBorderParent fun(self: Button, parent: Frame) Draw the edges from another frame (one above a statusbar fill)

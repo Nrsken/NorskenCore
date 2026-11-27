@@ -32,6 +32,7 @@ Core.Media = {
     Sounds = {},
     Solid = SOLID,
     GUITextures = 'Interface\\AddOns\\NorskenCore\\Media\\GUITextures\\',
+    Buttons = 'Interface\\AddOns\\NorskenCore\\Media\\Buttons\\',
     -- the white Norsken mark, tinted by whoever draws it
     Logo = 'Interface\\AddOns\\NorskenCore\\Media\\Logo\\logocookingsPT1128x128OT.png',
     -- a top-to-bottom white fade, tinted by whoever draws it (the dispel highlight)

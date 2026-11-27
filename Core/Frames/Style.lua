@@ -1,15 +1,14 @@
 ---@class NorskenCore
 local Core = select(2, ...)
 
-local type = type
-local select = select
 local ipairs = ipairs
-
+local select = select
+local type = type
 local _G = _G
 
 -- Icons --
 
----Crop an icon's edges, by `Core.GlobalZoom` unless given a zoom.
+-- Crop an icon's edges, by Core.GlobalZoom unless given a zoom
 ---@param object Texture
 ---@param zoom number?
 local function SetZoom(object, zoom)
@@ -19,29 +18,61 @@ end
 
 -- Buttons --
 
--- flat additive overlays for Blizzard's state art, re-appliable as templates re-drive it
 local BUTTON_STATES = {
-    { field = 'hover',   set = 'SetHighlightTexture', get = 'GetHighlightTexture', r = 1,   g = 1,   b = 1,   a = 0.3 },
-    { field = 'pushed',  set = 'SetPushedTexture',    get = 'GetPushedTexture',    r = 0.4, g = 0.4, b = 0.4, a = 0.3 },
-    { field = 'checked', set = 'SetCheckedTexture',   get = 'GetCheckedTexture',   r = 1,   g = 1,   b = 1,   a = 0.3 },
+    { field = 'hover',   set = 'SetHighlightTexture', get = 'GetHighlightTexture' },
+    { field = 'pushed',  set = 'SetPushedTexture',    get = 'GetPushedTexture' },
+    { field = 'checked', set = 'SetCheckedTexture',   get = 'GetCheckedTexture' },
 }
 
+-- A white fill or a 1px border texture with any fill baked in under the state's alpha
+local ButtonStyle = Core.Enum.ButtonStyle
+local BUTTON_LOOKS = {
+    [ButtonStyle.Overlay] = {
+        hover = { alpha = 0.3 },
+        pushed = { alpha = 0.4 },
+        checked = { alpha = 0.3 },
+    },
+    [ButtonStyle.Border] = {
+        hover = { file = 'Border', alpha = 0.8 },
+        pushed = { file = 'Border', alpha = 1 },
+        checked = { file = 'Border', alpha = 0.8 },
+    },
+    [ButtonStyle.BorderOverlay] = {
+        hover = { file = 'BorderFillHover', alpha = 0.8 },
+        pushed = { file = 'BorderFillPushed', alpha = 1 },
+        checked = { file = 'BorderFillHover', alpha = 0.8 },
+    },
+}
+
+-- The hover, pushed and checked looks go in the button's own state slots
+-- The engine shows those for every input, no hooks needed
 ---@param button Button
+---@param style NorskenCore.ButtonStyle
 ---@param noHover boolean?
 ---@param noPushed boolean?
 ---@param noChecked boolean?
-local function StyleButton(button, noHover, noPushed, noChecked)
+local function StyleButton(button, style, noHover, noPushed, noChecked)
     if not button.CreateTexture then return end
 
+    local looks = BUTTON_LOOKS[style]
     local skip = { hover = noHover, pushed = noPushed, checked = noChecked }
     for _, state in ipairs(BUTTON_STATES) do
         if button[state.set] and not skip[state.field] then
-            button[state.set](button, Core.ClearTexture)
+            local look = looks[state.field]
+            button[state.set](button, look.file and Core.Media.Buttons .. look.file or Core.WhiteTexture)
 
             local texture = button[state.get](button)
             texture:NCSetInside()
+            -- A slot Blizzard atlased keeps the atlas crop through SetTexture
+            texture:SetTexCoord(0, 1, 0, 1)
+            -- Keeps the border 1px at any button size
+            if look.file then
+                texture:SetTextureSliceMargins(1, 1, 1, 1)
+            else
+                texture:ClearTextureSlice()
+            end
             texture:SetBlendMode('ADD')
-            texture:SetColorTexture(state.r, state.g, state.b, state.a)
+            texture:SetVertexColor(1, 1, 1, look.alpha)
             button[state.field] = texture
         end
     end
@@ -49,7 +80,7 @@ end
 
 -- Font strings --
 
----Style every FontString in a frame's child frames, at a size the caller picks per string.
+-- Style every FontString in a frame's child frames, at a size the caller picks per string
 ---@param frame Frame|string
 ---@param source table
 ---@param getSize fun(fontString: FontString, parent: Frame): number? nil uses `source.FontSize`

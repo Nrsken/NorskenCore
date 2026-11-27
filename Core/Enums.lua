@@ -28,3 +28,11 @@ local Apply = {
     Animation = 7,  -- Start, loop and finish animations
 }
 Core.Enum.Apply = Apply
+
+---@enum NorskenCore.ButtonStyle
+local ButtonStyle = {
+    Overlay = 1,
+    Border = 2,
+    BorderOverlay = 3,
+}
+Core.Enum.ButtonStyle = ButtonStyle
