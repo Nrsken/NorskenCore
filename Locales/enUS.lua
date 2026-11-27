@@ -441,6 +441,7 @@ L['Options will open after combat ends.'] = true
 L['Left-Click to open options'] = true
 L['Toggle Options'] = true
 L['Toggle Anchors'] = true
+L['Toggle Action Bar Mouseover'] = true
 L['Middle-Click to reset the options window position'] = true
 L['Right-Click to toggle anchors'] = true
 L['Development Version'] = true

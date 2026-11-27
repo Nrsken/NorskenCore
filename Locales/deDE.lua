@@ -389,6 +389,7 @@ L['Options will open after combat ends.'] = "Die Optionen werden nach dem Kampf 
 L['Left-Click to open options'] = "Linksklick: Optionen öffnen"
 L['Toggle Options'] = "Optionen umschalten"
 L['Toggle Anchors'] = "Anker umschalten"
+L['Toggle Action Bar Mouseover'] = "Aktionsleisten-Mouseover umschalten"
 L['Middle-Click to reset the options window position'] = "Mittelklick: Position des Optionsfensters zurücksetzen"
 L['Right-Click to toggle anchors'] = "Rechtsklick: Anker umschalten"
 L['Development Version'] = "Entwicklungsversion"
