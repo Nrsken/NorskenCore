@@ -1,16 +1,17 @@
 ---@class NorskenCore
 local Core = select(2, ...)
+local methods = Core.FrameMethods
 
+local CreateFrame = CreateFrame
 local ipairs = ipairs
 local Mixin = Mixin
-local CreateFrame = CreateFrame
 
--- not frame:CreateTexture, aura preview dummies replace theirs with a pool (Core/Auras/Preview.lua)
+-- Not frame:CreateTexture, as aura preview dummies replace theirs with a pool
 local CreateTexture = CreateFrame('Frame').CreateTexture
 
 -- Mixins --
 
--- two halves, so bordering a Blizzard frame keeps its own SetBackgroundColor
+-- Two halves, so bordering a Blizzard frame keeps its own SetBackgroundColor
 
 ---@class PublicBackdropMixin : Frame
 ---@field backdropBackground Texture?
@@ -39,7 +40,8 @@ function BackgroundMixin:SetBackgroundColor(r, g, b, a)
     end
 end
 
----nil goes back to a flat fill. Applies on the next SetBackgroundColor, so call this first.
+---A nil path goes back to a flat fill
+---Applies on the next SetBackgroundColor, so call this first
 ---@param path string?
 function BackgroundMixin:SetBackgroundTexture(path)
     self._backgroundTexture = path
@@ -109,7 +111,7 @@ end
 
 -- Builders --
 
----The background, 0.8 black until coloured. Does nothing on a frame that has one.
+-- The background, 0.8 black until colored and skipped on a frame that has one
 ---@param frame Frame
 ---@param inset number? from the frame's edges, default 1 so edges at 0 sit around it
 ---@param insetY number? vertical inset, default `inset`; negatives sit outside the frame
@@ -140,11 +142,11 @@ local function CreateEdge(frame, keepPixelSnap)
     return edge
 end
 
----Four 1px edges above the frame's art, black until coloured. Once per frame.
----Placed by anchors only, so they work on a frame whose size is secret.
+-- Four 1px edges above the frame's art, black until colored and added once per frame
+-- Placed by anchors only, so they work on a frame whose size is secret
 ---@param frame Frame
 ---@param inset number? from the frame's edges, default 0
----@param keepPixelSnap boolean? leave Blizzard's grid snapping on, for edges on a frame we don't position
+---@param keepPixelSnap boolean? for edges on a frame we don't position
 local function AddBorders(frame, inset, keepPixelSnap)
     if not frame or frame.Borders then return end
     ---@cast frame Frame & PublicBackdropMixin
@@ -161,7 +163,7 @@ local function AddBorders(frame, inset, keepPixelSnap)
     bottom:NCSetPoint('BOTTOMRIGHT', frame, 'BOTTOMRIGHT', -i, i)
     bottom:NCSetHeight(1)
 
-    -- sides fit between top and bottom, so translucent corners aren't drawn twice
+    -- Sides fit between top and bottom, so translucent corners aren't drawn twice
     local left = CreateEdge(frame, keepPixelSnap)
     left:NCSetPoint('TOPLEFT', top, 'BOTTOMLEFT')
     left:NCSetPoint('BOTTOMLEFT', bottom, 'TOPLEFT')
@@ -176,10 +178,6 @@ local function AddBorders(frame, inset, keepPixelSnap)
     frame:SetBorderColor(0, 0, 0, 1)
 end
 
--- an AuraButton never gets the injected methods, so it takes its backdrop through these
-Core.CreateBackdrop = CreateBackdrop
-Core.AddBorders = AddBorders
-
 ---@param frame Frame
 ---@return boolean
 local function HasBackdrop(frame)
@@ -188,28 +186,34 @@ end
 
 -- Fit to text --
 
----Size a backdrop to fit a FontString's widest possible text.
+-- Size a backdrop to fit a FontString's widest possible text
 ---@param self Frame
 ---@param fontString FontString measured; after a resize it holds the measuring text
 ---@param text string the exact (possibly coloured) text about to be shown
 ---@param padX number added to each side
 ---@param padY number added to each side
+---@param force boolean? fit even when the shape is unchanged, after a font or padding edit
 ---@return boolean resized the caller has to set its text again
-local function FitBackdropToText(self, fontString, text, padX, padY)
-    -- strip colour escapes and mask digits: two values with the same skeleton keep one width
+local function FitBackdropToText(self, fontString, text, padX, padY, force)
+    -- Strip color escapes and mask digits, so two values of the same shape keep one width
     local bare = text:gsub('|c%x%x%x%x%x%x%x%x', ''):gsub('|r', '')
     local key = (bare:gsub('%d', '#'))
-    if key == self.NUIBackdropShape then return false end
-    self.NUIBackdropShape = key
+    if key == self._backdropShape and not force then return false end
+    self._backdropShape = key
 
-    -- the widest glyph in every digit slot bounds this shape, so it can't overflow
+    -- The widest glyph in every digit slot bounds this shape, so it can't overflow
     local worst = (bare:gsub('%d', fontString:GetWidestDigit()))
     fontString:SetText(worst)
     self:NCSetSize(fontString:GetStringWidth() + padX * 2, fontString:GetStringHeight() + padY * 2)
     return true
 end
 
-local methods = Core.FrameMethods
+-- Exports --
+
+-- An AuraButton never gets the injected methods, so it takes its backdrop through these
+Core.CreateBackdrop = CreateBackdrop
+Core.AddBorders = AddBorders
+
 methods.NCCreateBackdrop = CreateBackdrop
 methods.NCAddBorders = AddBorders
 methods.NCHasBackdrop = HasBackdrop

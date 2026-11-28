@@ -85,7 +85,7 @@ function EditBox:SetFontJustify(source, parent, offsetX, offsetY, skip, bound, f
 ---@field NCSetScheduledUpdate fun(self: Frame, callback: fun(self: Frame), whenVisible?: boolean) Install a coalesced one-shot handler; arm it with ScheduleUpdate
 ---@field NCScheduleUpdate fun(self: Frame) Arm the SetScheduledUpdate handler to run once next frame; repeated calls coalesce
 ---@field SetOnUpdateMode fun(self: Frame, mode: number) Set the OnUpdateMode (Enum.OnUpdateMode) for this frame; see docs for details
----@field NCFitBackdropToText fun(self: Frame, fontString: FontString, text: string, padX: number, padY: number): boolean Size the backdrop to the widest string sharing text's digit shape; returns true if it resized
+---@field NCFitBackdropToText fun(self: Frame, fontString: FontString, text: string, padX: number, padY: number, force?: boolean): boolean Size the backdrop to the widest string sharing text's digit shape; returns true if it resized
 ---@field SetAlphaFromBoolean fun(self: Frame, value: boolean|number|nil, alphaIfTrue?: number, alphaIfFalse?: number)
 ---@field CreateAuraContainer fun(self: Frame, config: NorskenCore.AuraContainerConfig): NUIAuraContainer?
 ---@field container NUIAuraContainer?
@@ -203,7 +203,7 @@ function Frame:NCBanish(...) end
 ---Position the frame from a config table.
 ---
 ---[Documentation](https://github.com/Nrsken/NorskenUI/blob/PTR/Docs/API.md#ncapplyposition)
----@param Config table
+---@param Config NorskenCore.PositionedSettings
 ---@param setParent? boolean also reparent
 ---@param extraX? number added to the saved offset, not stored
 ---@param extraY? number
@@ -274,7 +274,7 @@ function Button:NCBanish(...) end
 ---Position the frame from a config table.
 ---
 ---[Documentation](https://github.com/Nrsken/NorskenUI/blob/PTR/Docs/API.md#ncapplyposition)
----@param Config table
+---@param Config NorskenCore.PositionedSettings
 ---@param setParent? boolean also reparent
 ---@param extraX? number added to the saved offset, not stored
 ---@param extraY? number
@@ -332,7 +332,7 @@ function StatusBar:NCBanish(...) end
 ---Position the frame from a config table.
 ---
 ---[Documentation](https://github.com/Nrsken/NorskenUI/blob/PTR/Docs/API.md#ncapplyposition)
----@param Config table
+---@param Config NorskenCore.PositionedSettings
 ---@param setParent? boolean also reparent
 ---@param extraX? number added to the saved offset, not stored
 ---@param extraY? number

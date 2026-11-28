@@ -1,13 +1,14 @@
 ---@class NorskenCore
 local Core = select(2, ...)
+local methods = Core.FrameMethods
 
-local type = type
-local select = select
-local pcall = pcall
-local ipairs = ipairs
-local error = error
-local tostring = tostring
 local CreateFrame = CreateFrame
+local tostring = tostring
+local ipairs = ipairs
+local select = select
+local error = error
+local pcall = pcall
+local type = type
 
 local _G = _G
 
@@ -15,10 +16,9 @@ local _G = _G
 
 local hiddenFrame = CreateFrame('Frame')
 hiddenFrame:Hide()
-Core.HiddenFrame = hiddenFrame
 
----Take an object off screen for good.
----Frames get a roleset, which also takes their Edit Mode overlay; the rest are reparented.
+-- Take an object off screen for good
+-- A frame's roleset takes its Edit Mode overlay too, so only the rest are reparented
 ---@param object Frame|string the frame (or its global name); a traversed child may be a texture
 ---@param ... string? keys to walk down first, e.g. 'Inset'
 local function Banish(object, ...)
@@ -41,17 +41,17 @@ local function Banish(object, ...)
     end
     if object.UnregisterAllEvents then
         object:UnregisterAllEvents()
-        -- hides secure template based objects too
+        -- Hides secure template based objects too
         object:SetAttribute('statehidden', true)
     end
 
-    -- nothing below is needed once a roleset is on
+    -- Nothing below is needed once a roleset is on
     if object.SetRolesets then
         object:SetRolesets('alwaysBlocked')
         return
     end
 
-    -- for Blizzard objects that respect user placement
+    -- For Blizzard objects that respect user placement
     if object.SetUserPlaced then
         pcall(object.SetUserPlaced, object, true)
         pcall(object.SetDontSavePosition, object, true)
@@ -62,16 +62,16 @@ end
 -- Strip --
 
 local ACTIONS = {
-    -- the region stays live, so a state-driven frame can SetAtlas it again
+    -- The region stays live, so a state-driven frame can SetAtlas it again
     Clear = function(region)
         region:SetTexture(nil)
         region:SetAtlas('')
     end,
-    -- the art stays live, for frames that re-set their textures on state changes
+    -- The art stays live, for frames that re-set their textures on state changes
     Alpha = function(region)
         region:SetAlpha(0)
     end,
-    -- clear and hide: alpha 0 survives Blizzard re-setting the atlas, so the art can't come back
+    -- Alpha 0 survives Blizzard setting the atlas again, so the art can't come back
     ClearHide = function(region)
         region:SetTexture(nil)
         region:SetAtlas('')
@@ -81,14 +81,14 @@ local ACTIONS = {
         region:Hide()
         region:SetAlpha(0)
     end,
-    -- hide and block Show, for frames that keep showing their art again
+    -- Hide and block Show, for frames that keep showing their art again
     Kill = function(region)
         region:Hide()
         region.Show = region.Hide
     end,
 }
 
--- children that commonly carry Blizzard's frame art, walked by 'Keyed'
+-- Children that commonly carry Blizzard's frame art, walked by 'Keyed'
 local ART_CHILD_KEYS = {
     'Bg', 'BG', 'TitleBg', 'TopTileStreaks', 'Background', 'background', 'NineSlice', 'Inset', 'inset',
     'InsetFrame', 'LeftInset', 'RightInset', 'PortraitContainer', 'TitleContainer', 'PortraitOverlay',
@@ -107,7 +107,7 @@ local function StripRegion(region, mode, picked, action)
     action(region)
 end
 
----Strip Blizzard art off a frame or texture; regions flagged `NUINoStrip` are skipped.
+-- Strip Blizzard art off a frame or texture, skipping regions flagged NUINoStrip
 ---@param object Frame|Texture|string the frame, texture or a global name
 ---@param mode string? nil, 'Alpha', 'ClearHide', 'Kill', 'Keyed', 'Layer' or 'Atlas' (Docs/API.md)
 ---@param arg string|string[]? 'Keyed': the action; 'Layer' / 'Atlas': the layer(s) or atlas(es)
@@ -161,6 +161,9 @@ local function StripTextures(object, mode, arg)
     end
 end
 
-local methods = Core.FrameMethods
+-- Exports --
+
+Core.HiddenFrame = hiddenFrame
+
 methods.NCBanish = Banish
 methods.NCStripTextures = StripTextures

@@ -12,6 +12,13 @@
 ---@field YOffset number
 ---@field SelfPoint string? a dynamic group's own anchor, over its grow anchor
 
+-- What NCApplyPosition places a frame from, a module's or display's settings
+---@class NorskenCore.PositionedSettings
+---@field Position NorskenCore.Position
+---@field anchorFrameType string? 'SELECTFRAME' anchors to ParentFrame, anything else to UIParent
+---@field ParentFrame string? a frame's global name, set wherever anchorFrameType can be 'SELECTFRAME'
+---@field Strata string? nil places at MEDIUM
+
 -- What CreateAuraContainer and a display's SetLayout take
 ---@class NorskenCore.AuraContainerConfig
 ---@field width number?

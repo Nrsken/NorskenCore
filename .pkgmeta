@@ -48,4 +48,3 @@ ignore:
     - .gitattributes
     - .wowluarc.json
     - .Types/
-    - spec/

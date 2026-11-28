@@ -1,9 +1,14 @@
 ---@class NorskenCore
 local Core = select(2, ...)
+local methods = Core.FrameMethods
+
+local RunWhenVisibleOnce = Enum.OnUpdateMode.RunWhenVisibleOnce
+local OnUpdateDisabled = Enum.OnUpdateMode.Disabled
+local RunOnce = Enum.OnUpdateMode.RunOnce
 
 -- Throttled --
 
----Run callback at most once per `throttle` seconds; no arguments clears OnUpdate.
+-- Run callback at most once every throttle seconds, without both it clears OnUpdate
 ---@param frame Frame
 ---@param throttle? number
 ---@param callback? fun(frame: Frame)
@@ -25,11 +30,7 @@ end
 
 -- Coalesced one-shot --
 
--- Blizzard's dirty pattern: arms before the next frame run the handler once, then it disarms
-local RunOnce = Enum.OnUpdateMode.RunOnce
-local RunWhenVisibleOnce = Enum.OnUpdateMode.RunWhenVisibleOnce
-local OnUpdateDisabled = Enum.OnUpdateMode.Disabled
-
+-- Blizzard's dirty pattern, as arming it before the next frame runs the handler once
 local function RunScheduledUpdate(frame)
     local callback = frame._scheduledUpdate
     if callback then
@@ -37,7 +38,7 @@ local function RunScheduledUpdate(frame)
     end
 end
 
----A one-shot handler for ScheduleUpdate to arm. Replaces the frame's OnUpdate script.
+-- A one-shot handler for ScheduleUpdate to arm, in place of the frame's OnUpdate script
 ---@param frame Frame
 ---@param callback fun(frame: Frame)
 ---@param whenVisible? boolean only run while the frame is shown
@@ -48,7 +49,7 @@ local function SetScheduledUpdate(frame, callback, whenVisible)
     frame:SetOnUpdateMode(OnUpdateDisabled)
 end
 
----Run the SetScheduledUpdate handler once next frame; repeated calls coalesce.
+-- Run the SetScheduledUpdate handler once next frame, as repeated calls coalesce
 ---@param frame Frame
 local function ScheduleUpdate(frame)
     if frame._scheduledMode then
@@ -56,7 +57,8 @@ local function ScheduleUpdate(frame)
     end
 end
 
-local methods = Core.FrameMethods
+-- Exports --
+
 methods.NCApplyOnUpdate = ApplyOnUpdate
 methods.NCSetScheduledUpdate = SetScheduledUpdate
 methods.NCScheduleUpdate = ScheduleUpdate

@@ -1,7 +1,4 @@
 {
-    "ignore": [
-        "spec/"
-    ],
     "library": [
         "Libs/"
     ],

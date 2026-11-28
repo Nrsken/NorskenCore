@@ -1,5 +1,7 @@
 ---@class NorskenCore
 local Core = select(2, ...)
+local ButtonStyle = Core.Enum.ButtonStyle
+local methods = Core.FrameMethods
 
 local ipairs = ipairs
 local select = select
@@ -25,7 +27,6 @@ local BUTTON_STATES = {
 }
 
 -- A white fill or a 1px border texture with any fill baked in under the state's alpha
-local ButtonStyle = Core.Enum.ButtonStyle
 local BUTTON_LOOKS = {
     [ButtonStyle.Overlay] = {
         hover = { alpha = 0.3 },
@@ -84,6 +85,10 @@ end
 ---@param frame Frame|string
 ---@param source table
 ---@param getSize fun(fontString: FontString, parent: Frame): number? nil uses `source.FontSize`
+---@param outline string?
+---@param shadow table?
+---@param skip boolean?
+---@param setOwner boolean?
 local function StyleChildFontStrings(frame, source, getSize, outline, shadow, skip, setOwner)
     if type(frame) == 'string' then
         frame = _G[frame]
@@ -101,7 +106,8 @@ local function StyleChildFontStrings(frame, source, getSize, outline, shadow, sk
     end
 end
 
-local methods = Core.FrameMethods
+-- Exports --
+
 methods.NCSetZoom = SetZoom
 methods.NCStyleButton = StyleButton
 methods.NCStyleChildFontStrings = StyleChildFontStrings
