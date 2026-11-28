@@ -312,19 +312,19 @@ end
 ---@param layer string?
 ---@param subLayer number?
 local function TakeTexture(frame, _, layer, _, subLayer)
-    return frame.nuiPools[1]:Take(layer, subLayer)
+    return frame._pools[1]:Take(layer, subLayer)
 end
 
 ---@param frame Frame
 ---@param layer string?
 ---@param subLayer number?
 local function TakeFontString(frame, _, layer, _, subLayer)
-    return frame.nuiPools[2]:Take(layer, subLayer)
+    return frame._pools[2]:Take(layer, subLayer)
 end
 
 ---@param frame Frame
 local function PoolRegions(frame)
-    frame.nuiPools = {
+    frame._pools = {
         Mixin({ frame = frame, create = frame.CreateTexture, blank = BlankTexture, regions = {}, index = 0 }, PoolMixin),
         Mixin({ frame = frame, create = frame.CreateFontString, blank = BlankFontString, regions = {}, index = 0 }, PoolMixin),
     }
@@ -334,7 +334,7 @@ end
 
 ---@param frame Frame
 local function ResetPools(frame)
-    for _, pool in ipairs(frame.nuiPools) do
+    for _, pool in ipairs(frame._pools) do
         pool:Reset()
     end
 end
@@ -360,38 +360,38 @@ local DummyMixin = {}
 
 ---@param texture Texture
 function DummyMixin:SetIcon(texture)
-    self.nuiIcon = texture
+    self._icon = texture
 end
 
 ---@param cooldown Cooldown
 function DummyMixin:SetDurationCooldown(cooldown)
-    self.nuiCooldown = cooldown
+    self._cooldown = cooldown
 end
 
 ---@param fontString FontString
 ---@param options NorskenCore.AuraCountOptions?
 function DummyMixin:SetApplicationCount(fontString, options)
-    self.nuiCount = fontString
-    self.nuiCountFormatter = options and options.formatter
+    self._count = fontString
+    self._countFormatter = options and options.formatter
 end
 
 ---@param fontString FontString
 ---@param options NorskenCore.AuraDurationTextOptions?
 function DummyMixin:SetDurationText(fontString, options)
-    self.nuiTime = fontString
-    self.nuiTimeOptions = options
+    self._time = fontString
+    self._timeOptions = options
 end
 
 ---@param texture Texture
 ---@param options NorskenCore.AuraDispelTextureOptions?
 function DummyMixin:AddDispelTypeTexture(texture, options)
-    local index = self.nuiDispelCount + 1
-    self.nuiDispelCount = index
+    local index = self._dispelCount + 1
+    self._dispelCount = index
 
-    local slot = self.nuiDispel[index]
+    local slot = self._dispel[index]
     if not slot then
         slot = {}
-        self.nuiDispel[index] = slot
+        self._dispel[index] = slot
     end
 
     -- Copied as the game copies them, since the caller reuses one table for every part
@@ -399,38 +399,38 @@ function DummyMixin:AddDispelTypeTexture(texture, options)
 end
 
 function DummyMixin:ClearIcon()
-    self.nuiIcon = nil
+    self._icon = nil
 end
 
 function DummyMixin:ClearApplicationCount()
-    self.nuiCount, self.nuiCountFormatter = nil, nil
+    self._count, self._countFormatter = nil, nil
 end
 
 function DummyMixin:ClearDurationText()
-    self.nuiTime, self.nuiTimeOptions = nil, nil
+    self._time, self._timeOptions = nil, nil
 end
 
 ---@param fontString FontString
 function DummyMixin:SetSpellName(fontString)
-    self.nuiName = fontString
+    self._name = fontString
 end
 
 function DummyMixin:ClearSpellName()
-    self.nuiName = nil
+    self._name = nil
 end
 
 ---@param fontString FontString
 ---@param options NorskenCore.AuraCasterNameOptions?
 function DummyMixin:SetCasterName(fontString, options)
-    self.nuiCaster, self.nuiCasterOptions = fontString, options
+    self._caster, self._casterOptions = fontString, options
 end
 
 function DummyMixin:ClearCasterName()
-    self.nuiCaster, self.nuiCasterOptions = nil, nil
+    self._caster, self._casterOptions = nil, nil
 end
 
 function DummyMixin:ClearDispelTypeTextures()
-    self.nuiDispelCount = 0
+    self._dispelCount = 0
 end
 
 -- A fake aura never reaches its pandemic window
@@ -458,7 +458,7 @@ local function AcquireButton(display, index)
     ---@type NorskenCore.AuraDummyButton
     local button = CreateFrame('Button', nil, display)
     Mixin(button, DummyMixin)
-    button.nuiDispel, button.nuiDispelCount = {}, 0
+    button._dispel, button._dispelCount = {}, 0
     PoolRegions(button)
 
     display.buttons[index] = button
@@ -470,13 +470,13 @@ end
 local function ResetDummy(button)
     ResetPools(button)
 
-    button.nuiIcon, button.nuiCooldown, button.nuiCount, button.nuiCountFormatter = nil, nil, nil, nil
-    button.nuiTime, button.nuiTimeOptions, button.nuiName = nil, nil, nil
-    button.nuiCaster, button.nuiCasterOptions = nil, nil
-    button.nuiDispelCount = 0
+    button._icon, button._cooldown, button._count, button._countFormatter = nil, nil, nil, nil
+    button._time, button._timeOptions, button._name = nil, nil, nil
+    button._caster, button._casterOptions = nil, nil
+    button._dispelCount = 0
 
     -- Its dispel parts start over too, so ApplyAuraLook mustn't think they're still held
-    local entry = button.nuiAuraEntry
+    local entry = button._auraEntry
     if entry then
         entry.refs.dispelBound = nil
     end
@@ -488,29 +488,29 @@ local function FinishDummy(button)
     -- A dummy sits under the mover, it must never take the click
     button:EnableMouse(false)
 
-    if button.nuiCooldown then
-        button.nuiCooldown:Show()
+    if button._cooldown then
+        button._cooldown:Show()
     end
 
-    if button.nuiTime then
-        local binding = button.nuiBinding
+    if button._time then
+        local binding = button._binding
         if not binding then
             binding = CreateDurationTextBinding()
-            button.nuiBinding = binding
+            button._binding = binding
         end
 
         -- As a real button's SetDurationText does, so the text matches down to the color codes
-        local options = button.nuiTimeOptions
+        local options = button._timeOptions
         binding:SetToDefaults()
         if options and options.textFormat then
             binding:SetTextFormat(options.textFormat.formatString, options.textFormat.components)
         elseif options and options.textFormatter then
             binding:SetFormatter(options.textFormatter)
         end
-        binding:SetFontString(button.nuiTime)
+        binding:SetFontString(button._time)
         binding:SetEnabled(true)
-    elseif button.nuiBinding then
-        button.nuiBinding:SetEnabled(false)
+    elseif button._binding then
+        button._binding:SetEnabled(false)
     end
 end
 
@@ -519,11 +519,11 @@ end
 ---@param options NorskenCore.AuraContainerConfig
 ---@param branch number the trigger branch the dummy stands in for
 local function SkinButton(button, options, branch)
-    local cooldown = button.nuiCooldown
+    local cooldown = button._cooldown
     ResetDummy(button)
 
     -- The skin builds its parts once and restyles after, so its swipe stays
-    button.nuiCooldown = cooldown
+    button._cooldown = cooldown
     options.skin(button, branch)
     FinishDummy(button)
 end
@@ -533,7 +533,7 @@ end
 ---@param button NorskenCore.AuraDummyButton
 ---@return LuaColorCurveObject? curve
 local function DurationCurve(button)
-    local textColor = button.nuiTimeOptions and button.nuiTimeOptions.textColor
+    local textColor = button._timeOptions and button._timeOptions.textColor
     return textColor and textColor.curve or nil
 end
 
@@ -541,8 +541,8 @@ end
 ---@param button NorskenCore.AuraDummyButton
 ---@param entry AuraPreviewEntry
 local function ApplyDispel(button, entry)
-    for index = 1, button.nuiDispelCount do
-        local slot = button.nuiDispel[index]
+    for index = 1, button._dispelCount do
+        local slot = button._dispel[index]
         local options = slot.options
         local show = entry.harmful and options.showWhenHarmful or (not entry.harmful) and options.showWhenHelpful
         if show and not entry.dispel then
@@ -581,40 +581,40 @@ end
 ---@param entry AuraPreviewEntry
 ---@param now number
 local function StartAura(button, entry, now)
-    local start = button.nuiStart
-    if not start or button.nuiLength ~= entry.duration or now >= start + entry.duration then
+    local start = button._start
+    if not start or button._length ~= entry.duration or now >= start + entry.duration then
         start = now
     end
 
-    button.nuiStart, button.nuiLength = start, entry.duration
-    button.nuiExpiration = start + entry.duration
+    button._start, button._length = start, entry.duration
+    button._expiration = start + entry.duration
 
-    if button.nuiIcon then
-        button.nuiIcon:SetTexture(entry.icon)
+    if button._icon then
+        button._icon:SetTexture(entry.icon)
     end
-    if button.nuiName then
-        button.nuiName:SetText(entry.name)
+    if button._name then
+        button._name:SetText(entry.name)
     end
-    if button.nuiCaster then
-        local options = button.nuiCasterOptions
-        button.nuiCaster:SetText(Core:FormatUnit(nil, options.useClassColors, options.showRealmName, true))
+    if button._caster then
+        local options = button._casterOptions
+        button._caster:SetText(Core:FormatUnit(nil, options.useClassColors, options.showRealmName, true))
     end
-    if button.nuiCooldown then
-        button.nuiCooldown:SetCooldown(start, entry.duration)
+    if button._cooldown then
+        button._cooldown:SetCooldown(start, entry.duration)
     end
-    if button.nuiCount then
-        local formatter = button.nuiCountFormatter
-        button.nuiCount:SetText(formatter and formatter:FormatNumber(entry.stacks) or entry.stacks > 1 and tostring(entry.stacks) or '')
+    if button._count then
+        local formatter = button._countFormatter
+        button._count:SetText(formatter and formatter:FormatNumber(entry.stacks) or entry.stacks > 1 and tostring(entry.stacks) or '')
     end
 
-    if button.nuiBinding then
-        local duration = button.nuiDuration
+    if button._binding then
+        local duration = button._duration
         if not duration then
             duration = CreateDuration()
-            button.nuiDuration = duration
+            button._duration = duration
         end
         duration:SetTimeFromStart(start, entry.duration)
-        button.nuiBinding:SetDuration(duration)
+        button._binding:SetDuration(duration)
     end
 
     ApplyDispel(button, entry)
@@ -703,9 +703,9 @@ local function Refresh(state, reskin)
 
     for index = 1, state.count do
         local button = AcquireButton(frame, index)
-        if reskin or not button.nuiSkinned then
+        if reskin or not button._skinned then
             SkinButton(button, (index <= leadCount) and lead.config or state.config, state.entries[index].branch)
-            button.nuiSkinned = true
+            button._skinned = true
         end
     end
 
@@ -731,12 +731,12 @@ local function Tick()
             local button = state.frame.buttons[index]
             local entry = state.entries[index]
 
-            if now >= button.nuiExpiration then
+            if now >= button._expiration then
                 StartAura(button, entry, now)
-            elseif button.nuiTime then
+            elseif button._time then
                 local curve = DurationCurve(button)
                 if curve then
-                    button.nuiTime:SetTextColor(curve:EvaluateUnpacked(button.nuiExpiration - now))
+                    button._time:SetTextColor(curve:EvaluateUnpacked(button._expiration - now))
                 end
             end
         end
@@ -785,10 +785,10 @@ end
 ---@param container table
 ---@return AuraPreviewState state
 local function GetState(container)
-    local state = container.nuiPreview
+    local state = container._preview
     if not state then
         state = { entries = {} } ---@type AuraPreviewState
-        container.nuiPreview = state
+        container._preview = state
     end
     return state
 end
@@ -841,7 +841,7 @@ end
 ---@param container table? only ever a key
 ---@param shown boolean
 function AuraPreview:SetShown(container, shown)
-    local state = container and container.nuiPreview
+    local state = container and container._preview
     if not state or not state.config or not state.anchorTo then return end
 
     if not shown then

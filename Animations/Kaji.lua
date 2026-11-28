@@ -108,9 +108,9 @@ end
 ---Shake a frame sideways once, to reject invalid input
 ---@param frame Frame
 function Animations:Wobble(frame)
-    if frame.nuiWobble and frame.nuiWobble:IsPlaying() then return end
+    if frame._wobble and frame._wobble:IsPlaying() then return end
 
-    if not frame.nuiWobble then
+    if not frame._wobble then
         local animGroup = frame:CreateAnimationGroup()
         local stepDuration = WOBBLE_DURATION / #WOBBLE_OFFSETS
 
@@ -127,8 +127,8 @@ function Animations:Wobble(frame)
         reset:SetDuration(0.01)
         reset:SetOrder(#WOBBLE_OFFSETS + 1)
 
-        frame.nuiWobble = animGroup
+        frame._wobble = animGroup
     end
 
-    frame.nuiWobble:Play()
+    frame._wobble:Play()
 end

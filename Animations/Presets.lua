@@ -561,10 +561,10 @@ function Core:GetAnimationGroup(region, phase, slot, rest)
     local def = PRESETS[phase][slot.Preset]
     if not def then return end
 
-    local cache = region.nuiAnimations ---@type table<string, NorskenCore.AnimationEntry>?
+    local cache = region._animations ---@type table<string, NorskenCore.AnimationEntry>?
     if not cache then
         cache = {}
-        region.nuiAnimations = cache
+        region._animations = cache
     end
     local key = phase .. slot.Preset
     local entry = cache[key]

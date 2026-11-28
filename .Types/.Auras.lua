@@ -126,8 +126,8 @@
 ---@field ClearDurationBar fun(self: NorskenCore.AuraButton)
 ---@field AddAuraShownAnimation fun(self: NorskenCore.AuraButton, animationGroup: AnimationGroup)
 ---@field ClearAuraShownAnimations fun(self: NorskenCore.AuraButton)
----@field nuiAnimationStamp string? what ApplyAuraButtonAnimations last applied
----@field nuiAnimations table<string, NorskenCore.AnimationEntry>?
+---@field _animationStamp string? what ApplyAuraButtonAnimations last applied
+---@field _animations table<string, NorskenCore.AnimationEntry>?
 ---@field SetHideTooltipInCombat fun(self: NorskenCore.AuraButton, hideInCombat: boolean)
 ---@field SetTooltipAnchorPoint fun(self: NorskenCore.AuraButton, point: string, offsetX: number?, offsetY: number?)
 ---@field SetCancelAuraButtons fun(self: NorskenCore.AuraButton, cancelAuraButtons: string?) click tokens, nil takes none
@@ -180,25 +180,25 @@
 
 -- A preview stand-in answering the button's methods (Preview.lua), what each one was handed
 ---@class NorskenCore.AuraDummyButton : NorskenCore.AuraButton
----@field nuiIcon Texture?
----@field nuiCooldown Cooldown?
----@field nuiCount FontString?
----@field nuiCountFormatter NumericFormatter?
----@field nuiTime FontString?
----@field nuiTimeOptions NorskenCore.AuraDurationTextOptions?
----@field nuiName FontString?
----@field nuiCaster FontString?
----@field nuiCasterOptions NorskenCore.AuraCasterNameOptions?
----@field nuiDispel AuraPreviewDispel[] reused, nuiDispelCount of them in use
----@field nuiDispelCount number
----@field nuiPools AuraPreviewPool[] textures, then font strings
----@field nuiAuraEntry AuraDisplayEntry? built once by its display's skin
----@field nuiSkinned true?
----@field nuiBinding DurationTextBinding? made on its first duration text
----@field nuiDuration DurationObject?
----@field nuiStart number? when its fake aura started
----@field nuiLength number?
----@field nuiExpiration number
+---@field _icon Texture?
+---@field _cooldown Cooldown?
+---@field _count FontString?
+---@field _countFormatter NumericFormatter?
+---@field _time FontString?
+---@field _timeOptions NorskenCore.AuraDurationTextOptions?
+---@field _name FontString?
+---@field _caster FontString?
+---@field _casterOptions NorskenCore.AuraCasterNameOptions?
+---@field _dispel AuraPreviewDispel[] reused, _dispelCount of them in use
+---@field _dispelCount number
+---@field _pools AuraPreviewPool[] textures, then font strings
+---@field _auraEntry AuraDisplayEntry? built once by its display's skin
+---@field _skinned true?
+---@field _binding DurationTextBinding? made on its first duration text
+---@field _duration DurationObject?
+---@field _start number? when its fake aura started
+---@field _length number?
+---@field _expiration number
 
 -- Dummies a preview flows in front of the auras, the weapon enchants
 ---@class NorskenCore.AuraPreviewLead

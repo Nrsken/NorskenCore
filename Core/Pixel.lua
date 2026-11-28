@@ -138,7 +138,7 @@ end
 ---Works on textures directly and on status bars via their fill texture. Runs once per object.
 ---@param object Frame|Texture|FontString|MaskTexture|Line
 local function SetPixelSnap(object)
-    if not object or object.nuiPixelSnapDisabled then return end
+    if not object or object._pixelSnapDisabled then return end
     if (issecrettable and issecrettable(object)) or (object.IsForbidden and object:IsForbidden()) then return end
 
     local target = object
@@ -156,7 +156,7 @@ local function SetPixelSnap(object)
         object:SetRoundLayoutToNearestPixel(true)
     end
 
-    object.nuiPixelSnapDisabled = true
+    object._pixelSnapDisabled = true
 end
 
 ---Sets the size of a frame to the nearest pixel grid.

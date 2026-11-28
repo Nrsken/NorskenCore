@@ -323,7 +323,7 @@ end
 -- Texture preview --
 
 -- Drawn through the modules' own resolvers; a fixed fill, never live data.
-local PREVIEW_TYPE = 'NUITexturePreview'
+local PREVIEW_TYPE = 'TexturePreview'
 local PREVIEW_BAR_HEIGHT = 22
 local PREVIEW_FILL = 0.62
 local PREVIEW_PAD = 12 -- checker showing around the bar, so the backdrop and border sit on it

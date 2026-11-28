@@ -362,12 +362,12 @@ end
 function Core:ApplyAuraButtonAnimations(button, settings)
     -- Re-applying stops a shown button's loop, so only a real change gets past here
     local stamp = ButtonStamp(settings)
-    if button.nuiAnimationStamp == stamp then return end
+    if button._animationStamp == stamp then return end
 
-    button.nuiAnimationStamp = stamp
+    button._animationStamp = stamp
     -- Clearing the list leaves a playing loop running, the game only stops what's on it
-    if button.nuiAnimations then
-        for _, entry in pairs(button.nuiAnimations) do
+    if button._animations then
+        for _, entry in pairs(button._animations) do
             entry.group:Stop()
         end
     end

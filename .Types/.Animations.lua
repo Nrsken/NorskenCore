@@ -30,7 +30,7 @@
 ---@field Main string[]
 ---@field Finish string[]
 
--- A region's group for one phase and preset, in region.nuiAnimations
+-- A region's group for one phase and preset, in region._animations
 ---@class NorskenCore.AnimationEntry
 ---@field group AnimationGroup
 ---@field parts NorskenCore.AnimationParts

@@ -73,7 +73,7 @@ local ENCHANT_SLOTS = {
 
 ---@class AuraDisplay
 ---@field host Frame placed by the subscriber, a group display sizes it to its grid
----@field container NUIAuraContainer? made inside a setter, so set what style reads before calling one
+---@field container NorskenCore.AuraContainer? made inside a setter, so set what style reads before calling one
 ---@field shape 'group'|'slots'
 ---@field style fun(entry: AuraDisplayEntry)
 ---@field config NorskenCore.AuraContainerConfig?
@@ -245,7 +245,7 @@ end
 
 -- The container, out of its parking spot if Release put it there, nil until it's made
 ---@param display AuraDisplay
----@return NUIAuraContainer? container
+---@return NorskenCore.AuraContainer? container
 local function Ready(display)
     local released = display.released
     display.released = nil
@@ -572,13 +572,13 @@ function Core:NewAuraDisplay(parent, opts)
     ---@param button NorskenCore.AuraDummyButton
     ---@param branch number
     display.skin = function(button, branch)
-        local entry = button.nuiAuraEntry
+        local entry = button._auraEntry
         if entry then
             -- A dummy can stand in for another trigger on the next pass
             entry.branch = branch
         else
             entry = NewEntry(display, button, branch, true)
-            button.nuiAuraEntry = entry
+            button._auraEntry = entry
         end
         -- Or an enchant dummy for an aura, once the enchants go
         entry.enchant = nil
@@ -597,10 +597,10 @@ function Core:NewAuraDisplay(parent, opts)
     display.enchantConfig = setmetatable({
         ---@param button NorskenCore.AuraDummyButton
         skin = function(button)
-            local entry = button.nuiAuraEntry
+            local entry = button._auraEntry
             if not entry then
                 entry = NewEntry(display, button, 0, true)
-                button.nuiAuraEntry = entry
+                button._auraEntry = entry
             end
             entry.branch, entry.enchant = 0, true
             style(entry)
@@ -638,10 +638,10 @@ function Core:NewAuraDisplay(parent, opts)
     ---@return fun(button: NorskenCore.AuraDummyButton, branch: number)
     display.SlotSkin = function(slot)
         return function(button)
-            local entry = button.nuiAuraEntry
+            local entry = button._auraEntry
             if not entry then
                 entry = NewEntry(display, button, 1, true)
-                button.nuiAuraEntry = entry
+                button._auraEntry = entry
             end
             -- A reused slot stands in for another id
             entry.id, entry.host = slot.id, slot.host

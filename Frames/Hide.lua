@@ -107,7 +107,7 @@ local function StripRegion(region, mode, picked, action)
     action(region)
 end
 
--- Strip Blizzard art off a frame or texture, skipping regions flagged NUINoStrip
+-- Strip Blizzard art off a frame or texture, skipping regions flagged ncNoStrip
 ---@param object Frame|Texture|string the frame, texture or a global name
 ---@param mode string? nil, 'Alpha', 'ClearHide', 'Kill', 'Keyed', 'Layer' or 'Atlas' (Docs/API.md)
 ---@param arg string|string[]? 'Keyed': the action; 'Layer' / 'Atlas': the layer(s) or atlas(es)
@@ -155,7 +155,7 @@ local function StripTextures(object, mode, arg)
 
     ---@cast object Frame
     for _, region in ipairs({ object:GetRegions() }) do
-        if region:IsObjectType('Texture') and not region.NUINoStrip then
+        if region:IsObjectType('Texture') and not region.ncNoStrip then
             StripRegion(region, mode, picked, action)
         end
     end

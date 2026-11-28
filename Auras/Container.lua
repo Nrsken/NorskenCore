@@ -33,7 +33,7 @@ local LAYOUT_OPTIONS = {
 -- Every container frame:CreateAuraContainer makes gets these
 local ContainerMixin = {}
 
----@type table<NUIAuraContainer, true>
+---@type table<NorskenCore.AuraContainer, true>
 local enchantContainers = {}
 
 -- Defined with the watchers in the unit gate
@@ -42,7 +42,7 @@ local SampleWatcher
 -- A group or enchant layout padded with the container's element-wide defaults, a copy
 -- so a caller's table can be passed again after those defaults change
 ---@generic L : NorskenCore.AuraGroupLayout
----@param container NUIAuraContainer
+---@param container NorskenCore.AuraContainer
 ---@param layout L?
 ---@return L
 local function ResolveLayout(container, layout)
@@ -62,7 +62,7 @@ local function ResolveLayout(container, layout)
 end
 
 -- A group or slot without its own sort takes the container's
----@param container NUIAuraContainer
+---@param container NorskenCore.AuraContainer
 ---@param options NorskenCore.AuraNativeOptions
 local function ResolveDisplayOptions(container, options)
     options.sortMethod = options.sortMethod or container._options.sortMethod
@@ -108,7 +108,7 @@ end
 
 -- Mirrors CanApplyIdentityCandidateFilters in Blizzard_AuraContainerUtil.lua, which voids
 -- spellID lists for debuffs on units we can help and buffs on the rest, bar group members
----@param container NUIAuraContainer
+---@param container NorskenCore.AuraContainer
 ---@param identity boolean? this display's ResolveIdentityDependence verdict
 ---@param assistOnly boolean? the display belongs on units the player can help, whatever it matches
 ---@param narrowing boolean? this display's IsFilterStringNarrowing verdict
@@ -123,7 +123,7 @@ local function IsGated(container, identity, assistOnly, narrowing)
     return identity ~= container._unitCanAssist
 end
 
----@param container NUIAuraContainer
+---@param container NorskenCore.AuraContainer
 ---@param slot number
 ---@return number
 local function ResolveMaxFrameCount(container, slot)
@@ -139,7 +139,7 @@ local function ResolveMaxFrameCount(container, slot)
 end
 
 -- The one writer of a group's frame cap, so the value it caches can't go stale
----@param container NUIAuraContainer
+---@param container NorskenCore.AuraContainer
 ---@param slot number
 ---@param key string
 local function PushGroupCap(container, slot, key)
@@ -154,7 +154,7 @@ end
 
 -- The one writer of a slot's candidates, as PushGroupCap is of a group's cap
 -- Never the filter string, which the client stops honoring on units it can't see
----@param container NUIAuraContainer
+---@param container NorskenCore.AuraContainer
 ---@param index number
 ---@param key string
 local function PushSlotCandidates(container, index, key)
@@ -173,7 +173,7 @@ local function PushSlotCandidates(container, index, key)
 end
 
 -- Sticky, so it can only ever over-read
----@param container NUIAuraContainer
+---@param container NorskenCore.AuraContainer
 local function MarkNeedsAssist(container)
     if container._needsAssist then return end
     container._needsAssist = true
@@ -188,7 +188,7 @@ local function MarkNeedsAssist(container)
 end
 
 -- Sticky, as above
----@param container NUIAuraContainer
+---@param container NorskenCore.AuraContainer
 local function MarkNeedsVisible(container)
     if container._needsVisible then return end
     container._needsVisible = true
@@ -201,7 +201,7 @@ local function MarkNeedsVisible(container)
 end
 
 -- Whether a spellID list here can be voided, watching canAssist if so
----@param container NUIAuraContainer
+---@param container NorskenCore.AuraContainer
 ---@param identities table<number, boolean>
 ---@param index number
 ---@param filter string
@@ -213,7 +213,7 @@ local function TrackIdentity(container, identities, index, filter, candidates)
     end
 end
 
----@param container NUIAuraContainer
+---@param container NorskenCore.AuraContainer
 ---@param narrowings table<number, true>
 ---@param index number
 ---@param filter string
@@ -233,7 +233,7 @@ for _, key in ipairs(LAYOUT_OPTIONS) do
 end
 
 ---Everything the native container lets us change, at creation and after
----@param self NUIAuraContainer
+---@param self NorskenCore.AuraContainer
 ---@param config NorskenCore.AuraContainerConfig
 function ContainerMixin.ApplyLayout(self, config)
     local defaults = CustomAuraContainerLayoutDefaults
@@ -262,8 +262,8 @@ end
 
 -- Groups --
 
----@param container NUIAuraContainer
----@param binding NUIAuraBinding
+---@param container NorskenCore.AuraContainer
+---@param binding NorskenCore.AuraBinding
 local function SyncBinding(container, binding)
     local branches = Core:GetTriggerBranches(binding.trigger)
 
@@ -302,7 +302,7 @@ local function SyncBinding(container, binding)
 end
 
 ---Register a group of auras, can be called multiple times
----@param self NUIAuraContainer
+---@param self NorskenCore.AuraContainer
 ---@param filter string aura filter string ('HELPFUL', 'HARMFUL', ...)
 ---@param options NorskenCore.AuraGroupOptions
 ---@return string key
@@ -328,12 +328,12 @@ function ContainerMixin.AddGroup(self, filter, options)
 end
 
 ---Register an inline trigger, one group per branch, can be called multiple times
----@param self NUIAuraContainer
+---@param self NorskenCore.AuraContainer
 ---@param trigger (NorskenCore.AuraTrigger|string)?
 ---@param options NorskenCore.AuraFilteredGroupOptions copied for each branch's group
 ---@return string[]
 function ContainerMixin.AddFilteredGroup(self, trigger, options)
-    ---@class NUIAuraBinding
+    ---@class NorskenCore.AuraBinding
     ---@field trigger (NorskenCore.AuraTrigger|string)?
     ---@field keys string[]
     ---@field slots number[]
@@ -347,7 +347,7 @@ function ContainerMixin.AddFilteredGroup(self, trigger, options)
 end
 
 ---Turn on the ProcessAura policy when a filter asks to match on processedAuraType
----@param self NUIAuraContainer
+---@param self NorskenCore.AuraContainer
 ---@param candidateFilters NorskenCore.AuraCandidateFilters?
 function ContainerMixin.EnsureProcessAuraPolicy(self, candidateFilters)
     if not (candidateFilters and candidateFilters.processedAuraType) then return end
@@ -358,7 +358,7 @@ function ContainerMixin.EnsureProcessAuraPolicy(self, candidateFilters)
 end
 
 ---Reapply every binding registered through :AddFilteredGroup
----@param self NUIAuraContainer
+---@param self NorskenCore.AuraContainer
 function ContainerMixin.ReapplyFilters(self)
     if not self._filterBindings[1] then return end
 
@@ -375,7 +375,7 @@ end
 
 ---Point every :AddFilteredGroup binding at another trigger and reapply
 ---Used when the GUI edits or replaces the trigger a display runs
----@param self NUIAuraContainer
+---@param self NorskenCore.AuraContainer
 ---@param trigger (NorskenCore.AuraTrigger|string)?
 function ContainerMixin.RebindFilteredGroups(self, trigger)
     for _, binding in ipairs(self._filterBindings) do
@@ -388,7 +388,7 @@ end
 -- Slots --
 
 ---Register a single-aura slot, can be called multiple times
----@param self NUIAuraContainer
+---@param self NorskenCore.AuraContainer
 ---@param filter string aura filter string
 ---@param options NorskenCore.AuraSlotOptions
 ---@return NorskenCore.SecretAuraButton? slot initializeFrame hands over the real one
@@ -428,7 +428,7 @@ function ContainerMixin.AddSlot(self, filter, options)
 end
 
 ---A slot's own candidates, which the gate and SetSlotShown can still override
----@param self NUIAuraContainer
+---@param self NorskenCore.AuraContainer
 ---@param index number the third return of :AddSlot
 ---@param candidateFilters NorskenCore.AuraCandidateFilters?
 function ContainerMixin.SetSlotCandidates(self, index, candidateFilters)
@@ -443,7 +443,7 @@ function ContainerMixin.SetSlotCandidates(self, index, candidateFilters)
 end
 
 ---Point a slot at another filter string and the game keeps its button
----@param self NUIAuraContainer
+---@param self NorskenCore.AuraContainer
 ---@param index number the third return of :AddSlot
 ---@param filter string
 function ContainerMixin.SetSlotFilterString(self, index, filter)
@@ -459,7 +459,7 @@ function ContainerMixin.SetSlotFilterString(self, index, filter)
 end
 
 ---Show or hide a slot, which the gate can still override
----@param self NUIAuraContainer
+---@param self NorskenCore.AuraContainer
 ---@param index number the third return of :AddSlot
 ---@param shown boolean
 function ContainerMixin.SetSlotShown(self, index, shown)
@@ -503,9 +503,9 @@ local UNIT_CHANGED_EVENTS = {
     focus = 'PLAYER_FOCUS_CHANGED',
 }
 
----@class NUIAuraGateWatcher : Frame
+---@class NorskenCore.AuraGateWatcher : Frame
 ---@field unit string
----@field containers table<NUIAuraContainer, true>
+---@field containers table<NorskenCore.AuraContainer, true>
 ---@field count number
 ---@field assistCount number
 ---@field visibleCount number
@@ -515,12 +515,12 @@ local UNIT_CHANGED_EVENTS = {
 ---@field sampled number?
 
 -- One watcher per unit token, as a unit frame's four containers all want the same verdict
----@type table<string, NUIAuraGateWatcher>
+---@type table<string, NorskenCore.AuraGateWatcher>
 local watchers = {}
 local globalWatcher
 
----@param container NUIAuraContainer
----@param watcher NUIAuraGateWatcher
+---@param container NorskenCore.AuraContainer
+---@param watcher NorskenCore.AuraGateWatcher
 ---@return boolean changed
 local function ApplyGate(container, watcher)
     local canAssist, alwaysHelpful, invisible
@@ -551,7 +551,7 @@ local function ApplyGate(container, watcher)
     return true
 end
 
----@param watcher NUIAuraGateWatcher
+---@param watcher NorskenCore.AuraGateWatcher
 function SampleWatcher(watcher)
     watcher.sampled = GetTime()
 
@@ -568,7 +568,7 @@ function SampleWatcher(watcher)
 end
 
 -- Re-read the unit and push the result to every container on it
----@param watcher NUIAuraGateWatcher
+---@param watcher NorskenCore.AuraGateWatcher
 local function RefreshWatcher(watcher)
     if not watcher.unit then return end
     SampleWatcher(watcher)
@@ -605,7 +605,7 @@ local function SettleLate()
     SettleAll()
 end
 
----@param watcher NUIAuraGateWatcher
+---@param watcher NorskenCore.AuraGateWatcher
 ---@param event string
 local function OnGateEvent(watcher, event)
     if event ~= UNIT_CHANGED_EVENTS[watcher.unit] then
@@ -636,7 +636,7 @@ local function OnGlobalGateEvent(_, event)
     end
 end
 
----@param watcher NUIAuraGateWatcher
+---@param watcher NorskenCore.AuraGateWatcher
 local function RegisterWatcher(watcher)
     local unit = watcher.unit
 
@@ -655,14 +655,14 @@ end
 
 -- Built on first use
 ---@param unit string
----@return NUIAuraGateWatcher watcher
+---@return NorskenCore.AuraGateWatcher watcher
 local function GetWatcher(unit)
     local existing = watchers[unit]
     if existing then
         return existing
     end
 
-    ---@type NUIAuraGateWatcher
+    ---@type NorskenCore.AuraGateWatcher
     local watcher = CreateFrame('Frame')
     watcher.unit = unit
     watcher.containers = {}
@@ -685,7 +685,7 @@ local function GetWatcher(unit)
     return watcher
 end
 
----@param container NUIAuraContainer
+---@param container NorskenCore.AuraContainer
 local function UnwatchUnit(container)
     local current = container._gateWatcher
     if not current then return end
@@ -707,9 +707,9 @@ local function UnwatchUnit(container)
 end
 
 -- Drops the watcher the container was on
----@param container NUIAuraContainer
+---@param container NorskenCore.AuraContainer
 ---@param unit string
----@return NUIAuraGateWatcher watcher
+---@return NorskenCore.AuraGateWatcher watcher
 local function WatchUnit(container, unit)
     UnwatchUnit(container)
 
@@ -734,7 +734,7 @@ local function WatchUnit(container, unit)
 end
 
 ---Reapply this container's gate for its current unit
----@param self NUIAuraContainer
+---@param self NorskenCore.AuraContainer
 ---@return boolean changed true when the verdict moved and the filters were reapplied
 function ContainerMixin.UpdateUnitGate(self)
     local unit = self:GetUnit()
@@ -752,7 +752,7 @@ function ContainerMixin.UpdateUnitGate(self)
 end
 
 ---Stop gating a parked container until the next UpdateUnitGate
----@param self NUIAuraContainer
+---@param self NorskenCore.AuraContainer
 function ContainerMixin.StopUnitGate(self)
     UnwatchUnit(self)
 end
@@ -760,7 +760,7 @@ end
 -- Item enchants --
 
 ---Register a temporary weapon-enchant frame (main/off-hand)
----@param self NUIAuraContainer
+---@param self NorskenCore.AuraContainer
 ---@param slot number an AuraContainerItemEnchantmentSlot
 ---@param options NorskenCore.AuraEnchantOptions
 ---@return NorskenCore.SecretAuraButton? enchant
@@ -775,7 +775,7 @@ function ContainerMixin.AddItemEnchant(self, slot, options)
 end
 
 ---The item-enchant group's flow layout, padded with the container's layout defaults
----@param self NUIAuraContainer
+---@param self NorskenCore.AuraContainer
 ---@param options NorskenCore.AuraEnchantLayout? layout overrides
 function ContainerMixin.SetItemEnchantLayout(self, options)
     self:SetItemEnchantmentLayout(ResolveLayout(self, options))
@@ -785,7 +785,7 @@ end
 
 ---@param self Frame
 ---@param config NorskenCore.AuraContainerConfig
----@return NUIAuraContainer container
+---@return NorskenCore.AuraContainer container
 local function CreateAuraContainer(self, config)
     local container = Mixin(CreateFrame('AuraContainer', nil, self, 'CustomAuraContainerTemplate'), ContainerMixin)
 
