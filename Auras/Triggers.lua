@@ -1,6 +1,6 @@
 ---@class NorskenCore
 local Core = select(2, ...)
----@class AuraTriggers
+---@class AuraTriggers : CallbackHandler.Target
 local AuraTriggers = {}
 Core.AuraTriggers = AuraTriggers
 local AuraFilterCompiler = Core.AuraFilterCompiler
@@ -12,6 +12,7 @@ through AuraFilterCompiler:Compile, so a container never learns which type made 
 ]]
 
 local CopyTable = CopyTable
+local LibStub = LibStub
 local ipairs = ipairs
 local pairs = pairs
 local type = type
@@ -31,8 +32,19 @@ Core:OnLanguageSet(function()
     AuraTriggers.UnitOptions = {
         { value = 'player', text = L['Player'] },
         { value = 'target', text = L['Target'] },
+        { value = 'focus', text = L['Focus'] },
     }
 end)
+
+---Whether a saved unit is one the options offer
+---@param unit any
+---@return boolean
+function AuraTriggers:OffersUnit(unit)
+    for _, option in ipairs(self.UnitOptions) do
+        if option.value == unit then return true end
+    end
+    return false
+end
 
 local DEFAULTS = {
     Type = Types.AuraFilter,
@@ -251,24 +263,11 @@ function AuraTriggers:GetShippedLists(trigger)
     return lists
 end
 
--- Consumers told when any trigger changes, a broadcast as one page can reach several
--- live displays (every unit frame sharing a unit config)
-local callbacks = {}
-
----@param consumer table
----@param callback fun(consumer: table)
-function AuraTriggers:RegisterCallback(consumer, callback)
-    callbacks[consumer] = callback
-end
-
----@param consumer table
-function AuraTriggers:UnregisterCallback(consumer)
-    callbacks[consumer] = nil
-end
+-- Invalidated goes to every consumer, as one page can reach several live displays
+-- (every unit frame sharing a unit config)
+local callbacks = LibStub('CallbackHandler-1.0'):New(AuraTriggers)
 
 ---Tell every consumer a trigger changed, so live displays rebind
 function AuraTriggers:Invalidate()
-    for consumer, callback in pairs(callbacks) do
-        callback(consumer)
-    end
+    callbacks:Fire('Invalidated')
 end

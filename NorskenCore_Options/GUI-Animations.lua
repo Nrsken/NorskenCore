@@ -4,8 +4,7 @@ local Core = _G.NorskenCore
 local Animations = {}
 Core.GUIAnimations = Animations
 local L = Core.L
-local Theme = Core.Kaji.DEFAULT_THEME
-local rowH = Theme.rowHeight
+local ROW_HEIGHT = Core.Kaji.ROW_HEIGHT
 local Apply = Core.Enum.Apply
 
 local ipairs = ipairs
@@ -140,7 +139,7 @@ function Animations.Build(card, config)
         -- A closed header still says which preset plays
         local summary = preset ~= 'none' and not mixedPreset and PRESET_LABELS[phase][preset] or nil
         if Section(card, 'animation:' .. phase, PHASE_TITLES[phase], { summary = summary }) then
-            local presetRow = card:Row(rowH)
+            local presetRow = card:Row(ROW_HEIGHT)
             presetRow:Dropdown(L['Preset'], {
                 width = 0.5,
                 options = options[phase],
@@ -173,7 +172,7 @@ function Animations.Build(card, config)
                 })
 
                 -- Easing first, then each slider the preset reads, two to a row
-                local row = card:Row(rowH)
+                local row = card:Row(ROW_HEIGHT)
                 local placed = 0
                 if mixedPreset or not UNEASED[phase][preset] then
                     row:Dropdown(L['Smoothing'], {
@@ -187,7 +186,7 @@ function Animations.Build(card, config)
                 end
                 for _, key in ipairs(mixedPreset and ALL_KNOBS or PRESET_KNOBS[phase][preset]) do
                     if placed == 2 then
-                        row = card:Row(rowH)
+                        row = card:Row(ROW_HEIGHT)
                         placed = 0
                     end
                     local knob = KNOBS[key]

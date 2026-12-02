@@ -1,53 +1,44 @@
---[[
-# Sidebar
-
-* The library-owned navigation panel: a scrollable list of section headers with child items.
-* Driven by a config list (data); fires opts.onSelect(id, searchResult?) when an entry is chosen.
-* Entry kinds:
-*     { type='header', id, text, defaultExpanded?, items = { {id,text}, ... } }  -> expandable section
-*     { type='item',   id, text }                                               -> header-styled leaf (opens page `id`)
-* Self-restyles on theme change. Search results are rendered via ShowResults(results); ClearResults() returns to the tree.
-* A section's children live in a clipping container whose height animates on toggle, so the rows below slide with it.
-
---]]
-
 ---@class NorskenCore
 local Core = select(2, ...)
 ---@class Kaji
 local Kaji = Core.Kaji
 ---@class KajiGUIInstanceMixin
 local InstanceMixin = Kaji.InstanceMixin
-local safecall = Kaji.safecall
 local L = Core.L
 
----@class KajiGUISidebarItem : Button
----@field id? string
----@field searchResult? table
----@field disabled? boolean
+--[[
+# Sidebar
+
+The window's navigation panel, a scrolling list of folding sections and leaf rows built from a
+config list. Search results take the tree's place until ClearResults
+
+## Example
+
+local sidebar = gui:CreateSidebar(parent, { config = entries, onSelect = OpenPage })
+]]
 
 local CreateFrame = CreateFrame
-local ipairs = ipairs
-local pairs = pairs
-local wipe = wipe
-local mpi, mmin, mmax, mfloor = math.pi, math.min, math.max, math.floor
 local format = string.format
+local floor = math.floor
+local wipe = table.wipe
+local ipairs = ipairs
+local max = math.max
+local pairs = pairs
+local PI = math.pi
 
--- Shared with MiniSidebar, so a page list reads as a small copy of this one.
-local HEADER_HEIGHT = 28
-local ITEM_HEIGHT = 26
+-- Shared with MiniSidebar, so a page list reads as a small copy of this one
 local CHEVRON_SIZE = 10
-local TEXT_INSET = 8 -- headers' text and the chevron from the panel's border; the rows run flush to it
-local ROW_STEP = 8 -- a section's rows step in to its header's text, so their bar sits under it
-local ROW_TEXT = 12 -- a row's text from its bar
-local EXPAND_DURATION = 0.2
-local COLLAPSE_DURATION = 0.15
-local HEADER_GAP = 2 -- between stacked headers
-local ROWS_GAP = 8 -- under a section's open rows, folding with them
+-- Headers' text and chevron from the panel's border, the rows run flush to it
+local TEXT_INSET = 8
+local ROW_STEP = 8 -- A section's rows step in so their bar sits under its text
+local ROW_TEXT = 12 -- A row's text from its bar
+local HEADER_GAP = 2 -- Between stacked headers
+local ROWS_GAP = 8 -- Under a section's open rows, folding with them
 local ITEM_SPACING = 1
 
----Creates the sidebar panel.
+---Creates the sidebar panel
 ---@param parent Frame
----@param opts table { config: table[], onSelect: fun(id, searchResult?), isDisabled?: fun(entry): boolean, top?: number room at the panel's top for what the host puts there (sidebar.panel), onScrollbar?: fun(shown: boolean) }
+---@param opts KajiGUISidebarConfig
 ---@return table sidebar
 function InstanceMixin:CreateSidebar(parent, opts)
     opts = opts or {}
@@ -57,24 +48,24 @@ function InstanceMixin:CreateSidebar(parent, opts)
     local isDisabled = opts.isDisabled or function(e) return e.disabled end
     local pad = theme.paddingSmall
 
-    -- the column is page ground like the content area's, the list a panel on it as a page's list is
+    -- Page ground as the content area's, the list a panel on it as a page's list is
     local frame = CreateFrame('Frame', nil, parent, 'BackdropTemplate')
-    Kaji.AddPageGround(frame, gui)
+    gui:AddPageGround(frame)
 
-    -- inset as a page's list is: flush right, where the next column's own inset is the gap
-    local panel = CreateFrame("Frame", nil, frame, "BackdropTemplate")
-    panel:NCSetPoint("TOPLEFT", frame, "TOPLEFT", pad, -pad)
-    panel:NCSetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, pad)
-    local RestylePanel = Kaji.CreatePanelChrome(panel, gui)
+    -- Inset as a page's list is, flush right where the next column's inset is the gap
+    local panel = CreateFrame('Frame', nil, frame, 'BackdropTemplate')
+    panel:NCSetPoint('TOPLEFT', frame, 'TOPLEFT', pad, -pad)
+    panel:NCSetPoint('BOTTOMRIGHT', frame, 'BOTTOMRIGHT', 0, pad)
+    local RestylePanel = gui:CreatePanelChrome(panel)
 
-    local scrollFrame = CreateFrame("ScrollFrame", nil, panel)
+    local scrollFrame = CreateFrame('ScrollFrame', nil, panel)
     scrollFrame:SetFrameLevel(panel:GetFrameLevel() + 5)
-    -- inside the panel's border, which the list would otherwise scroll over, under what the host tops it with
-    scrollFrame:NCSetPoint("TOPLEFT", panel, "TOPLEFT", theme.borderSize, -(theme.borderSize + (opts.top or 0)))
-    scrollFrame:NCSetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -theme.borderSize, theme.borderSize)
+    -- Inside the panel's border, which the list would scroll over, under the window's top
+    scrollFrame:NCSetPoint('TOPLEFT', panel, 'TOPLEFT', theme.borderSize, -(theme.borderSize + (opts.top or 0)))
+    scrollFrame:NCSetPoint('BOTTOMRIGHT', panel, 'BOTTOMRIGHT', -theme.borderSize, theme.borderSize)
     scrollFrame:SetClipsChildren(true)
 
-    local scrollChild = CreateFrame("Frame", nil, scrollFrame)
+    local scrollChild = CreateFrame('Frame', nil, scrollFrame)
     scrollChild:NCSetHeight(1)
     scrollChild:SetFrameLevel(scrollFrame:GetFrameLevel() + 1)
     scrollFrame:SetScrollChild(scrollChild)
@@ -94,17 +85,17 @@ function InstanceMixin:CreateSidebar(parent, opts)
     end
     local function UpdateScrollbar()
         local visible = scrollbar:UpdateVisibility(scrollChild:GetHeight(), scrollFrame:GetHeight())
-        -- the track runs the panel's full height, so whatever the host put at the top steps aside with the rows
+        -- The track runs the panel's full height, so the window's top steps aside with the rows
         if visible ~= scrollbarVisible and opts.onScrollbar then
-            safecall(opts.onScrollbar, visible)
+            Core:SafeCall(opts.onScrollbar, visible)
         end
         scrollbarVisible = visible
         UpdateScrollChildWidth()
     end
-    scrollChild:HookScript("OnSizeChanged", UpdateScrollbar)
-    scrollFrame:HookScript("OnSizeChanged", UpdateScrollbar)
-    scrollFrame:HookScript("OnShow", function() UpdateScrollbar() end)
-    frame:HookScript("OnSizeChanged", UpdateScrollChildWidth)
+    scrollChild:HookScript('OnSizeChanged', UpdateScrollbar)
+    scrollFrame:HookScript('OnSizeChanged', UpdateScrollbar)
+    scrollFrame:HookScript('OnShow', function() UpdateScrollbar() end)
+    frame:HookScript('OnSizeChanged', UpdateScrollChildWidth)
 
     local sidebar = {
         frame = frame,
@@ -121,68 +112,69 @@ function InstanceMixin:CreateSidebar(parent, opts)
 
     local headerPool, itemPool = {}, {}
     local activeHeaders, activeItems = {}, {}
-    local ApplyItemState, ApplyHeaderSelection -- defined under Visual state, the row scripts call them
+    local ApplyItemState, ApplyHeaderSelection -- Defined under Visual state, the row scripts call them
 
-    ---A selectable row's label: its rest colour lightening while hovered, the accent as it's selected.
+    -- A selectable row's label, its rest color lighter on hover and the accent when selected
     local function PaintLabel(row, rest)
         local l, h = Kaji.RowSelectionProgress(row)
         local ac = theme.accent
-        local r, g, b = Kaji.HoverColor(theme, rest, h)
+        local r, g, b = gui:HoverColor(rest, h)
         row.label:SetTextColor(r + (ac[1] - r) * l, g + (ac[2] - g) * l, b + (ac[3] - b) * l, 1)
     end
 
     -- Header --
+
     local function CreateHeader()
-        local header = CreateFrame("Button", nil, scrollChild)
-        header:NCSetHeight(HEADER_HEIGHT)
+        local header = CreateFrame('Button', nil, scrollChild)
+        header:NCSetHeight(theme.navHeaderHeight)
         header:EnableMouse(true)
-        header:RegisterForClicks("LeftButtonUp")
+        header:RegisterForClicks('LeftButtonUp')
 
-        -- hover previews the selection dimmed, as on the rows, for a section header too
-        Kaji.CreateRowSelection(header, theme)
+        -- Hover previews the selection dimmed, as on the rows, for a section header too
+        gui:CreateRowSelection(header)
 
-        local label = header:CreateFontString(nil, "OVERLAY")
-        label:NCSetPoint("LEFT", header, "LEFT", TEXT_INSET, 0)
-        label:SetJustifyH("LEFT")
+        local label = header:CreateFontString(nil, 'OVERLAY')
+        label:NCSetPoint('LEFT', header, 'LEFT', TEXT_INSET, 0)
+        label:SetJustifyH('LEFT')
         label:SetWordWrap(false)
         header.label = label
 
-        local arrow = header:CreateTexture(nil, "OVERLAY")
+        local arrow = header:CreateTexture(nil, 'OVERLAY')
         arrow:NCSetSize(CHEVRON_SIZE, CHEVRON_SIZE)
-        arrow:NCSetPoint("RIGHT", header, "RIGHT", -TEXT_INSET, 0)
+        arrow:NCSetPoint('RIGHT', header, 'RIGHT', -TEXT_INSET, 0)
         arrow:SetTexture(theme.stepperTexture)
         arrow:NCDisablePixelSnap()
         header.arrow = arrow
 
-        -- Collapsed points right, expanded points down.
+        -- Collapsed points right, expanded points down
         local animGroup = arrow:CreateAnimationGroup()
-        local rotation = animGroup:CreateAnimation("Rotation")
-        rotation:SetOrigin("CENTER", 0, 0)
-        animGroup:SetScript("OnFinished", function()
-            arrow:SetRotation(header.isExpanded and 0 or mpi / 2)
+        local rotation = animGroup:CreateAnimation('Rotation')
+        rotation:SetOrigin('CENTER', 0, 0)
+        animGroup:SetScript('OnFinished', function()
+            arrow:SetRotation(header.isExpanded and 0 or PI / 2)
         end)
         header.SetArrowState = function(self, expanded)
             if self.isExpanded == expanded and animGroup:IsPlaying() then return end
             animGroup:Stop()
             self.isExpanded = expanded
-            arrow:SetRotation(expanded and 0 or mpi / 2)
+            arrow:SetRotation(expanded and 0 or PI / 2)
         end
         header.AnimateArrow = function(self, expanded)
             if self.isExpanded == expanded then return end
             animGroup:Stop()
-            rotation:SetDuration(expanded and EXPAND_DURATION or COLLAPSE_DURATION)
-            rotation:SetSmoothing(expanded and "OUT" or "IN")
-            rotation:SetRadians(expanded and -mpi / 2 or mpi / 2)
+            rotation:SetDuration(expanded and theme.expandDuration or theme.collapseDuration)
+            rotation:SetSmoothing(expanded and 'OUT' or 'IN')
+            rotation:SetRadians(expanded and -PI / 2 or PI / 2)
             self.isExpanded = expanded
             animGroup:Play()
         end
 
-        header:SetScript("OnUpdate", function(_, elapsed)
-            if Kaji.StepRowSelection(header, theme, elapsed) and not header.disabled then
+        header:SetScript('OnUpdate', function(_, elapsed)
+            if gui:StepRowSelection(header, elapsed) and not header.disabled then
                 PaintLabel(header, theme.accent)
             end
         end)
-        header:SetScript("OnEnter", function()
+        header:SetScript('OnEnter', function()
             if header.disabled then return end
             header.hovered = true
             ApplyHeaderSelection(header)
@@ -190,7 +182,7 @@ function InstanceMixin:CreateSidebar(parent, opts)
                 header.arrow:SetVertexColor(theme.textSecondary[1], theme.textSecondary[2], theme.textSecondary[3], 1)
             end
         end)
-        header:SetScript("OnLeave", function()
+        header:SetScript('OnLeave', function()
             header.hovered = nil
             if header.disabled then return end
             ApplyHeaderSelection(header)
@@ -198,7 +190,7 @@ function InstanceMixin:CreateSidebar(parent, opts)
                 header.arrow:SetVertexColor(theme.textSecondary[1], theme.textSecondary[2], theme.textSecondary[3], 0.7)
             end
         end)
-        header:SetScript("OnClick", function()
+        header:SetScript('OnClick', function()
             if header.disabled then return end
             if header.leafId then
                 sidebar:Select(header.leafId)
@@ -213,7 +205,9 @@ function InstanceMixin:CreateSidebar(parent, opts)
     local function AcquireHeader()
         for _, h in ipairs(headerPool) do
             if not h.inUse then
-                h.inUse = true; h:Show(); return h
+                h.inUse = true
+                h:Show()
+                return h
             end
         end
         local h = CreateHeader()
@@ -223,40 +217,44 @@ function InstanceMixin:CreateSidebar(parent, opts)
     end
 
     -- Item --
+
     local function CreateItem()
-        local item = CreateFrame("Button", nil, scrollChild) --[[@as KajiGUISidebarItem]]
-        item:NCSetHeight(ITEM_HEIGHT)
+        ---@type KajiGUISidebarItem
+        local item = CreateFrame('Button', nil, scrollChild)
+        item:NCSetHeight(theme.navRowHeight)
         item:EnableMouse(true)
-        item:RegisterForClicks("LeftButtonUp")
+        item:RegisterForClicks('LeftButtonUp')
 
-        -- hover previews the selection dimmed, so there's no separate hover wash
-        Kaji.CreateRowSelection(item, theme)
+        -- Hover previews the selection dimmed, so there's no separate hover wash
+        gui:CreateRowSelection(item)
 
-        local label = item:CreateFontString(nil, "OVERLAY")
-        label:NCSetPoint("LEFT", item, "LEFT", ROW_TEXT, 0)
-        label:NCSetPoint("RIGHT", item, "RIGHT", -pad, 0)
-        label:SetJustifyH("LEFT")
+        local label = item:CreateFontString(nil, 'OVERLAY')
+        label:NCSetPoint('LEFT', item, 'LEFT', ROW_TEXT, 0)
+        label:NCSetPoint('RIGHT', item, 'RIGHT', -pad, 0)
+        label:SetJustifyH('LEFT')
         label:SetWordWrap(false)
         item.label = label
 
-        item:SetScript("OnUpdate", function(self, elapsed)
-            if Kaji.StepRowSelection(self, theme, elapsed) and not self.disabled then
+        item:SetScript('OnUpdate', function(self, elapsed)
+            if gui:StepRowSelection(self, elapsed) and not self.disabled then
                 PaintLabel(self, theme.textSecondary)
             end
         end)
-        item:SetScript("OnEnter", function(self)
+        item:SetScript('OnEnter', function(self)
             if self.disabled then return end
             self.hovered = true
             ApplyItemState(self)
         end)
-        item:SetScript("OnLeave", function(self)
+        item:SetScript('OnLeave', function(self)
             self.hovered = nil
             if not self.disabled then
                 ApplyItemState(self)
             end
         end)
-        item:SetScript("OnClick", function(self)
-            if not self.disabled then sidebar:Select(self.id, self.searchResult) end
+        item:SetScript('OnClick', function(self)
+            if not self.disabled then
+                sidebar:Select(self.id, self.searchResult)
+            end
         end)
 
         return item
@@ -265,7 +263,9 @@ function InstanceMixin:CreateSidebar(parent, opts)
     local function AcquireItem()
         for _, it in ipairs(itemPool) do
             if not it.inUse then
-                it.inUse = true; it:Show(); return it
+                it.inUse = true
+                it:Show()
+                return it
             end
         end
         local it = CreateItem()
@@ -275,15 +275,18 @@ function InstanceMixin:CreateSidebar(parent, opts)
     end
 
     local containerPool = {}
-    local layout = {} -- ordered blocks: { frame, height } | { frame, section, full } | { gap }
+    -- Blocks in order, { frame, height }, { frame, section, full } or { gap }
+    local layout = {}
 
     local function AcquireContainer()
         for _, c in ipairs(containerPool) do
             if not c.inUse then
-                c.inUse = true; c:Show(); return c
+                c.inUse = true
+                c:Show()
+                return c
             end
         end
-        local c = CreateFrame("Frame", nil, scrollChild)
+        local c = CreateFrame('Frame', nil, scrollChild)
         c:SetClipsChildren(true)
         c:SetFrameLevel(scrollChild:GetFrameLevel() + 1)
 
@@ -292,34 +295,48 @@ function InstanceMixin:CreateSidebar(parent, opts)
         return c
     end
 
-    -- Rows are only marked free here and hidden by SweepUnused once the render has claimed what it needs.
-    -- A row that stays on screen is never hidden and re-shown, which would reset its hover and blink it.
+    -- Rows are only marked free here, SweepUnused hides the unclaimed after the render
+    -- A row that stays is never hidden and shown again, which would reset its hover and blink
     local function ReleaseAll()
-        for _, c in ipairs(containerPool) do c.inUse = false end
+        for _, c in ipairs(containerPool) do
+            c.inUse = false
+        end
         wipe(layout)
         for _, h in ipairs(headerPool) do
-            h.inUse = false; h.disabled = nil; h.leafId = nil; h.sectionId = nil
+            h.inUse = false
+            h.disabled = nil
+            h.leafId = nil
+            h.sectionId = nil
         end
         for _, it in ipairs(itemPool) do
-            it.inUse = false; it.disabled = nil; it.id = nil; it.searchResult = nil
+            it.inUse = false
+            it.disabled = nil
+            it.id = nil
+            it.searchResult = nil
         end
-        wipe(activeHeaders); wipe(activeItems)
+        wipe(activeHeaders)
+        wipe(activeItems)
     end
 
     local function SweepUnused()
         for _, c in ipairs(containerPool) do
-            if not c.inUse and c:IsShown() then c:Hide(); c:ClearAllPoints() end
+            if not c.inUse and c:IsShown() then
+                c:Hide()
+                c:ClearAllPoints()
+            end
         end
         for _, h in ipairs(headerPool) do
             if not h.inUse and h:IsShown() then
-                Kaji.SetRowSelection(h, theme, 0, 0, true)
-                h:Hide(); h:ClearAllPoints()
+                gui:SetRowSelection(h, 0, 0, true)
+                h:Hide()
+                h:ClearAllPoints()
             end
         end
         for _, it in ipairs(itemPool) do
             if not it.inUse and it:IsShown() then
-                Kaji.SetRowSelection(it, theme, 0, 0, true)
-                it:Hide(); it:ClearAllPoints()
+                gui:SetRowSelection(it, 0, 0, true)
+                it:Hide()
+                it:ClearAllPoints()
             end
         end
     end
@@ -329,26 +346,26 @@ function InstanceMixin:CreateSidebar(parent, opts)
     ---@param instant? boolean snap, for a row just configured; selection and hover changes crossfade
     function ApplyItemState(item, instant)
         if item.disabled then
-            Kaji.SetRowSelection(item, theme, 0, 0, true)
+            gui:SetRowSelection(item, 0, 0, true)
             item.label:SetTextColor(theme.textSecondary[1], theme.textSecondary[2], theme.textSecondary[3], 0.35)
             return
         end
         local selected = item.id == sidebar.selected
-        Kaji.SetRowSelection(item, theme, selected and 1 or 0, item.hovered and not selected and 1 or 0, instant)
+        gui:SetRowSelection(item, selected and 1 or 0, item.hovered and not selected and 1 or 0, instant)
         if instant then
             PaintLabel(item, theme.textSecondary)
         end
     end
 
-    ---A leaf header selects like a row; a section header only ever shows the hover preview.
+    ---A leaf header selects like a row but a section header only shows the hover preview
     ---@param instant? boolean
     function ApplyHeaderSelection(header, instant)
         if header.disabled then
-            Kaji.SetRowSelection(header, theme, 0, 0, true)
+            gui:SetRowSelection(header, 0, 0, true)
             return
         end
         local selected = header.leafId ~= nil and header.leafId == sidebar.selected
-        Kaji.SetRowSelection(header, theme, selected and 1 or 0, header.hovered and not selected and 1 or 0, instant)
+        gui:SetRowSelection(header, selected and 1 or 0, header.hovered and not selected and 1 or 0, instant)
         if instant then
             PaintLabel(header, theme.accent)
         end
@@ -359,26 +376,26 @@ function InstanceMixin:CreateSidebar(parent, opts)
         local host = parent or scrollChild
         item:SetParent(host)
         item:SetFrameLevel(host:GetFrameLevel() + 2)
-        item:NCSetHeight(ITEM_HEIGHT)
+        item:NCSetHeight(theme.navRowHeight)
         item:ClearAllPoints()
-        -- search results step in too, so every row's text shares one edge
-        item:NCSetPoint("TOPLEFT", host, "TOPLEFT", ROW_STEP, -yOffset)
-        item:NCSetPoint("TOPRIGHT", host, "TOPRIGHT", 0, -yOffset)
+        -- Search results step in too, so every row's text shares one edge
+        item:NCSetPoint('TOPLEFT', host, 'TOPLEFT', ROW_STEP, -yOffset)
+        item:NCSetPoint('TOPRIGHT', host, 'TOPRIGHT', 0, -yOffset)
         item.id = id
         item.searchResult = searchResult
         item.label:Show()
-        gui:ApplyFont(item.label, "normal")
-        item.label:SetText(text or "")
+        gui:ApplyFont(item.label, 'normal')
+        item.label:SetText(text or '')
         activeItems[#activeItems + 1] = item
     end
 
     local function ConfigureHeader(header, entry, isLeaf)
         header:SetParent(scrollChild)
         header:SetFrameLevel(scrollChild:GetFrameLevel() + 2)
-        header:NCSetHeight(HEADER_HEIGHT)
+        header:NCSetHeight(theme.navHeaderHeight)
         header.label:Show()
-        gui:ApplyFont(header.label, "medium")
-        header.label:SetText(entry.text or "")
+        gui:ApplyFont(header.label, 'medium')
+        header.label:SetText(entry.text or '')
 
         local disabled = isDisabled(entry) or false
         header.disabled = disabled
@@ -406,11 +423,14 @@ function InstanceMixin:CreateSidebar(parent, opts)
     end
 
     -- Rendering --
+
     ---@param sectionId string
     ---@return number progress 0 collapsed .. 1 expanded
     local function SectionProgress(sectionId)
         local anim = sidebar.anims[sectionId]
-        if anim then return anim.p end
+        if anim then
+            return anim.p
+        end
         return sidebar.expanded[sectionId] and 1 or 0
     end
 
@@ -418,20 +438,20 @@ function InstanceMixin:CreateSidebar(parent, opts)
     ---@param y number
     local function Place(block, y)
         block:ClearAllPoints()
-        block:NCSetPoint("TOPLEFT", scrollChild, "TOPLEFT", 0, -y)
-        block:NCSetPoint("TOPRIGHT", scrollChild, "TOPRIGHT", 0, -y)
+        block:NCSetPoint('TOPLEFT', scrollChild, 'TOPLEFT', 0, -y)
+        block:NCSetPoint('TOPRIGHT', scrollChild, 'TOPRIGHT', 0, -y)
     end
 
-    -- Positions the rendered blocks top to bottom. Cheap, so an animating section can call it every frame.
+    -- Places the rendered blocks top to bottom, cheap enough for every frame of an animation
     local function Relayout()
         local y = pad
         for _, block in ipairs(layout) do
             if block.gap then
                 y = y + block.gap
             elseif block.section then
-                local height = mfloor(block.full * SectionProgress(block.section) + 0.5)
+                local height = floor(block.full * SectionProgress(block.section) + 0.5)
                 Place(block.frame, y)
-                block.frame:NCSetHeight(mmax(height, 1))
+                block.frame:NCSetHeight(max(height, 1))
                 block.frame:SetShown(height > 0)
                 y = y + height
             else
@@ -441,9 +461,9 @@ function InstanceMixin:CreateSidebar(parent, opts)
         end
         scrollChild:NCSetHeight(y + pad)
 
-        -- A shorter list must not leave the view scrolled past its new end, which hides the top rows.
+        -- A shorter list must not leave the view scrolled past its new end, which hides the top rows
         scrollFrame:UpdateScrollChildRect()
-        local maxScroll = mmax(0, scrollChild:GetHeight() - scrollFrame:GetHeight())
+        local maxScroll = max(0, scrollChild:GetHeight() - scrollFrame:GetHeight())
         if scrollFrame:GetVerticalScroll() > maxScroll then
             scrollbar:SetValue(maxScroll)
             scrollFrame:SetVerticalScroll(maxScroll)
@@ -452,15 +472,16 @@ function InstanceMixin:CreateSidebar(parent, opts)
 
     local function RenderTree()
         if not sidebar.config then
-            scrollChild:NCSetHeight(1); return
+            scrollChild:NCSetHeight(1)
+            return
         end
         for _, entry in ipairs(sidebar.config) do
             local header = AcquireHeader()
-            local isLeaf = entry.type == "item"
+            local isLeaf = entry.type == 'item'
             ConfigureHeader(header, entry, isLeaf)
-            layout[#layout + 1] = { frame = header, height = HEADER_HEIGHT }
+            layout[#layout + 1] = { frame = header, height = theme.navHeaderHeight }
 
-            -- A collapsing section keeps its children until the animation has closed over them.
+            -- A collapsing section keeps its children until the animation has closed over them
             if not isLeaf and entry.items and (sidebar.expanded[entry.id] or sidebar.anims[entry.id]) then
                 local container = AcquireContainer()
                 local sectionDisabled = isDisabled(entry)
@@ -471,7 +492,7 @@ function InstanceMixin:CreateSidebar(parent, opts)
                     item.disabled = sectionDisabled or isDisabled(child) or false
                     item:EnableMouse(not item.disabled)
                     ApplyItemState(item, true)
-                    y = y + ITEM_HEIGHT + ITEM_SPACING
+                    y = y + theme.navRowHeight + ITEM_SPACING
                 end
                 layout[#layout + 1] = { frame = container, section = entry.id, full = y - ITEM_SPACING + ROWS_GAP }
             end
@@ -480,62 +501,65 @@ function InstanceMixin:CreateSidebar(parent, opts)
         Relayout()
     end
 
-    -- Expand eases out (decelerate), collapse eases in (accelerate); a finished section re-renders once.
-    local driver = CreateFrame("Frame", nil, frame)
+    -- Expanding eases out and collapsing eases in, a finished section renders again once
+    local driver = CreateFrame('Frame', nil, frame)
     local function StepAnimations(_, elapsed)
-        if sidebar.results then wipe(sidebar.anims) end
+        if sidebar.results then
+            wipe(sidebar.anims)
+        end
 
-        local finished, running = false, false
-        for id, anim in pairs(sidebar.anims) do
-            anim.t = mmin(anim.t + elapsed, anim.duration)
-            local x = anim.t / anim.duration
-            local eased = anim.to > anim.from and (1 - (1 - x) ^ 3) or x * x
-            anim.p = anim.from + (anim.to - anim.from) * eased
-            if x >= 1 then
+        local finished, running = Kaji.StepFolds(sidebar.anims, elapsed)
+        if finished then
+            for _, id in ipairs(finished) do
                 sidebar.anims[id] = nil
-                finished = true
-            else
-                running = true
             end
         end
 
-        if not running then driver:SetScript("OnUpdate", nil) end
+        if not running then
+            driver:SetScript('OnUpdate', nil)
+        end
         if sidebar.results then return end
-        if finished then sidebar:Refresh() else Relayout() end
+        if finished then
+            sidebar:Refresh()
+        else
+            Relayout()
+        end
     end
 
     local function RenderResults(results)
         local y = pad
         if #results == 0 then
             if not sidebar.emptyText then
-                sidebar.emptyText = scrollChild:CreateFontString(nil, "OVERLAY")
-                gui:ApplyFont(sidebar.emptyText, "normal")
+                sidebar.emptyText = scrollChild:CreateFontString(nil, 'OVERLAY')
+                gui:ApplyFont(sidebar.emptyText, 'normal')
             end
             sidebar.emptyText:SetTextColor(theme.textSecondary[1], theme.textSecondary[2], theme.textSecondary[3], 0.6)
-            sidebar.emptyText:SetText(L["No results found"])
+            sidebar.emptyText:SetText(L['No results found'])
             sidebar.emptyText:ClearAllPoints()
-            sidebar.emptyText:NCSetPoint("TOP", scrollChild, "TOP", 0, -y - 10)
+            sidebar.emptyText:NCSetPoint('TOP', scrollChild, 'TOP', 0, -y - 10)
             sidebar.emptyText:Show()
             scrollChild:NCSetHeight(y + 40)
             return
         end
-        if sidebar.emptyText then sidebar.emptyText:Hide() end
+        if sidebar.emptyText then
+            sidebar.emptyText:Hide()
+        end
 
         for _, result in ipairs(results) do
             local item = AcquireItem()
             ConfigureItem(item, result.id, nil, y, result)
             local text
             if result.isWidget then
-                text = " |cFFAAAAAA» |r " .. result.text
+                text = ' |cFFAAAAAA» |r ' .. result.text
             else
-                local hex = format("%02X%02X%02X", theme.accent[1] * 255, theme.accent[2] * 255, theme.accent[3] * 255)
-                text = "|cFF" .. hex .. result.text .. "|r |cFF888888(" .. (result.sectionText or "") .. ")|r"
+                local hex = format('%02X%02X%02X', theme.accent[1] * 255, theme.accent[2] * 255, theme.accent[3] * 255)
+                text = '|cFF' .. hex .. result.text .. '|r |cFF888888(' .. (result.sectionText or '') .. ')|r'
             end
             item.label:SetText(text)
             item.disabled = false
             item:EnableMouse(true)
             ApplyItemState(item, true)
-            y = y + ITEM_HEIGHT + ITEM_SPACING
+            y = y + theme.navRowHeight + ITEM_SPACING
         end
         scrollChild:NCSetHeight(y + pad)
     end
@@ -545,7 +569,9 @@ function InstanceMixin:CreateSidebar(parent, opts)
         if self.results then
             RenderResults(self.results)
         else
-            if self.emptyText then self.emptyText:Hide() end
+            if self.emptyText then
+                self.emptyText:Hide()
+            end
             RenderTree()
         end
         SweepUnused()
@@ -556,40 +582,37 @@ function InstanceMixin:CreateSidebar(parent, opts)
         self.expanded[sectionId] = expanding or nil
 
         local header = self:GetHeader(sectionId)
-        if header then header:AnimateArrow(expanding) end
+        if header then
+            header:AnimateArrow(expanding)
+        end
 
-        -- Toggling mid-animation turns around from wherever the section currently is.
-        local running = self.anims[sectionId]
-        local from = running and running.p or (expanding and 0 or 1)
-        self.anims[sectionId] = {
-            p = from,
-            from = from,
-            to = expanding and 1 or 0,
-            t = 0,
-            duration = expanding and EXPAND_DURATION or COLLAPSE_DURATION,
-        }
+        gui:StartFold(self.anims, sectionId, expanding and 1 or 0)
         self:Refresh()
-        driver:SetScript("OnUpdate", StepAnimations)
+        driver:SetScript('OnUpdate', StepAnimations)
     end
 
     function sidebar:GetHeader(sectionId)
         for _, h in ipairs(activeHeaders) do
-            if h.inUse and h.sectionId == sectionId then return h end
+            if h.inUse and h.sectionId == sectionId then
+                return h
+            end
         end
     end
 
-    ---Selects an entry: updates visuals in place (no rebuild) and fires onSelect.
+    ---Selects an entry in place without a rebuild and fires onSelect
     ---@param id string
     ---@param searchResult? table
     function sidebar:Select(id, searchResult)
         self:SetSelected(id, true)
-        if onSelect then safecall(onSelect, id, searchResult) end
+        if onSelect then
+            Core:SafeCall(onSelect, id, searchResult)
+        end
     end
 
-    ---Marks an entry selected visually without firing onSelect (restore / external navigation).
+    ---Marks an entry selected visually without firing onSelect (restore / external navigation)
     ---@param animate? boolean crossfade, for a click; restores and navigation from elsewhere snap
     function sidebar:SetSelected(id, animate)
-        -- a click's onSelect navigates and lands back here; re-marking the same entry would cut its fade short
+        -- A click's onSelect navigates back here, so marking it again would cut its fade short
         if id == self.selected and not animate then return end
         self.selected = id
         for _, it in ipairs(activeItems) do
@@ -602,12 +625,12 @@ function InstanceMixin:CreateSidebar(parent, opts)
         end
     end
 
-    ---Expands the header owning itemId.
+    ---Expands the header owning itemId
     ---@return boolean changed true when a collapsed header was opened, so callers can skip a Refresh
     function sidebar:EnsureExpandedFor(itemId)
         if not self.config then return false end
         for _, entry in ipairs(self.config) do
-            if entry.type ~= "item" and entry.items then
+            if entry.type ~= 'item' and entry.items then
                 for _, child in ipairs(entry.items) do
                     if child.id == itemId then
                         local changed = not self.expanded[entry.id]
@@ -634,7 +657,11 @@ function InstanceMixin:CreateSidebar(parent, opts)
 
     function sidebar:SetExpanded(tbl)
         wipe(self.expanded)
-        if tbl then for k, v in pairs(tbl) do self.expanded[k] = v end end
+        if tbl then
+            for k, v in pairs(tbl) do
+                self.expanded[k] = v
+            end
+        end
     end
 
     function sidebar:SetConfig(config)
@@ -642,17 +669,21 @@ function InstanceMixin:CreateSidebar(parent, opts)
         wipe(self.expanded)
         if config then
             for _, entry in ipairs(config) do
-                if entry.type ~= "item" and entry.defaultExpanded then self.expanded[entry.id] = true end
+                if entry.type ~= 'item' and entry.defaultExpanded then
+                    self.expanded[entry.id] = true
+                end
             end
         end
     end
 
     RestylePanel()
-    gui:OnThemeChanged(function()
+    gui.RegisterCallback(sidebar, 'ThemeChanged', function()
         RestylePanel()
         sidebar:Refresh()
     end)
 
-    if opts.config then sidebar:SetConfig(opts.config) end
+    if opts.config then
+        sidebar:SetConfig(opts.config)
+    end
     return sidebar
 end

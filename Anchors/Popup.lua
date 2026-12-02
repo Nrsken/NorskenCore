@@ -268,7 +268,8 @@ end
 -- Up and down beside the box, left and right under it, greyed out on one that can't move
 ---@param overlay Frame?
 ---@param movable boolean
-local function PlaceBoxArrows(overlay, movable)
+---@param fixedX boolean only up and down move it
+local function PlaceBoxArrows(overlay, movable, fixedX)
     -- Hidden arrows still on the box would lay out with every resize of its display
     if not overlay then
         if boxArrows then
@@ -298,8 +299,8 @@ local function PlaceBoxArrows(overlay, movable)
             boxArrows.buttons[index] = button
         end
     end
-    for _, button in ipairs(boxArrows.buttons) do
-        button:SetEnabled(movable)
+    for index, button in ipairs(boxArrows.buttons) do
+        button:SetEnabled(movable and not (fixedX and ARROWS[index].pair == 'row'))
     end
     boxArrows.column:ClearAllPoints()
     boxArrows.column:NCSetGridPoint('LEFT', overlay, 'RIGHT', GAP, 0)
@@ -317,7 +318,7 @@ function Anchors:UpdatePopup()
     local overlay = key and Anchors.overlays[key]
     -- The box can still be fading out when the session closed a frame ago
     local live = Anchors.isActive and frame and overlay and overlay:IsShown()
-    PlaceBoxArrows(live and Anchors.boxKey and overlay or nil, entry ~= nil and not entry.locked)
+    PlaceBoxArrows(live and Anchors.boxKey and overlay or nil, entry ~= nil and not entry.locked, entry ~= nil and entry.fixedX ~= nil)
     local shown = live and NumPoints(frame) == 1
     if not popup then return end
 

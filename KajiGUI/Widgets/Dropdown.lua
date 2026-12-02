@@ -1,96 +1,102 @@
---[[
-# Dropdown
-
-* A dropdown with optional search, font/media preview and colorized options.
-* The selected options carry an accent dot on the right, so the selection still reads when the
-* option text brings a color of its own (a class-colored name, an embedded |c escape code).
-* An option passing an `indicator` color keeps it, since that says something other than selection.
-* The dropdown can be populated with:
-* - a simple key -> text table
-* - an array of strings
-* - an array of {value/key, text, color?, valueColor?, tooltip?, indicator?, spellID?, header?, font?}
-*   (`header` makes the option an unselectable group title, and indents the options under it;
-*   `action` fires the callback without the option ever showing as the selected value;
-*   `valueColor` tints the chosen value on the closed button only, not its line in the list;
-*   `spellID` shows the game's spell tooltip beside the open list while the option is hovered;
-*   `font` is a font path the option is drawn in, for text the theme font has no letters for)
-* `itemActions(value)` adds small icon buttons to the right of each option (rename, delete, ...).
-
-* The value-changed callback fires only after the close animation finishes,
-* so a callback that rebuilds the tab never interrupts the dropdown mid-close.
-
-## Example
-
-    row:Dropdown('Style', {
-        value = db.Mode,
-        options = ModeOptions,
-        callback = function(v)
-            db.Mode = v
-        end
-    })
-
-    row:Dropdown('Font', {
-        media = 'font',
-        value = db.Font,
-        callback = function(v)
-            db.Font = v
-        end
-    })
-
---]]
-
 ---@class NorskenCore
 local Core = select(2, ...)
 ---@class Kaji
 local Kaji = Core.Kaji
 ---@class KajiGUIInstanceMixin
 local InstanceMixin = Kaji.InstanceMixin
+local AcquireItemAction = Kaji.DropdownItems.AcquireItemAction
+local AcquireItemButton = Kaji.DropdownItems.AcquireItemButton
+local ReleaseItemButton = Kaji.DropdownItems.ReleaseItemButton
+local TEXT_RIGHT_INSET = Kaji.DropdownItems.TEXT_RIGHT_INSET
+local PaintItemSwatch = Kaji.DropdownItems.PaintItemSwatch
+local CreateSwatch = Kaji.DropdownItems.CreateSwatch
+local ACTION_SIZE = Kaji.DropdownItems.ACTION_SIZE
+local HideSwatch = Kaji.DropdownItems.HideSwatch
+local IsMediaKey = Kaji.DropdownItems.IsMediaKey
+local ShowSwatch = Kaji.DropdownItems.ShowSwatch
+local Smooth = Core.Animations.Smooth
 local Animations = Core.Animations
-local safecall = Kaji.safecall
-local pixel = Core.Pixel
-local L = Core.L
 local LSM = Core.Libs.LSM
+local L = Core.L
 
-local tostring = tostring
-local CreateFrame = CreateFrame
-local type = type
-local ipairs, pairs, next = ipairs, pairs, next
-local wipe = wipe
-local abs = math.abs
-local max, min = math.max, math.min
-local strlower, strfind = string.lower, string.find
-local tinsert, tsort, tremove = table.insert, table.sort, table.remove
+--[[
+# Dropdown
+
+A dropdown with search, font and media previews and colored options. The callback runs once the
+list has closed, so one that rebuilds the page never cuts the close short
+
+## Example
+
+row:Dropdown(L['Font'], {
+    media = 'font', -- 'font', 'statusbar', 'sound', 'border', 'background' or any LSM type
+    options = { -- key to text, a list of texts or a list of these, in front of the media
+        { value = 'None', text = L['None'] },
+        {
+            value = 'Custom',
+            text = L['Custom'],
+            color = { 1, 0.8, 0 }, -- The option's text, the selected one gets an accent dot too
+            valueColor = { 1, 0.8, 0 }, -- The chosen value on the closed button only
+            indicator = { 0, 1, 0 }, -- A dot of its own color
+            tooltip = L['Pick your own'],
+            spellID = spellID, -- The spell's tooltip beside the list
+        },
+    },
+    value = db.FontFace,
+    callback = function(value)
+        db.FontFace = value
+    end,
+    searchable = true,
+    multiSelect = false, -- value is then a list and the list stays open on click
+    accentColor = theme.accent,
+    bgColor = theme.bgMedium,
+    tooltip = L['The font of every text'],
+    notice = { level = 'warning', text = L['Missing font'] },
+    mixed = { { name = 'Display 1', value = 'Expressway' }, { name = 'Display 2', value = 'Arial' } },
+    itemActions = function(value) -- Icon buttons on each option
+        return {
+            {
+                icon = iconPath,
+                tooltip = L['Play'],
+                tooltipText = L['Plays the sound'],
+                disabled = false,
+                color = theme.textSecondary,
+                rotation = 0,
+                keepOpen = true,
+                onClick = function(value) end,
+            },
+        }
+    end,
+})
+]]
+
 local IsMouseButtonDown = IsMouseButtonDown
-local Mixin = Mixin
-local pcall = pcall
-
-local C_Timer = C_Timer
+local CreateFrame = CreateFrame
+local strlower = string.lower
+local tconcat = table.concat
+local tinsert = table.insert
+local tremove = table.remove
+local strfind = string.find
+local tostring = tostring
 local UIParent = UIParent
-local pi = math.pi
-local GetAtlasInfo = C_Texture.GetAtlasInfo
+local sort = table.sort
+local wipe = table.wipe
+local ipairs = ipairs
+local min = math.min
+local Mixin = Mixin
+local pairs = pairs
+local PI = math.pi
+local next = next
+local type = type
 
-local WIDGET_TYPE = "Dropdown"
-local DROPDOWN_HEIGHT = 24
-local ITEM_HEIGHT = 24
+local After = C_Timer.After
+
+local WIDGET_TYPE = 'Dropdown'
 local HEADER_INDENT = 10
 local MAX_DROPDOWN_HEIGHT = 400
-local SEARCH_BOX_HEIGHT = 24
-local SEARCH_PADDING = 6
-local SEARCH_INPUT_RIGHT_PADDING = 16
-local PREVIEW_SIZE = 12
+local SCROLLBAR_WIDTH = 12 -- The shared scrollbar's default
 local ARROW_SIZE = 16
-local HOVER_DURATION = 0.12
-local HOVER_BAR_WIDTH = 2
-local TEXT_RIGHT_INSET = 24
-local SWATCH_INSET = 4 -- the media swatch's top/bottom inset inside its row
-local SWATCH_GAP = 8 -- between the name and the swatch
-local SWATCH_WIDTH = 56
-local SWATCH_REST_ALPHA = 0.6 -- unselected list swatches, brought up to full on hover
-local SPARK_FILL_WIDTH = 35 -- how far the bar under a spark preview runs into the swatch
-local SPARK_FILL_ALPHA = 0.2
-local SOLID_SPARK = Core.WhiteTexture
-local SOLID_SPARK_WIDTH = 2
-local ACTION_SIZE = 14
+local SWATCH_GAP = 8 -- Between the name and the swatch
+local SWATCH_REST_ALPHA = 0.6 -- Full on hover
 local ACTION_GAP = 6
 
 -- Every sound list plays an option without picking it, the list stays open to try the next
@@ -115,340 +121,33 @@ local function SoundActions(value)
     end
 end
 
-local STANDARD_BACKDROP = { bgFile = Core.WhiteTexture, edgeFile = Core.WhiteTexture, edgeSize = 1 }
-local BORDER_ONLY_BACKDROP = { edgeFile = Core.WhiteTexture, edgeSize = 1 }
-
--- an option's own font keeps the theme's size and flags, so only the letters change
-local function ClearPreviewFont(gui, fontString, optionFont)
-    if not fontString then return end
-
-    gui:ApplyFont(fontString, "normal")
-
-    local path, size, flags = gui:GetThemeFont("normal")
-    path = optionFont or path
-    if path then pcall(fontString.SetFont, fontString, path, size, flags) end
-end
-
-local function ApplyPreviewFont(gui, fontString, fontPath, size)
-    if not fontString then return end
-    fontString:SetShadowColor(0, 0, 0, 0)
-
-    local ok, valid
-    if fontPath then
-        ok, valid = pcall(fontString.SetFont, fontString, fontPath, size or PREVIEW_SIZE, "OUTLINE")
-    end
-    if not ok or not valid then
-        ClearPreviewFont(gui, fontString)
-    end
-end
-
--- A media value can be an atlas name rather than a file path, and SetTexture cannot draw
--- an atlas, so the preview swatch picks the setter that matches what LSM handed back.
-local function ApplyPreviewTexture(texture, value)
-    if not texture then return end
-    if type(value) == "string" and GetAtlasInfo and GetAtlasInfo(value) then
-        texture:SetAtlas(value)
-    else
-        texture:SetTexture(value)
-        -- A pooled swatch that last drew an atlas keeps its texcoords, which crops the next file.
-        texture:SetTexCoord(0, 1, 0, 1)
-    end
-end
-
--- Explicit non-media options like "Flat" can share a media dropdown and must get no swatch.
-local function IsMediaKey(mediaType, key)
-    return key ~= nil and LSM ~= nil and LSM:IsValid(mediaType, key)
-end
-
----@param height number explicit, since measured geometry can still read 0 here
-local function CreateSwatch(parent, rightInset, height)
-    local backing = parent:CreateTexture(nil, "BACKGROUND", nil, 1)
-    backing:SetColorTexture(0, 0, 0, 0.6)
-    backing:NCSetWidth(SWATCH_WIDTH)
-    backing:NCSetPoint("TOPRIGHT", parent, "TOPRIGHT", -rightInset, -SWATCH_INSET)
-    backing:NCSetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", -rightInset, SWATCH_INSET)
-    backing:Hide()
-
-    local swatch = parent:CreateTexture(nil, "BORDER")
-    swatch:SetAllPoints(backing)
-    swatch:NCDisablePixelSnap()
-    swatch:Hide()
-
-    local fill = parent:CreateTexture(nil, "BORDER")
-    fill:SetTexture(Core.WhiteTexture)
-    fill:NCSetWidth(SPARK_FILL_WIDTH)
-    fill:NCSetPoint("TOPLEFT", backing, "TOPLEFT", 0, 0)
-    fill:NCSetPoint("BOTTOMLEFT", backing, "BOTTOMLEFT", 0, 0)
-    fill:Hide()
-
-    local spark = parent:CreateTexture(nil, "BORDER", nil, 1)
-    spark:NCSetPoint("CENTER", fill, "RIGHT", 0, 0)
-    spark:Hide()
-
-    swatch._backing, swatch._fill, swatch._spark = backing, fill, spark
-    swatch._height = height - SWATCH_INSET * 2
-    return swatch
-end
-
----@param alpha number 0..1, how lit the preview is
-local function PaintSwatch(swatch, alpha)
-    swatch:SetVertexColor(1, 1, 1, alpha)
-    swatch._fill:SetVertexColor(1, 1, 1, SPARK_FILL_ALPHA * alpha)
-    swatch._spark:SetVertexColor(1, 1, 1, alpha)
-end
-
--- Mirrors how a live spark is sized; desaturated because it is tinted in use.
-local function ShowSpark(swatch, value)
-    local spark = swatch._spark
-    local height = swatch._height
-    ApplyPreviewTexture(spark, value)
-    spark:SetDesaturated(true)
-    local info = GetAtlasInfo and type(value) == "string" and GetAtlasInfo(value)
-    if value == SOLID_SPARK then
-        spark:NCSetSize(SOLID_SPARK_WIDTH, height - 2)
-    elseif info and info.height and info.height > 0 then
-        spark:NCSetSize(min(height * info.width / info.height, SWATCH_WIDTH), height)
-    else
-        spark:NCSetSize(height, height)
-    end
-end
-
----@param isSpark boolean preview as a spark on a bar rather than a texture strip
-local function ShowSwatch(swatch, value, isSpark)
-    swatch._backing:Show()
-    swatch:SetShown(not isSpark)
-    swatch._fill:SetShown(isSpark)
-    swatch._spark:SetShown(isSpark)
-    if isSpark then
-        ShowSpark(swatch, value)
-    else
-        ApplyPreviewTexture(swatch, value)
-    end
-    PaintSwatch(swatch, 1)
-end
-
-local function HideSwatch(swatch)
-    swatch:Hide()
-    swatch._backing:Hide()
-    swatch._fill:Hide()
-    swatch._spark:Hide()
-end
-
--- One shared watcher closes whichever dropdown is open when you click outside it.
-local mouseChecker = CreateFrame("Frame", nil, UIParent)
+-- One shared watcher closes whichever dropdown is open when you click outside it
+local mouseChecker = CreateFrame('Frame', nil, UIParent)
 mouseChecker:Hide()
-mouseChecker:SetScript("OnUpdate", function(self)
+mouseChecker:SetScript('OnUpdate', function(self)
     local dropdown = self.activeDropdown
     if not dropdown then
         self:Hide()
         return
     end
-    local isDown = IsMouseButtonDown("LeftButton")
+    local isDown = IsMouseButtonDown('LeftButton')
     if self.wasMouseDown and not isDown then
         local list, button = dropdown._dropdownList, dropdown._dropdownButton
         if list and button and not list:IsMouseOver() and not button:IsMouseOver() then
-            if dropdown._closeDropdown then dropdown._closeDropdown() end
+            if dropdown._closeDropdown then
+                dropdown._closeDropdown()
+            end
         end
     end
     self.wasMouseDown = isDown
 end)
 
--- Item button pool --
-
--- Fades by repainting colours: a SetGradient texture does not hold a region alpha.
-local function PaintItemHover(btn, theme, p)
-    if btn._previewBar._backing:IsShown() then
-        local rest = btn._swatchRest or 1
-        PaintSwatch(btn._previewBar, rest + (1 - rest) * p)
-    end
-    local shown = p > 0.01
-    btn._hoverBg:SetShown(shown)
-    btn._hoverBar:SetShown(shown)
-    if not shown then return end
-    local a = theme.accent
-    btn._hoverBg:SetGradient("HORIZONTAL", CreateColor(a[1], a[2], a[3], theme.selectionGlowAlpha * p), CreateColor(a[1], a[2], a[3], 0))
-    btn._hoverBar:SetColorTexture(a[1], a[2], a[3], p)
-end
-
-local function AcquireItemButton(gui, parent)
-    local pool = gui._dropdownPool
-    local btn = tremove(pool)
-    if btn then
-        btn:SetParent(parent)
-        btn._hoverP, btn._hoverTarget = 0, 0
-        PaintItemHover(btn, gui.theme, 0)
-        ClearPreviewFont(gui, btn._text)
-        btn:Show()
-        return btn
-    end
-
-    btn = CreateFrame("Button", nil, parent)
-    btn:NCSetHeight(ITEM_HEIGHT)
-
-    btn._previewBar = CreateSwatch(btn, TEXT_RIGHT_INSET, ITEM_HEIGHT)
-
-    local hoverBg = btn:CreateTexture(nil, "BACKGROUND")
-    hoverBg:SetAllPoints()
-    hoverBg:SetTexture(Core.WhiteTexture)
-    btn._hoverBg = hoverBg
-
-    local hoverBar = btn:CreateTexture(nil, "ARTWORK")
-    hoverBar:NCSetWidth(HOVER_BAR_WIDTH)
-    hoverBar:NCSetPoint("TOPLEFT", btn, "TOPLEFT", 0, 0)
-    hoverBar:NCSetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", 0, 0)
-    btn._hoverBar = hoverBar
-    btn._hoverP, btn._hoverTarget = 0, 0
-    PaintItemHover(btn, gui.theme, 0)
-
-    btn:SetScript("OnUpdate", function(self, elapsed)
-        local current = self._hoverP
-        if abs(current - self._hoverTarget) > 0.01 then
-            local speed = elapsed / HOVER_DURATION
-            if self._hoverTarget > current then
-                current = min(current + speed, self._hoverTarget)
-            else
-                current = max(current - speed, self._hoverTarget)
-            end
-            self._hoverP = current
-            PaintItemHover(self, gui.theme, current)
-        end
-    end)
-
-    local btnText = btn:CreateFontString(nil, "OVERLAY")
-    btnText:NCSetPoint("LEFT", btn, "LEFT", 8, 0)
-    btnText:NCSetPoint("RIGHT", btn, "RIGHT", -24, 0)
-    btnText:SetJustifyH("LEFT")
-    btnText:SetWordWrap(false)
-    gui:ApplyFont(btnText, "normal")
-    btn._text = btnText
-
-    local indicator = btn:CreateFontString(nil, "OVERLAY")
-    indicator:NCSetPoint("RIGHT", btn, "RIGHT", -8, 0)
-    gui:ApplyFont(indicator, "large")
-    indicator:SetText("•")
-    indicator:Hide()
-    btn._indicator = indicator
-    btn._actions = {}
-
-    return btn
-end
-
----@class KajiGUIDropdownActionButton : Button
----@field _icon Texture
----@field _rest number[]
----@field _disabled? boolean
----@field _tooltip? string
----@field _tooltipText? string|string[]
----@field _onClick? fun(value: any)
-local function AcquireItemAction(gui, btn, index)
-    local action = btn._actions[index]
-    if action then return action end
-
-    action = CreateFrame("Button", nil, btn) --[[@as KajiGUIDropdownActionButton]]
-    action:NCSetSize(ACTION_SIZE, ACTION_SIZE)
-    local icon = action:CreateTexture(nil, "ARTWORK")
-    icon:SetAllPoints()
-    icon:SetTexelSnappingBias(0)
-    icon:SetSnapToPixelGrid(false)
-    action._icon = icon
-    action._rest = { 1, 1, 1, 1 }
-
-    -- Scripts read the fields set per open, so a pooled row never runs another list's action.
-    action:SetScript("OnEnter", function(self)
-        local theme = gui.theme
-        local accent = theme.accent
-        if not self._disabled then self._icon:SetVertexColor(accent[1], accent[2], accent[3], 1) end
-        btn._hoverTarget = 1
-        if self._tooltip then
-            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-            GameTooltip:SetText(self._tooltip, accent[1], accent[2], accent[3], 1, false)
-            local body = self._tooltipText
-            if type(body) == "table" then
-                for _, line in ipairs(body) do
-                    GameTooltip:AddLine(line, theme.textSecondary[1], theme.textSecondary[2], theme.textSecondary[3], false)
-                end
-            elseif body then
-                GameTooltip:AddLine(body, theme.textSecondary[1], theme.textSecondary[2], theme.textSecondary[3], true)
-            end
-            GameTooltip:Show()
-        end
-    end)
-    action:SetScript("OnLeave", function(self)
-        local rest = self._rest
-        self._icon:SetVertexColor(rest[1], rest[2], rest[3], rest[4])
-        btn._hoverTarget = 0
-        GameTooltip:Hide()
-    end)
-    action:SetScript("OnClick", function(self)
-        if not self._disabled then safecall(self._onClick) end
-    end)
-
-    btn._actions[index] = action
-    return action
-end
-
-local function ReleaseItemButton(gui, btn)
-    btn:Hide()
-    -- Parked on the pool host rather than orphaned, matching Pool.lua.
-    btn:SetParent(gui._poolHost)
-    btn:SetScript("OnClick", nil)
-    btn:SetScript("OnEnter", nil)
-    btn:SetScript("OnLeave", nil)
-    btn._hoverP, btn._hoverTarget = 0, 0
-    PaintItemHover(btn, gui.theme, 0)
-    btn._itemValue = nil
-    btn._itemText = nil
-    btn._swatchRest = nil
-    btn._updateState = nil
-    btn._index = nil
-    HideSwatch(btn._previewBar)
-    if btn._indicator then btn._indicator:Hide() end
-    for _, action in ipairs(btn._actions) do
-        action:Hide()
-        action._onClick, action._tooltip, action._tooltipText, action._disabled = nil, nil, nil, nil
-        action._icon:SetRotation(0)
-    end
-    tinsert(gui._dropdownPool, btn)
-end
-
--- Mixin (public API) --
-
----@class KajiGUIDropdownMixin : Frame
----@field gui KajiGUIInstance
----@field label FontString
----@field _dropdownButton Button the field, see GetField
----@field dropdown Button
----@field _mediaType? string
----@field _searchable boolean
----@field _isFontPreview boolean
----@field _isStatusbarPreview boolean
----@field _callback? fun(value: any)
----@field _currentValue any
----@field _multiSelect boolean
----@field _selectedSet? table<any, boolean>
----@field _isOpen boolean
----@field _itemButtons table[]
----@field _itemActions? fun(value: any): KajiGUIDropdownItemAction[]?
----@field _accentColor number[]
----@field _bgColor number[]
----@field _normalizedOptions table<any, string>
----@field _optionFonts table<any, string>
----@field _optionHeaders table<any, boolean>
----@field _optionTooltips table<any, string>
----@field _optionSpells table<any, number>
----@field _applySelected fun(value: any)
----@field _closeDropdown fun(instant?: boolean)
----@field _paintGlow fun()
----@field _createItemButtons fun()
----@field _updateScroll fun()
----@field _releaseItemButtons fun()
----@field _restyle fun()
----@field _applySearchLayout fun()
----@field _setSelectedPlaceholder fun()
----@field _describeValue fun(value: any): string
+---@class KajiGUIDropdownMixin
 local DropdownMixin = {}
 
---- Normalizes an options table into keyed lookups + an ordered key list.
+-- Options --
+
+-- The options as lookups by key and a list of keys in order
 local function NormalizeOptions(row, options)
     row._normalizedOptions = {}
     row._optionColors = {}
@@ -460,41 +159,63 @@ local function NormalizeOptions(row, options)
     row._optionActions = {}
     row._optionFonts = {}
     row._orderedKeys = nil
-    if type(options) ~= "table" then return end
+    if type(options) ~= 'table' then return end
 
-    if options[1] and type(options[1]) == "table" and (options[1].value or options[1].key) then
+    if options[1] and type(options[1]) == 'table' and (options[1].value or options[1].key) then
         row._orderedKeys = {}
         for _, opt in ipairs(options) do
             local optKey = opt.value or opt.key
             row._normalizedOptions[optKey] = opt.text
-            if opt.color then row._optionColors[optKey] = opt.color end
-            -- Colours the value on the closed button only; the open list keeps its own colours.
-            if opt.valueColor then row._valueColors[optKey] = opt.valueColor end
-            if opt.tooltip then row._optionTooltips[optKey] = opt.tooltip end
-            if opt.spellID then row._optionSpells[optKey] = opt.spellID end
-            if opt.indicator then row._optionIndicators[optKey] = opt.indicator end
-            if opt.header then row._optionHeaders[optKey] = true end
-            if opt.action then row._optionActions[optKey] = true end
-            if opt.font then row._optionFonts[optKey] = opt.font end
+            if opt.color then
+                row._optionColors[optKey] = opt.color
+            end
+            -- Colors the value on the closed button only, not the open list's
+            if opt.valueColor then
+                row._valueColors[optKey] = opt.valueColor
+            end
+            if opt.tooltip then
+                row._optionTooltips[optKey] = opt.tooltip
+            end
+            if opt.spellID then
+                row._optionSpells[optKey] = opt.spellID
+            end
+            if opt.indicator then
+                row._optionIndicators[optKey] = opt.indicator
+            end
+            if opt.header then
+                row._optionHeaders[optKey] = true
+            end
+            if opt.action then
+                row._optionActions[optKey] = true
+            end
+            if opt.font then
+                row._optionFonts[optKey] = opt.font
+            end
             tinsert(row._orderedKeys, optKey)
         end
-    elseif options[1] ~= nil and type(options[1]) == "string" then
-        for _, v in ipairs(options) do row._normalizedOptions[v] = v end
+    elseif options[1] ~= nil and type(options[1]) == 'string' then
+        for _, v in ipairs(options) do
+            row._normalizedOptions[v] = v
+        end
     else
-        for k, v in pairs(options) do row._normalizedOptions[k] = v end
+        for k, v in pairs(options) do
+            row._normalizedOptions[k] = v
+        end
     end
 end
 
---- Rebuilds the membership lookup a multi-select uses, from its array of chosen values.
+-- Rebuilds the membership lookup a multi-select uses, from its array of chosen values
 local function RebuildSelectedSet(row)
     local set = {}
-    if row._multiSelect and type(row._currentValue) == "table" then
-        for _, value in ipairs(row._currentValue) do set[value] = true end
+    if row._multiSelect and type(row._currentValue) == 'table' then
+        for _, value in ipairs(row._currentValue) do
+            set[value] = true
+        end
     end
     row._selectedSet = set
 end
 
---- True when a value is part of the current selection, whichever mode the dropdown is in.
+-- True when a value is part of the current selection, whichever mode the dropdown is in
 local function IsValueSelected(row, value)
     if row._multiSelect then
         return row._selectedSet ~= nil and row._selectedSet[value] == true
@@ -502,33 +223,30 @@ local function IsValueSelected(row, value)
     return row._currentValue == value
 end
 
----In multi-select mode `value` is an array of chosen values and is stored as given, so a caller keeps
----whatever order it built. Single-select is unchanged.
+-- Value --
+
+---In multi-select value is a list of picks, kept in the order the caller built
 ---@param value any
----@param silent? boolean
-function DropdownMixin:SetValue(value, silent)
+function DropdownMixin:SetValue(value)
     self._currentValue = value
     RebuildSelectedSet(self)
     self._applySelected(value)
     for _, btn in ipairs(self._itemButtons) do
-        if btn._updateState then btn._updateState() end
+        if btn._updateState then
+            btn._updateState()
+        end
     end
-    if not silent then safecall(self._callback, value) end
 end
-
-DropdownMixin.SetSelected = DropdownMixin.SetValue
 
 function DropdownMixin:GetValue()
     return self._currentValue
 end
 
----The clickable field under the label, for lining other widgets up with it.
+---The clickable field under the label, for lining other widgets up with it
 ---@return Button
 function DropdownMixin:GetField()
     return self._dropdownButton
 end
-
-DropdownMixin.GetSelected = DropdownMixin.GetValue
 
 ---@param enabled boolean
 function DropdownMixin:SetEnabled(enabled)
@@ -540,67 +258,52 @@ function DropdownMixin:SetEnabled(enabled)
         self.dropdown:Disable()
         self.dropdown:SetAlpha(0.5)
         self.label:SetAlpha(0.5)
-        if self._isOpen then self._closeDropdown() end
+        if self._isOpen then
+            self._closeDropdown()
+        end
     end
     self._paintGlow()
 end
 
 ---@param newOptions table
-function DropdownMixin:UpdateOptions(newOptions)
+function DropdownMixin:SetOptions(newOptions)
     NormalizeOptions(self, newOptions)
     if self._itemsCreated then
         self._createItemButtons()
-        if self._isOpen then self._updateScroll() end
+        if self._isOpen then
+            self._updateScroll()
+        end
     end
 end
 
-DropdownMixin.SetOptions = DropdownMixin.UpdateOptions
+-- Pool --
 
--- Constructor --
-
----@class KajiGUIDropdownConfig
----@field options? table key→text, array of strings, or array of {value/key, text, color?, tooltip?, indicator?, spellID?}
----@field media? "font"|"statusbar"|"sound"|"border"|"background" auto-populate + preview from LSM; explicit options are kept in front
----@field value? any
----@field callback? fun(value: any)
----@field searchable? boolean
----@field multiSelect? boolean toggle several options at once; value becomes an array and the list stays open on click
----@field accentColor? number[] per-widget accent, overriding the theme's
----@field bgColor? number[] per-widget background for the closed row and its list, overriding the theme's
----@field tooltip? string
----@field notice? KajiGUINotice a marker after the label, see Kaji.SetNotice
----@field mixed? KajiGUIMixedEntry[] the things it edits disagree: nothing picked, see Kaji.SetMixed
----@field itemActions? fun(value: any): KajiGUIDropdownItemAction[]? icon buttons drawn on each option, left to right
-
----@class KajiGUIDropdownItemAction
----@field icon string|number
----@field tooltip? string
----@field tooltipText? string|string[] body under the tooltip title, a list draws one line each
----@field disabled? boolean drawn faded, tooltip still shows, click does nothing
----@field color? number[] resting icon tint, textSecondary by default; hover is always the accent
----@field rotation? number radians
----@field keepOpen? boolean the list stays open, for an action to try several options
----@field onClick fun(value: any) runs after the list starts closing
-
----Media mode: a sorted option list straight from LSM, with any explicit options kept in
----front (e.g. an inherit sentinel like 'Global (...)'). HashTable is nil until something
----registers under the type, custom ones included.
+-- Media mode lists LSM's options sorted, given ones like an inherit entry first
+-- HashTable is nil until something registers under the type, custom ones included
 ---@param mediaType? string
 ---@param options? table
 ---@return table? options
 local function ResolveMediaOptions(mediaType, options)
     local mediaHash = mediaType and LSM and LSM:HashTable(mediaType)
-    if not mediaHash then return options end
+    if not mediaHash then
+        return options
+    end
 
     local names = {}
-    for name in pairs(mediaHash) do names[#names + 1] = name end
-    tsort(names, function(a, b) return strlower(a) < strlower(b) end)
+    for name in pairs(mediaHash) do
+        names[#names + 1] = name
+    end
+    sort(names, function(a, b) return strlower(a) < strlower(b) end)
 
     local merged = {}
     if options then
-        for _, opt in ipairs(options) do merged[#merged + 1] = opt end
+        for _, opt in ipairs(options) do
+            merged[#merged + 1] = opt
+        end
     end
-    for _, name in ipairs(names) do merged[#merged + 1] = { value = name, text = name } end
+    for _, name in ipairs(names) do
+        merged[#merged + 1] = { value = name, text = name }
+    end
     return merged
 end
 
@@ -608,46 +311,46 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
     local theme = gui.theme
     gui._dropdownPool = gui._dropdownPool or {}
 
-    local row = CreateFrame("Frame", nil, gui._poolHost) --[[@as KajiGUIDropdown]]
+    ---@type KajiGUIDropdown
+    local row = CreateFrame('Frame', nil, gui._poolHost)
     row:NCSetHeight(34)
     row.gui = gui
-    -- Defaults only; OnAcquire decides these per use.
+    -- Defaults only, OnAcquire decides these per use
     row._isFontPreview = false
     row._isStatusbarPreview = false
     row._searchable = false
-    -- Row-owned copy: the upvalues below capture this table, so OnAcquire writes into it.
+    -- A copy per row, as the upvalues below hold this table and OnAcquire writes into it
     row._accentColor = { theme.accent[1], theme.accent[2], theme.accent[3], theme.accent[4] or 1 }
     row._bgColor = { theme.bgMedium[1], theme.bgMedium[2], theme.bgMedium[3] }
 
-    local label = row:CreateFontString(nil, "OVERLAY")
-    label:NCSetPoint("TOPLEFT", row, "TOPLEFT", 0, 1)
-    label:SetJustifyH("LEFT")
-    gui:ApplyFont(label, "small")
+    local label = row:CreateFontString(nil, 'OVERLAY')
+    label:NCSetPoint('TOPLEFT', row, 'TOPLEFT', 0, 1)
+    label:SetJustifyH('LEFT')
+    gui:ApplyFont(label, 'small')
     label:SetTextColor(theme.textSecondary[1], theme.textSecondary[2], theme.textSecondary[3], 1)
     row.label = label
 
-    local dropdownButton = CreateFrame("Button", nil, row, "BackdropTemplate")
-    dropdownButton:NCSetHeight(DROPDOWN_HEIGHT)
-    dropdownButton:NCSetPoint("TOPLEFT", row, "TOPLEFT", 0, -14)
-    dropdownButton:NCSetPoint("TOPRIGHT", row, "TOPRIGHT", 0, -14)
-    dropdownButton:SetBackdrop(STANDARD_BACKDROP)
-    dropdownButton:SetBackdropColor(theme.bgMedium[1], theme.bgMedium[2], theme.bgMedium[3], 0.9)
-    dropdownButton:SetBackdropBorderColor(theme.widgetBorder[1], theme.widgetBorder[2], theme.widgetBorder[3], 1)
+    local dropdownButton = CreateFrame('Button', nil, row, 'BackdropTemplate')
+    dropdownButton:NCSetHeight(theme.fieldHeight)
+    dropdownButton:NCSetPoint('TOPLEFT', row, 'TOPLEFT', 0, -14)
+    dropdownButton:NCSetPoint('TOPRIGHT', row, 'TOPRIGHT', 0, -14)
+    -- Its fill is the row's bg table, which an override writes into
+    gui:SetBackdrop(dropdownButton, { bg = row._bgColor, bgAlpha = 0.9, border = 'widgetBorder' })
     dropdownButton:NCDisablePixelSnap()
 
-    local selectedBar = CreateSwatch(dropdownButton, ARROW_SIZE + theme.paddingSmall * 2, DROPDOWN_HEIGHT)
+    local selectedBar = CreateSwatch(dropdownButton, ARROW_SIZE + theme.paddingSmall * 2, theme.fieldHeight)
 
     local accent = row._accentColor
     local bg = row._bgColor
 
-    local selectedText = dropdownButton:CreateFontString(nil, "OVERLAY")
-    selectedText:NCSetPoint("LEFT", dropdownButton, "LEFT", theme.paddingSmall, 0)
-    selectedText:NCSetPoint("RIGHT", dropdownButton, "RIGHT", -24, 0)
-    selectedText:SetJustifyH("LEFT")
+    local selectedText = dropdownButton:CreateFontString(nil, 'OVERLAY')
+    selectedText:NCSetPoint('LEFT', dropdownButton, 'LEFT', theme.paddingSmall, 0)
+    selectedText:NCSetPoint('RIGHT', dropdownButton, 'RIGHT', -24, 0)
+    selectedText:SetJustifyH('LEFT')
     selectedText:SetWordWrap(false)
-    gui:ApplyFont(selectedText, "normal")
+    gui:ApplyFont(selectedText, 'normal')
 
-    -- Plain text unless the caller passed its own accentColor.
+    -- Plain text unless the caller passed its own accentColor
     local function PaintValue()
         local c = row._accentOverride and accent or row.gui.theme.textPrimary
         selectedText:SetTextColor(c[1], c[2], c[3], c[4] or 1)
@@ -656,13 +359,13 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
     dropdownButton.selectedText = selectedText
     row._selectedText = selectedText
 
-    local arrow = dropdownButton:CreateTexture(nil, "ARTWORK")
+    local arrow = dropdownButton:CreateTexture(nil, 'ARTWORK')
     arrow:NCSetSize(ARROW_SIZE, ARROW_SIZE)
-    arrow:NCSetPoint("RIGHT", dropdownButton, "RIGHT", -theme.paddingSmall, 0)
+    arrow:NCSetPoint('RIGHT', dropdownButton, 'RIGHT', -theme.paddingSmall, 0)
     arrow:SetTexture(theme.stepperTexture)
     arrow:SetVertexColor(accent[1], accent[2], accent[3], accent[4] or 1)
     arrow:NCDisablePixelSnap()
-    arrow:SetRotation(-pi / 2)
+    arrow:SetRotation(-PI / 2)
     dropdownButton.arrow = arrow
 
     NormalizeOptions(row)
@@ -674,30 +377,30 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
     local startHeight, targetHeight = 0, 0
     local scrollHold = false
     local filteredKeys = {}
-    local searchText = ""
+    local searchText = ''
     local firstVisibleKey = nil
 
-    -- Every text path runs this: a pooled button keeps its last owner's swatch.
+    -- Every text path runs this, as a pooled button keeps its last owner's swatch
     local function FitSelectedSwatch(value)
         local swatched = row._isStatusbarPreview and IsMediaKey(row._mediaType, value)
         if swatched then
-            ShowSwatch(selectedBar, gui:ResolveMedia(row._mediaType, value), row._mediaType == "spark")
+            ShowSwatch(selectedBar, row._mediaType, value)
         else
             HideSwatch(selectedBar)
         end
         selectedText:ClearAllPoints()
-        selectedText:NCSetPoint("LEFT", dropdownButton, "LEFT", theme.paddingSmall, 0)
+        selectedText:NCSetPoint('LEFT', dropdownButton, 'LEFT', theme.paddingSmall, 0)
         if swatched then
-            selectedText:NCSetPoint("RIGHT", selectedBar._backing, "LEFT", -SWATCH_GAP, 0)
+            selectedText:NCSetPoint('RIGHT', selectedBar._backing, 'LEFT', -SWATCH_GAP, 0)
         else
-            selectedText:NCSetPoint("RIGHT", dropdownButton, "RIGHT", -24, 0)
+            selectedText:NCSetPoint('RIGHT', dropdownButton, 'RIGHT', -24, 0)
         end
     end
 
     local function ApplySelected(value)
         if row._multiSelect then
-            -- Only a lone pick is named. Listing every one of them outgrew the button, and the label
-            -- reshuffled itself as the user toggled things on and off, so past one they collapse.
+            -- Only a lone pick is named. Listing every one of them outgrew the button and the label
+            -- reshuffled itself as the user toggled things on and off, so past one they collapse
             local count, firstName = 0, nil
             for _, key in ipairs(row._orderedKeys or {}) do
                 if IsValueSelected(row, key) then
@@ -706,15 +409,15 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
                 end
             end
 
-            local text = L["Select..."]
+            local text = L['Select...']
             if count == 1 then
                 text = firstName
             elseif count > 1 then
-                text = L["Multiple Selected"]
+                text = L['Multiple Selected']
             end
 
             selectedText:SetText(text)
-            gui:ApplyFont(selectedText, "normal")
+            gui:ApplyFont(selectedText, 'normal')
             PaintValue()
             FitSelectedSwatch(nil)
             return
@@ -723,7 +426,7 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
         if row._normalizedOptions[value] then
             selectedText:SetText(row._normalizedOptions[value])
         else
-            selectedText:SetText(value ~= nil and tostring(value) or L["Select..."])
+            selectedText:SetText(value ~= nil and tostring(value) or L['Select...'])
         end
 
         local optionColor = (row._optionColors and row._optionColors[value]) or (row._valueColors and row._valueColors[value])
@@ -733,116 +436,81 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
             PaintValue()
         end
 
-        -- Font and bar are independent: a statusbar dropdown recycled from a font one still
-        -- needs the font put back, so neither preview may live in the other's else branch.
-        if row._isFontPreview and value then
-            ApplyPreviewFont(gui, selectedText, gui:ResolveMedia("font", value), PREVIEW_SIZE)
-        else
-            ClearPreviewFont(gui, selectedText, row._optionFonts[value])
-        end
+        -- Always set, as a statusbar dropdown reused from a font one still needs its font back
+        gui:ApplyFont(selectedText, 'normal', row._isFontPreview and value or row._optionFonts[value])
 
         FitSelectedSwatch(value)
     end
     row._applySelected = ApplySelected
-    -- a value as the list names it, for the mixed tooltip; a multi-select value names each pick
+    -- A value as the list names it, for the mixed tooltip
+    -- A multi-select value names each pick
     row._describeValue = function(value)
-        if type(value) ~= "table" then
-            return value ~= nil and (row._normalizedOptions[value] or tostring(value)) or L["None"]
+        if type(value) ~= 'table' then
+            return value ~= nil and (row._normalizedOptions[value] or tostring(value)) or L['None']
         end
         local names = {}
         for i, key in ipairs(value) do
             names[i] = row._normalizedOptions[key] or tostring(key)
         end
-        return #names > 0 and table.concat(names, ", ") or L["None"]
+        return #names > 0 and tconcat(names, ', ') or L['None']
     end
 
-    local dropdownList = CreateFrame("Frame", nil, row, "BackdropTemplate")
+    local dropdownList, restylePopup = gui:CreatePopupFrame(row)
     dropdownList:NCSetHeight(1)
-    dropdownList:SetBackdrop(STANDARD_BACKDROP)
-    -- Opaque: glows and scenery behind a translucent list bled through as a tint.
-    dropdownList:SetBackdropColor(theme.bgMedium[1], theme.bgMedium[2], theme.bgMedium[3], 1)
-    dropdownList:SetBackdropBorderColor(theme.widgetBorder[1], theme.widgetBorder[2], theme.widgetBorder[3], 1)
-    dropdownList:SetFrameStrata("FULLSCREEN_DIALOG")
+    restylePopup()
+    dropdownList:SetFrameStrata('FULLSCREEN_DIALOG')
     dropdownList:SetClipsChildren(true)
     dropdownList:Hide()
 
-    local scrollFrame = CreateFrame("ScrollFrame", nil, dropdownList)
-    scrollFrame:NCSetPoint("TOPLEFT", dropdownList, "TOPLEFT", 0, 0)
-    scrollFrame:NCSetPoint("BOTTOMRIGHT", dropdownList, "BOTTOMRIGHT", 0, 0)
+    local scrollFrame = CreateFrame('ScrollFrame', nil, dropdownList)
+    scrollFrame:NCSetPoint('TOPLEFT', dropdownList, 'TOPLEFT', 0, 0)
+    scrollFrame:NCSetPoint('BOTTOMRIGHT', dropdownList, 'BOTTOMRIGHT', 0, 0)
 
-    local scrollChild = CreateFrame("Frame", nil, scrollFrame)
+    local scrollChild = CreateFrame('Frame', nil, scrollFrame)
     scrollFrame:SetScrollChild(scrollChild)
 
-    local searchContainer, searchEditBox, emptyLabel
-    local scrollbar, thumb, thumbBorder
+    local searchBox, emptyLabel
+    local scrollbar
 
     local function EnsureScrollbar()
         if scrollbar then return end
-        scrollbar = CreateFrame("Slider", nil, dropdownList, "BackdropTemplate")
-        scrollbar:NCSetPoint("TOPRIGHT", dropdownList, "TOPRIGHT", 0, 0)
-        scrollbar:NCSetPoint("BOTTOMRIGHT", dropdownList, "BOTTOMRIGHT", 0, 0)
-        scrollbar:NCSetWidth(12)
-        scrollbar:SetBackdrop(STANDARD_BACKDROP)
-        scrollbar:SetBackdropBorderColor(theme.widgetBorder[1], theme.widgetBorder[2], theme.widgetBorder[3], 1)
-        scrollbar:SetBackdropColor(theme.bgDark[1], theme.bgDark[2], theme.bgDark[3], 0.9)
-        scrollbar:SetOrientation("VERTICAL")
-        scrollbar:SetValueStep(pixel.GetMult())
-        scrollbar:SetMinMaxValues(0, 100)
-        scrollbar:SetValue(0)
-        scrollbar:Hide()
-        scrollbar:SetThumbTexture(Core.WhiteTexture)
-        -- Snap scroll offsets to whole pixels; a fractional offset shifts the whole list off-grid.
-        local isSnapping = false
-        scrollbar:SetScript("OnValueChanged", function(bar, value)
-            scrollFrame:SetVerticalScroll(pixel.ToPixelGrid(value))
-            if isSnapping then return end
-            local snappedValue = pixel.ToPixelGrid(value)
-            if abs(value - snappedValue) > 0.001 then
-                isSnapping = true
-                bar:SetValue(snappedValue)
-                isSnapping = false
+        scrollbar = gui:CreateScrollbar(scrollFrame, { scrollStep = theme.popupRowHeight })
+        -- A drag on the thumb isn't a click outside the list
+        scrollbar:HookScript('OnMouseDown', function(_, button)
+            if button == 'LeftButton' then
+                scrollHold = true
             end
         end)
-        scrollbar:SetScript("OnMouseDown", function(_, button) if button == "LeftButton" then scrollHold = true end end)
-        scrollbar:SetScript("OnMouseUp", function(_, button)
-            if button == "LeftButton" then C_Timer.After(0.1, function() scrollHold = false end) end
+        scrollbar:HookScript('OnMouseUp', function(_, button)
+            if button == 'LeftButton' then
+                After(0.1, function()
+                    scrollHold = false
+                end)
+            end
         end)
-
-        thumb = scrollbar:GetThumbTexture()
-        thumb:NCSetSize(12, 30)
-        thumb:SetColorTexture(accent[1], accent[2], accent[3], accent[4] or 0.8)
-
-        thumbBorder = CreateFrame("Frame", nil, scrollbar, "BackdropTemplate")
-        thumbBorder:NCSetPoint("TOPLEFT", thumb, 0, 0)
-        thumbBorder:NCSetPoint("BOTTOMRIGHT", thumb, 0, 0)
-        thumbBorder:SetBackdrop(BORDER_ONLY_BACKDROP)
-        thumbBorder:SetBackdropBorderColor(theme.widgetBorder[1], theme.widgetBorder[2], theme.widgetBorder[3], 1)
-        thumb:HookScript("OnShow", function() thumbBorder:Show() end)
-        thumb:HookScript("OnHide", function() thumbBorder:Hide() end)
     end
 
     local animGroup = dropdownList:CreateAnimationGroup()
-    animGroup:CreateAnimation("Animation"):SetDuration(theme.animDuration)
+    animGroup:CreateAnimation('Animation'):SetDuration(theme.animDuration)
 
     local arrowAnimGroup = arrow:CreateAnimationGroup()
-    local arrowRotation = arrowAnimGroup:CreateAnimation("Rotation")
+    local arrowRotation = arrowAnimGroup:CreateAnimation('Rotation')
     arrowRotation:SetDuration(theme.animDuration)
-    arrowRotation:SetOrigin("CENTER", 0, 0)
-    arrowRotation:SetSmoothing("IN_OUT")
-    arrowAnimGroup:SetScript("OnFinished", function() arrow:SetRotation(row._isOpen and 0 or -pi / 2) end)
+    arrowRotation:SetOrigin('CENTER', 0, 0)
+    arrowRotation:SetSmoothing('IN_OUT')
+    arrowAnimGroup:SetScript('OnFinished', function() arrow:SetRotation(row._isOpen and 0 or -PI / 2) end)
 
     local SetBorderHover, SetBorderHoverSync = Animations:CreateHoverColorAnimator(dropdownButton,
         function(r, g, b, a) dropdownButton:SetBackdropBorderColor(r, g, b, a) end,
         theme.widgetBorder, accent, theme.animDuration)
 
-    -- Hover level even when open; full strength over the open list read as overkill.
-    local fieldGlow = Kaji.CreateFrameGlow(dropdownButton, gui, Kaji.FIELD_GLOW_REACH, row)
+    -- Hover level even when open, as full strength over the open list was too much
+    local fieldGlow = gui:CreateFrameGlow(dropdownButton, gui.theme.glowReach, row)
     local function PaintFieldGlow()
         local lit = dropdownButton:IsEnabled() and (row._isOpen or row._hovered)
-        Kaji.SetFrameGlow(fieldGlow, gui, lit and Kaji.GLOW_HOVER or 0, accent)
+        gui:SetFrameGlow(fieldGlow, lit and Kaji.GLOW_HOVER or 0, accent)
     end
     row._paintGlow = PaintFieldGlow
-
 
     local function CloseDropdown(instant)
         if scrollHold then return end
@@ -857,14 +525,14 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
                 dropdownList:SetParent(dropdownList._logicalParent)
                 dropdownList._logicalParent = nil
             end
-            arrow:SetRotation(-pi / 2)
+            arrow:SetRotation(-PI / 2)
             animGroup:Stop()
             arrowAnimGroup:Stop()
         else
             startHeight = dropdownList:GetHeight()
             targetHeight = 1
             arrowAnimGroup:Stop()
-            arrowRotation:SetRadians(-pi / 2)
+            arrowRotation:SetRadians(-PI / 2)
             arrowAnimGroup:Play()
             animGroup:Stop()
             animGroup:Play()
@@ -874,7 +542,9 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
             mouseChecker.activeDropdown = nil
             mouseChecker:Hide()
         end
-        if gui._activeDropdown == dropdownButton then gui._activeDropdown = nil end
+        if gui._activeDropdown == dropdownButton then
+            gui._activeDropdown = nil
+        end
     end
     row._closeDropdown = CloseDropdown
 
@@ -885,38 +555,38 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
 
         if needsScrollbar then
             EnsureScrollbar()
-            scrollbar:Show()
-            scrollbar:SetMinMaxValues(0, pixel.ToPixelGrid(contentHeight - scrollFrameHeight))
+            scrollbar:UpdateVisibility(contentHeight, scrollFrameHeight)
             scrollbar:SetValue(0)
-            scrollFrame:NCSetPoint("BOTTOMRIGHT", dropdownList, "BOTTOMRIGHT", -11, 0)
+            scrollFrame:NCSetPoint('BOTTOMRIGHT', dropdownList, 'BOTTOMRIGHT', 1 - SCROLLBAR_WIDTH, 0)
         else
             if scrollbar then
-                scrollbar:Hide()
-                scrollbar:SetMinMaxValues(0, 0)
+                scrollbar:UpdateVisibility(0, 0)
             end
             scrollFrame:SetVerticalScroll(0)
-            scrollFrame:NCSetPoint("BOTTOMRIGHT", dropdownList, "BOTTOMRIGHT", 0, 0)
+            scrollFrame:NCSetPoint('BOTTOMRIGHT', dropdownList, 'BOTTOMRIGHT', 0, 0)
         end
 
         scrollChild:NCSetWidth(scrollFrame:GetWidth())
         for _, btn in ipairs(row._itemButtons) do
             btn:ClearAllPoints()
-            btn:NCSetPoint("TOPLEFT", scrollChild, "TOPLEFT", 0, -(btn._index - 1) * ITEM_HEIGHT)
-            btn:NCSetPoint("RIGHT", scrollChild, "RIGHT", 0, 0)
+            btn:NCSetPoint('TOPLEFT', scrollChild, 'TOPLEFT', 0, -(btn._index - 1) * theme.popupRowHeight)
+            btn:NCSetPoint('RIGHT', scrollChild, 'RIGHT', 0, 0)
         end
     end
     row._updateScroll = UpdateScroll
 
-    animGroup:SetScript("OnUpdate", function(anim)
+    animGroup:SetScript('OnUpdate', function(anim)
         local progress = anim:GetProgress() or 0
-        local smooth = progress * progress * (3 - 2 * progress)
+        local smooth = Smooth(progress)
         local newHeight = startHeight + (targetHeight - startHeight) * smooth
         dropdownList:NCSetHeight(newHeight)
-        if row._isOpen and newHeight < targetHeight then dropdownList:SetClipsChildren(false) end
+        if row._isOpen and newHeight < targetHeight then
+            dropdownList:SetClipsChildren(false)
+        end
     end)
 
-    -- Callback is deferred to here: firing it instantly lets it rebuild the dropdown mid-close.
-    animGroup:SetScript("OnFinished", function()
+    -- The callback waits for this, as run at once it could rebuild the dropdown mid-close
+    animGroup:SetScript('OnFinished', function()
         dropdownList:NCSetHeight(targetHeight)
         if not row._isOpen then
             dropdownList:Hide()
@@ -928,7 +598,7 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
                 local value = row._pendingValue
                 row._hasPending, row._pendingValue = false, nil
                 Kaji.ClearMixed(row)
-                safecall(row._callback, value)
+                Core:SafeCall(row._callback, value)
             end
         else
             dropdownList:SetClipsChildren(true)
@@ -944,18 +614,24 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
             sortedKeys = row._orderedKeys
         else
             sortedKeys = {}
-            for k in pairs(row._normalizedOptions) do tinsert(sortedKeys, k) end
-            tsort(sortedKeys, function(a, b) return tostring(a) < tostring(b) end)
+            for k in pairs(row._normalizedOptions) do
+                tinsert(sortedKeys, k)
+            end
+            sort(sortedKeys, function(a, b) return tostring(a) < tostring(b) end)
         end
 
-        local searchLower = strlower(tostring(searchText or ""))
+        local searchLower = strlower(tostring(searchText or ''))
         for _, key in ipairs(sortedKeys) do
-            local haystack = strlower(tostring(row._normalizedOptions[key] or key or ""))
+            local haystack = strlower(tostring(row._normalizedOptions[key] or key or ''))
             if row._optionHeaders[key] then
-                if searchLower == "" then tinsert(filteredKeys, key) end
-            elseif searchLower == "" or strfind(haystack, searchLower, 1, true) then
+                if searchLower == '' then
+                    tinsert(filteredKeys, key)
+                end
+            elseif searchLower == '' or strfind(haystack, searchLower, 1, true) then
                 tinsert(filteredKeys, key)
-                if not firstVisibleKey then firstVisibleKey = key end
+                if not firstVisibleKey then
+                    firstVisibleKey = key
+                end
             end
         end
     end
@@ -963,8 +639,8 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
     local function SelectValue(value)
         if row._multiSelect then
             -- Toggling keeps the list open, so the callback fires now rather than being deferred to the
-            -- close animation. A multi-select callback must therefore not rebuild its own widget.
-            local values = type(row._currentValue) == "table" and row._currentValue or {}
+            -- close animation. A multi-select callback must therefore not rebuild its own widget
+            local values = type(row._currentValue) == 'table' and row._currentValue or {}
             local removed = false
 
             for index, existing in ipairs(values) do
@@ -974,17 +650,21 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
                     break
                 end
             end
-            if not removed then tinsert(values, value) end
+            if not removed then
+                tinsert(values, value)
+            end
 
             row._currentValue = values
             RebuildSelectedSet(row)
             ApplySelected(values)
             for _, btn in ipairs(row._itemButtons) do
-                if btn._updateState then btn._updateState() end
+                if btn._updateState then
+                    btn._updateState()
+                end
             end
 
             Kaji.ClearMixed(row)
-            safecall(row._callback, values)
+            Core:SafeCall(row._callback, values)
             return
         end
 
@@ -998,11 +678,13 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
     end
 
     local function CreateItemButtons()
-        for _, btn in ipairs(row._itemButtons) do ReleaseItemButton(gui, btn) end
+        for _, btn in ipairs(row._itemButtons) do
+            ReleaseItemButton(gui, btn)
+        end
         wipe(row._itemButtons)
 
         BuildFilteredKeys()
-        local grouped = next(row._optionHeaders) ~= nil and (searchText or "") == ""
+        local grouped = next(row._optionHeaders) ~= nil and (searchText or '') == ''
 
         for i, key in ipairs(filteredKeys) do
             local displayText = row._normalizedOptions[key]
@@ -1012,17 +694,12 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
             btn._index = i
             btn._text:SetText(displayText or key)
 
-            -- Independent, not an if/elseif chain: a pooled button carries whichever preview the dropdown
-            -- it last served applied, so each one has to be either set or cleared on every acquire.
-            if row._isFontPreview then
-                ApplyPreviewFont(gui, btn._text, gui:ResolveMedia("font", key), PREVIEW_SIZE)
-            else
-                ClearPreviewFont(gui, btn._text, row._optionFonts[key])
-            end
+            -- Each preview is set or cleared on every acquire, as a pooled button keeps the last one's
+            gui:ApplyFont(btn._text, 'normal', row._isFontPreview and key or row._optionFonts[key])
 
             local swatched = row._isStatusbarPreview and IsMediaKey(row._mediaType, key)
             if swatched then
-                ShowSwatch(btn._previewBar, gui:ResolveMedia(row._mediaType, key), row._mediaType == "spark")
+                ShowSwatch(btn._previewBar, row._mediaType, key)
             else
                 HideSwatch(btn._previewBar)
             end
@@ -1031,12 +708,16 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
             local optionColor = row._optionColors and row._optionColors[key]
             local indicatorColor = row._optionIndicators and row._optionIndicators[key]
 
-            local function UpdateItemState()
+            ---@param instant? boolean
+            local function UpdateItemState(instant)
                 local isSelected = IsValueSelected(row, btn._itemValue)
                 btn._swatchRest = isSelected and 1 or SWATCH_REST_ALPHA
-                PaintItemHover(btn, theme, btn._hoverP)
+                gui:SetRowSelection(btn, isSelected and 1 or 0, btn.selection.hoverTo, instant)
+                PaintItemSwatch(btn)
                 local dot = indicatorColor or (isSelected and accent or nil)
-                if dot then btn._indicator:SetTextColor(dot[1], dot[2], dot[3], 1) end
+                if dot then
+                    btn._indicator:SetTextColor(dot[1], dot[2], dot[3], 1)
+                end
                 btn._indicator:SetShown(dot ~= nil)
 
                 if optionColor then
@@ -1052,25 +733,25 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
                 btn._text:SetTextColor(accent[1], accent[2], accent[3], accent[4] or 1)
             else
                 btn._updateState = UpdateItemState
-                UpdateItemState()
+                UpdateItemState(true)
 
-                btn:SetScript("OnClick", function() SelectValue(btn._itemValue) end)
-                btn:SetScript("OnEnter", function(self)
-                    self._hoverTarget = 1
+                btn:SetScript('OnClick', function() SelectValue(btn._itemValue) end)
+                btn:SetScript('OnEnter', function(self)
+                    gui:SetRowSelection(self, self.selection.litTo, 1)
                     self._text:SetTextColor(theme.textPrimary[1], theme.textPrimary[2], theme.textPrimary[3], 1)
                     local tooltip = row._optionTooltips[self._itemValue]
                     local spellID = row._optionSpells[self._itemValue]
                     if spellID then
-                        -- Beside the list rather than over it, level with the hovered option.
+                        -- Beside the list rather than over it, level with the hovered option
                         local list = row._dropdownList
-                        GameTooltip:SetOwner(self, "ANCHOR_NONE")
+                        GameTooltip:SetOwner(self, 'ANCHOR_NONE')
                         GameTooltip:ClearAllPoints()
-                        GameTooltip:SetPoint("TOPLEFT", self, "TOPRIGHT", (list:GetRight() or 0) - (self:GetRight() or 0) + 2, 0)
+                        GameTooltip:SetPoint('TOPLEFT', self, 'TOPRIGHT', (list:GetRight() or 0) - (self:GetRight() or 0) + 2, 0)
                         GameTooltip:SetSpellByID(spellID)
                         GameTooltip:Show()
-                    -- A name cut short by its swatch or actions shows in full, even without a tooltip.
+                    -- A name cut short by its swatch or actions shows in full, even without a tooltip
                     elseif tooltip or self._text:IsTruncated() then
-                        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                        Kaji.AnchorTooltip(self)
                         GameTooltip:ClearLines()
                         GameTooltip:AddLine(self._itemText or self._itemValue, accent[1], accent[2], accent[3], false)
                         if tooltip then
@@ -1079,8 +760,8 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
                         GameTooltip:Show()
                     end
                 end)
-                btn:SetScript("OnLeave", function(self)
-                    self._hoverTarget = 0
+                btn:SetScript('OnLeave', function(self)
+                    gui:SetRowSelection(self, self.selection.litTo, 0)
                     UpdateItemState()
                     GameTooltip:Hide()
                 end)
@@ -1091,101 +772,78 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
             for j = 1, actionCount do
                 local def = actions[j]
                 local action = AcquireItemAction(gui, btn, j)
-                -- The fade rides the vertex alpha: a texture's SetVertexColor alpha overrides SetAlpha.
-                local color = def.disabled and theme.textSecondary or def.color or theme.textSecondary
-                local rest = action._rest
-                rest[1], rest[2], rest[3], rest[4] = color[1], color[2], color[3], def.disabled and 0.3 or 1
-                action._icon:SetTexture(def.icon)
-                action._icon:SetRotation(def.rotation or 0)
-                action._icon:SetVertexColor(rest[1], rest[2], rest[3], rest[4])
-                action._disabled = def.disabled
-                action._tooltip = def.tooltip
-                action._tooltipText = def.tooltipText
+                action.icon:SetTexture(def.icon)
+                action.icon:SetRotation(def.rotation or 0)
+                action:SetRestColor(def.color)
+                -- A disabled one still shows its tooltip
+                action:SetEnabled(not def.disabled)
+                gui:SetTooltip(action, def.tooltip, def.tooltipText)
                 action._onClick = function()
                     if not def.keepOpen then
                         CloseDropdown()
                     end
-                    safecall(def.onClick, key)
+                    Core:SafeCall(def.onClick, key)
                 end
                 action:ClearAllPoints()
-                action:NCSetPoint("RIGHT", btn, "RIGHT", -TEXT_RIGHT_INSET - (actionCount - j) * (ACTION_SIZE + ACTION_GAP), 0)
+                action:NCSetPoint('RIGHT', btn, 'RIGHT', -TEXT_RIGHT_INSET - (actionCount - j) * (ACTION_SIZE + ACTION_GAP), 0)
                 action:Show()
             end
             btn._text:ClearAllPoints()
-            btn._text:NCSetPoint("LEFT", btn, "LEFT", 8 + (grouped and not isHeader and HEADER_INDENT or 0), 0)
+            btn._text:NCSetPoint('LEFT', btn, 'LEFT', theme.popupTextInset + (grouped and not isHeader and HEADER_INDENT or 0), 0)
             if swatched then
-                btn._text:NCSetPoint("RIGHT", btn._previewBar._backing, "LEFT", -SWATCH_GAP, 0)
+                btn._text:NCSetPoint('RIGHT', btn._previewBar._backing, 'LEFT', -SWATCH_GAP, 0)
             else
-                btn._text:NCSetPoint("RIGHT", btn, "RIGHT", -TEXT_RIGHT_INSET - actionCount * (ACTION_SIZE + ACTION_GAP), 0)
+                btn._text:NCSetPoint('RIGHT', btn, 'RIGHT', -TEXT_RIGHT_INSET - actionCount * (ACTION_SIZE + ACTION_GAP), 0)
             end
 
-            btn:NCSetPoint("TOPLEFT", scrollChild, "TOPLEFT", 0, -(i - 1) * ITEM_HEIGHT)
-            btn:NCSetPoint("RIGHT", scrollChild, "RIGHT", 0, 0)
+            btn:NCSetPoint('TOPLEFT', scrollChild, 'TOPLEFT', 0, -(i - 1) * theme.popupRowHeight)
+            btn:NCSetPoint('RIGHT', scrollChild, 'RIGHT', 0, 0)
             tinsert(row._itemButtons, btn)
         end
 
-        if emptyLabel then emptyLabel:SetShown(#filteredKeys == 0) end
-        scrollChild:NCSetHeight(#filteredKeys > 0 and (#filteredKeys * ITEM_HEIGHT) or ITEM_HEIGHT)
+        if emptyLabel then
+            emptyLabel:SetShown(#filteredKeys == 0)
+        end
+        scrollChild:NCSetHeight(#filteredKeys > 0 and (#filteredKeys * theme.popupRowHeight) or theme.popupRowHeight)
         row._itemsCreated = true
     end
     row._createItemButtons = CreateItemButtons
 
-    -- Built unconditionally and shown only when the dropdown is searchable: creating it
-    -- per config would leave a recycled dropdown without a search box.
+    -- Always built and shown only when searchable, so a reused dropdown never lacks a search box
     do
-        searchContainer = CreateFrame("Frame", nil, dropdownList, "BackdropTemplate")
-        searchContainer:NCSetHeight(SEARCH_BOX_HEIGHT)
-        searchContainer:NCSetPoint("TOPLEFT", dropdownList, "TOPLEFT", SEARCH_PADDING, -SEARCH_PADDING)
-        searchContainer:NCSetPoint("TOPRIGHT", dropdownList, "TOPRIGHT", -SEARCH_INPUT_RIGHT_PADDING, -SEARCH_PADDING)
-        searchContainer:SetBackdrop(STANDARD_BACKDROP)
-        searchContainer:SetBackdropColor(theme.bgDark[1], theme.bgDark[2], theme.bgDark[3], 0.9)
-        searchContainer:SetBackdropBorderColor(theme.widgetBorder[1], theme.widgetBorder[2], theme.widgetBorder[3], 1)
-        searchContainer:Hide()
+        searchBox = gui:CreateSearchBox(dropdownList, {
+            onChanged = function(text)
+                searchText = text
+                -- Clearing it while closed only resets the filter
+                if row._isOpen then
+                    CreateItemButtons()
+                    UpdateScroll()
+                end
+            end,
+            onEnter = function()
+                if firstVisibleKey ~= nil then
+                    SelectValue(firstVisibleKey)
+                else
+                    CloseDropdown()
+                end
+            end,
+            onEscape = function() CloseDropdown() end,
+        })
+        -- Clear of the scrollbar running down the list's right edge
+        searchBox:NCSetPoint('TOPLEFT', dropdownList, 'TOPLEFT', 0, 0)
+        searchBox:NCSetPoint('TOPRIGHT', dropdownList, 'TOPRIGHT', -SCROLLBAR_WIDTH, 0)
+        searchBox:Hide()
 
-        searchEditBox = CreateFrame("EditBox", nil, searchContainer)
-        searchEditBox:NCSetPoint("TOPLEFT", searchContainer, "TOPLEFT", 6, -4)
-        searchEditBox:NCSetPoint("BOTTOMRIGHT", searchContainer, "BOTTOMRIGHT", -6, 4)
-        searchEditBox:SetFontObject("GameFontNormal")
-        searchEditBox:SetTextColor(theme.textPrimary[1], theme.textPrimary[2], theme.textPrimary[3], 1)
-        searchEditBox:SetAutoFocus(false)
-        searchEditBox:SetText("")
-        searchEditBox:SetScript("OnTextChanged", function(self, userInput)
-            if not userInput then return end
-            searchText = self:GetText() or ""
-            CreateItemButtons()
-            UpdateScroll()
-        end)
-        searchEditBox:SetScript("OnEscapePressed", function(self)
-            self:ClearFocus()
-            CloseDropdown()
-        end)
-        searchEditBox:SetScript("OnEnterPressed", function(self)
-            if firstVisibleKey ~= nil then
-                SelectValue(firstVisibleKey)
-            else
-                self:ClearFocus()
-                CloseDropdown()
-            end
-        end)
-
-        emptyLabel = scrollChild:CreateFontString(nil, "OVERLAY")
-        emptyLabel:NCSetPoint("TOPLEFT", scrollChild, "TOPLEFT", 8, 0)
-        emptyLabel:NCSetPoint("TOPRIGHT", scrollChild, "TOPRIGHT", -8, 0)
-        emptyLabel:NCSetHeight(ITEM_HEIGHT)
-        emptyLabel:SetJustifyH("LEFT")
-        gui:ApplyFont(emptyLabel, "normal")
-        emptyLabel:SetText(L["No matches found"])
+        emptyLabel = scrollChild:CreateFontString(nil, 'OVERLAY')
+        emptyLabel:NCSetPoint('TOPLEFT', scrollChild, 'TOPLEFT', 8, 0)
+        emptyLabel:NCSetPoint('TOPRIGHT', scrollChild, 'TOPRIGHT', -8, 0)
+        emptyLabel:NCSetHeight(theme.popupRowHeight)
+        emptyLabel:SetJustifyH('LEFT')
+        gui:ApplyFont(emptyLabel, 'normal')
+        emptyLabel:SetText(L['No matches found'])
         emptyLabel:SetTextColor(theme.textSecondary[1], theme.textSecondary[2], theme.textSecondary[3], 1)
         emptyLabel:Hide()
     end
-
-    scrollFrame:EnableMouseWheel(true)
-    scrollFrame:SetScript("OnMouseWheel", function(_, delta)
-        if scrollbar and scrollbar:IsShown() then
-            local minVal, maxVal = scrollbar:GetMinMaxValues()
-            scrollbar:SetValue(max(minVal, min(maxVal, scrollbar:GetValue() - (delta * ITEM_HEIGHT))))
-        end
-    end)
 
     local function ToggleDropdown()
         if row._isOpen then
@@ -1195,19 +853,17 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
 
         dropdownList._logicalParent = dropdownList:GetParent()
         dropdownList:SetParent(gui.overlay)
-        dropdownList:SetFrameStrata("FULLSCREEN_DIALOG")
+        dropdownList:SetFrameStrata('FULLSCREEN_DIALOG')
         dropdownList:ClearAllPoints()
-        dropdownList:NCSetPoint("TOPLEFT", dropdownButton, "BOTTOMLEFT", 0, -2)
+        dropdownList:NCSetPoint('TOPLEFT', dropdownButton, 'BOTTOMLEFT', 0, -2)
 
         if row._searchable then
-            searchText = ""
-            searchContainer:Show()
-            searchEditBox:SetText("")
+            searchBox:Show()
         end
 
         CreateItemButtons()
-        local extraHeight = row._searchable and (SEARCH_BOX_HEIGHT + SEARCH_PADDING * 2) or 0
-        local contentHeight = (#filteredKeys > 0 and (#filteredKeys * ITEM_HEIGHT) or ITEM_HEIGHT) + extraHeight
+        local extraHeight = row._searchable and gui:SearchBoxHeight() or 0
+        local contentHeight = (#filteredKeys > 0 and (#filteredKeys * theme.popupRowHeight) or theme.popupRowHeight) + extraHeight
         local maxHeight = min(contentHeight, MAX_DROPDOWN_HEIGHT)
         local needsScrollbar = contentHeight > MAX_DROPDOWN_HEIGHT
 
@@ -1217,22 +873,19 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
         local buttonWidth = dropdownButton:GetWidth()
         if buttonWidth and buttonWidth > 0 then
             dropdownList:NCSetWidth(buttonWidth)
-            scrollChild:NCSetWidth(buttonWidth - (needsScrollbar and 12 or 0))
+            scrollChild:NCSetWidth(buttonWidth - (needsScrollbar and SCROLLBAR_WIDTH or 0))
         end
 
         if needsScrollbar then
             EnsureScrollbar()
-            scrollbar:Show()
-            scrollbar:SetMinMaxValues(0, contentHeight - maxHeight)
+        end
+        if scrollbar then
+            scrollbar:UpdateVisibility(contentHeight, maxHeight)
             scrollbar:SetValue(0)
-        elseif scrollbar then
-            scrollbar:Hide()
-            scrollbar:SetMinMaxValues(0, 0)
         end
 
-        -- A ScrollFrame keeps its offset when its scroll child shrinks, and a pooled dropdown
-        -- carries that offset into its next life: one that was scrolled while holding a long list
-        -- would open a short one scrolled clean past every item, showing an empty list.
+        -- A ScrollFrame keeps its offset when its child shrinks, so it starts at the top
+        -- Or a pooled dropdown that scrolled a long list opens a short one empty
         scrollFrame:SetVerticalScroll(0)
 
         dropdownList:NCSetHeight(targetHeight)
@@ -1242,12 +895,14 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
         PaintFieldGlow()
 
         if gui._activeDropdown and gui._activeDropdown ~= dropdownButton then
-            if gui._activeDropdown.closeDropdown then gui._activeDropdown.closeDropdown() end
+            if gui._activeDropdown.closeDropdown then
+                gui._activeDropdown.closeDropdown()
+            end
         end
         gui._activeDropdown = dropdownButton
 
         arrowAnimGroup:Stop()
-        arrowRotation:SetRadians(pi / 2)
+        arrowRotation:SetRadians(PI / 2)
         arrowAnimGroup:Play()
         animGroup:Play()
 
@@ -1256,23 +911,25 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
         mouseChecker:Show()
 
         if row._searchable then
-            C_Timer.After(0, function()
-                if row._isOpen and searchEditBox:IsShown() then
-                    searchEditBox:SetFocus()
-                    searchEditBox:HighlightText(0, 0)
+            After(0, function()
+                if row._isOpen and searchBox:IsShown() then
+                    searchBox.editBox:SetFocus()
+                    searchBox.editBox:HighlightText(0, 0)
                 end
             end)
         end
     end
 
-    dropdownButton:SetScript("OnClick", ToggleDropdown)
-    dropdownButton:SetScript("OnEnter", function()
+    dropdownButton:SetScript('OnClick', ToggleDropdown)
+    dropdownButton:SetScript('OnEnter', function()
         row._hovered = true
         PaintFieldGlow()
         SetBorderHover(true)
-        if not row._isOpen then Kaji.ShowTooltip(row) end
+        if not row._isOpen then
+            Kaji.ShowTooltip(row)
+        end
     end)
-    dropdownButton:SetScript("OnLeave", function()
+    dropdownButton:SetScript('OnLeave', function()
         row._hovered = false
         PaintFieldGlow()
         SetBorderHover(false)
@@ -1280,38 +937,44 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
     end)
 
     -- Re-anchors the list contents for the searchable / plain layouts. Called per acquire
-    -- because the search strip changes where the scroll area starts.
+    -- because the search strip changes where the scroll area starts
     row._applySearchLayout = function()
         scrollFrame:ClearAllPoints()
-        scrollFrame:NCSetPoint("TOPLEFT", dropdownList, "TOPLEFT", 0,
-            row._searchable and -(SEARCH_BOX_HEIGHT + SEARCH_PADDING * 2) or 0)
-        scrollFrame:NCSetPoint("BOTTOMRIGHT", dropdownList, "BOTTOMRIGHT", 0, 0)
-        searchContainer:Hide()
-        if emptyLabel then emptyLabel:Hide() end
+        scrollFrame:NCSetPoint('TOPLEFT', dropdownList, 'TOPLEFT', 0,
+            row._searchable and -gui:SearchBoxHeight() or 0)
+        scrollFrame:NCSetPoint('BOTTOMRIGHT', dropdownList, 'BOTTOMRIGHT', 0, 0)
+        searchBox:Hide()
+        if emptyLabel then
+            emptyLabel:Hide()
+        end
     end
 
-    -- The placeholder is not a font name, and it is the one OnAcquire path that never
-    -- reaches ApplySelected, so it restores the theme font itself.
+    -- The placeholder is not a font name and it is the one OnAcquire path that never
+    -- reaches ApplySelected, so it restores the theme font itself
     row._setSelectedPlaceholder = function()
-        selectedText:SetText(L["Select..."])
-        gui:ApplyFont(selectedText, "normal")
+        selectedText:SetText(L['Select...'])
+        gui:ApplyFont(selectedText, 'normal')
         PaintValue()
         FitSelectedSwatch(nil)
     end
 
-    dropdownList:SetScript("OnHide", function()
+    dropdownList:SetScript('OnHide', function()
         row._isOpen = false
         PaintFieldGlow()
-        searchText = ""
-        searchEditBox:SetText("")
-        searchEditBox:ClearFocus()
-        searchContainer:Hide()
-        if emptyLabel then emptyLabel:Hide() end
+        -- Focus first, so the cleared box shows its placeholder
+        searchBox.editBox:ClearFocus()
+        searchBox:Clear()
+        searchBox:Hide()
+        if emptyLabel then
+            emptyLabel:Hide()
+        end
     end)
 
-    dropdownButton:SetScript("OnHide", function()
+    dropdownButton:SetScript('OnHide', function()
         CloseDropdown(true)
-        if gui._activeDropdown == dropdownButton then gui._activeDropdown = nil end
+        if gui._activeDropdown == dropdownButton then
+            gui._activeDropdown = nil
+        end
     end)
 
     dropdownButton.closeDropdown = CloseDropdown
@@ -1320,8 +983,8 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
     row.dropdown = dropdownButton
     row._selectedTextRegion = selectedText
 
-    -- Dropdown paints its chrome directly rather than through Kaji.SetBackdrop, so the
-    -- re-tint is written once here and replayed by UpdateColors.
+    -- Dropdown paints its chrome directly rather than through gui:SetBackdrop, so the
+    -- re-tint is written once here and replayed by UpdateColors
     row._restyle = function()
         local active = row.gui.theme
         if not row._accentOverride then
@@ -1333,16 +996,11 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
         end
 
         local edge = active.widgetBorder
-        dropdownButton:SetBackdropColor(bg[1], bg[2], bg[3], 0.9)
-        dropdownButton:SetBackdropBorderColor(edge[1], edge[2], edge[3], 1)
-        dropdownList:SetBackdropColor(bg[1], bg[2], bg[3], 1)
-        dropdownList:SetBackdropBorderColor(edge[1], edge[2], edge[3], 1)
+        Kaji.RefreshBackdrop(dropdownButton)
+        restylePopup(bg)
         PaintFieldGlow()
         row.label:SetTextColor(active.textSecondary[1], active.textSecondary[2], active.textSecondary[3], 1)
 
-        searchContainer:SetBackdropColor(active.bgDark[1], active.bgDark[2], active.bgDark[3], 0.9)
-        searchContainer:SetBackdropBorderColor(edge[1], edge[2], edge[3], 1)
-        searchEditBox:SetTextColor(active.textPrimary[1], active.textPrimary[2], active.textPrimary[3], 1)
         if emptyLabel then
             emptyLabel:SetTextColor(active.textSecondary[1], active.textSecondary[2], active.textSecondary[3], 1)
         end
@@ -1350,13 +1008,17 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
         arrow:SetVertexColor(active.textSecondary[1], active.textSecondary[2], active.textSecondary[3], 1)
         SetBorderHoverSync(edge[1], edge[2], edge[3], edge[4] or 1)
 
-        -- Repaint the selection so its own option color (or the accent default) follows.
-        if row._currentValue ~= nil then row._applySelected(row._currentValue) end
+        -- Repaint the selection so its own option color (or the accent default) follows
+        if row._currentValue ~= nil then
+            row._applySelected(row._currentValue)
+        end
     end
 
-    ---Hands every live item button back to the shared pool.
+    ---Hands every live item button back to the shared pool
     row._releaseItemButtons = function()
-        for _, btn in ipairs(row._itemButtons) do ReleaseItemButton(row.gui, btn) end
+        for _, btn in ipairs(row._itemButtons) do
+            ReleaseItemButton(row.gui, btn)
+        end
         wipe(row._itemButtons)
         row._itemsCreated = false
     end
@@ -1385,10 +1047,10 @@ function DropdownMixin:OnAcquire(parent, labelText, config)
     self:NCSetHeight(34)
 
     self._mediaType = mediaType
-    self._isFontPreview = mediaType == "font"
+    self._isFontPreview = mediaType == 'font'
     -- Every media type that is not a font or a sound previews as a texture swatch, so
-    -- custom types registered by the host (sparks, borders) get a preview for free.
-    self._isStatusbarPreview = mediaType ~= nil and not self._isFontPreview and mediaType ~= "sound"
+    -- Custom types an addon registered (sparks, borders) get a preview too
+    self._isStatusbarPreview = mediaType ~= nil and not self._isFontPreview and mediaType ~= 'sound'
     self._searchable = config.searchable == true
     self._multiSelect = config.multiSelect == true
 
@@ -1402,16 +1064,15 @@ function DropdownMixin:OnAcquire(parent, labelText, config)
     bg[1], bg[2], bg[3] = bgSource[1], bgSource[2], bgSource[3]
     self._bgOverride = config.bgColor ~= nil
 
-    self.label:SetText(labelText or "")
-    Kaji.SetTooltip(self, self.gui, labelText, config.tooltip)
-    Kaji.SetNotice(self, self.gui, self.label, config.notice)
+    self.label:SetText(labelText or '')
+    self.gui:SetTooltip(self, labelText, config.tooltip)
+    self.gui:SetNotice(self, self.label, config.notice)
 
     NormalizeOptions(self, ResolveMediaOptions(mediaType, config.options))
     self._applySearchLayout()
 
-    -- Seeded before the callback is attached, so filling in a recycled dropdown never
-    -- looks like the user just picked something.
-    -- mixed has no one value, so it shows the empty pick until something is chosen
+    -- Set before the callback is attached, so filling a reused dropdown isn't a pick
+    -- Mixed has no one value, so it shows the empty pick until something is chosen
     Kaji.SetMixed(self, config.mixed, self._describeValue)
     local value = not config.mixed and config.value or nil
     self._callback = nil
@@ -1429,15 +1090,14 @@ function DropdownMixin:OnAcquire(parent, labelText, config)
     self:SetAlpha(1)
     self:UpdateColors()
     self:Show()
-
-    self.gui:RegisterSearchableWidget(self, labelText)
 end
 
 function DropdownMixin:OnRelease()
     self._hovered = false
-    -- Closing first matters most: an open list is reparented to the overlay and is driven
-    -- by the shared mouseChecker, which would otherwise keep poking a recycled widget.
-    if self._closeDropdown then self._closeDropdown(true) end
+    -- Close first so the shared mouseChecker stops poking a reused widget's open list
+    if self._closeDropdown then
+        self._closeDropdown(true)
+    end
     if mouseChecker.activeDropdown == self then
         mouseChecker.activeDropdown = nil
         mouseChecker:Hide()
@@ -1457,11 +1117,11 @@ function DropdownMixin:OnRelease()
     self._selectedSet = nil
     self._mediaType = nil
     self._hasPending, self._pendingValue = false, nil
-    self.label:SetText("")
+    self.label:SetText('')
     Kaji.ClearTooltip(self)
 end
 
----@class KajiGUIDropdown : KajiGUIDropdownMixin
+-- Create --
 
 ---@param parent Frame
 ---@param labelText? string

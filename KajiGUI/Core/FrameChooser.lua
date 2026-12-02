@@ -1,36 +1,3 @@
---[[
-# FrameChooser
-
-* A themed on-screen picker: the user hovers any frame in the UI and clicks to hand its name back to whatever asked for it (PositionCard's "Anchored To -> Select Frame").
-* Only a frame reachable as `_G[name]` can be picked, since that is how the stored name is resolved again, anonymous frames resolve to their nearest named ancestor.
-
-Every addon's `GUI` object carries it: `addon.GUI:GetFrameChooser()`.
-
-# FrameChooser APIs
-
-API: GUI:GetFrameChooser()
-* Returns the instance's chooser, building it on first use.
-
-API: chooser:Start(callback, initialValue)
-* Enters picking mode. The callback fires on every hover as a preview, then once more on confirm or cancel.
-
-API: chooser:Stop(cancelled)
-* Leaves picking mode. Called for you on click, only needed to abort from outside.
-
-API: chooser:IsActive()
-* Whether picking mode is running.
-
-## Example
-
-    local chooser = GUI:GetFrameChooser()
-    chooser:Start(function(name, isPreview)
-        if not name then return end
-        editBox:SetValue(name)
-        if not isPreview then db.ParentFrame = name end
-    end, db.ParentFrame)
-
---]]
-
 ---@class NorskenCore
 local Core = select(2, ...)
 ---@class Kaji
@@ -40,24 +7,38 @@ local InstanceMixin = Kaji.InstanceMixin
 local pixel = Core.Pixel
 local L = Core.L
 
-local _G = _G
-local format = string.format
-local CreateFrame = CreateFrame
-local IsMouseButtonDown = IsMouseButtonDown
-local GetMouseFoci = GetMouseFoci
-local GetMouseFocus = GetMouseFocus
-local SetCursor = SetCursor
-local ResetCursor = ResetCursor
-local UIParent = UIParent
-local WorldFrame = WorldFrame
-local setmetatable = setmetatable
-local ipairs = ipairs
+--[[
+# FrameChooser
 
-local WHITE = Core.WhiteTexture
+Pick a frame on screen by hovering it and clicking, its name goes to whoever asked (PositionCard's
+Select Frame). Only a frame reachable as _G[name] can be picked, as that's how the saved name is
+found again, so an anonymous frame gives its nearest named parent
+
+## Example
+
+addon.GUI:GetFrameChooser():Start(function(name, isPreview)
+    if name and not isPreview then
+        db.ParentFrame = name
+    end
+end, db.ParentFrame)
+]]
+
+local IsMouseButtonDown = IsMouseButtonDown
+local GetMouseFocus = GetMouseFocus
+local GetMouseFoci = GetMouseFoci
+local setmetatable = setmetatable
+local CreateFrame = CreateFrame
+local ResetCursor = ResetCursor
+local WorldFrame = WorldFrame
+local format = string.format
+local SetCursor = SetCursor
+local UIParent = UIParent
+local ipairs = ipairs
+local _G = _G
 
 local BORDER_SIZE = 2
 local FILL_ALPHA = 0.2
-local BOX_INSET = 4 -- how far outside the target's edges the highlight sits
+local BOX_INSET = 4
 local PLATE_PADDING = 10
 local PLATE_HEIGHT = 24
 local PLATE_GAP = 6
@@ -65,13 +46,15 @@ local BANNER_WIDTH = 330
 local BANNER_HEIGHT = 74
 local BANNER_Y = -140
 
----Nearest self-or-ancestor reachable as `_G[name]`.
+-- Nearest self or ancestor reachable by its global name
 ---@param frame Frame?
 ---@return Frame? named, string? name
 local function ResolveNamed(frame)
     while frame do
         local name = frame.GetName and frame:GetName()
-        if name and name ~= '' and _G[name] == frame then return frame, name end
+        if name and name ~= '' and _G[name] == frame then
+            return frame, name
+        end
         frame = frame.GetParent and frame:GetParent() or nil
     end
 end
@@ -92,22 +75,22 @@ end
 local function MouseFocus()
     if GetMouseFoci then
         local foci = GetMouseFoci()
-        -- only frames take mouse focus
+        -- Only frames take mouse focus
         return foci and foci[1] --[[@as Frame?]]
     end
     return GetMouseFocus and GetMouseFocus() or nil
 end
 
 ---@class KajiGUIFrameChooser
----@field gui KajiGUIInstance
----@field active boolean
 local Chooser = {}
 local ChooserMeta = { __index = Chooser }
+
+-- Highlight --
 
 function Chooser:_Build()
     if self.host then return end
 
-    -- Mouse stays off so GetMouseFoci reports the frame underneath; the click reaches it too.
+    -- Mouse stays off so GetMouseFoci reports the frame underneath, the click reaches it too
     local host = CreateFrame('Frame', nil, UIParent)
     host:SetAllPoints(UIParent)
     host:SetFrameStrata('TOOLTIP')
@@ -118,18 +101,19 @@ function Chooser:_Build()
     self.host = host
 
     local box = CreateFrame('Frame', nil, host, 'BackdropTemplate')
-    box:SetBackdrop({
-        bgFile = WHITE,
-        edgeFile = WHITE,
+    self.gui:SetBackdrop(box, {
+        bg = 'accent',
+        bgAlpha = FILL_ALPHA,
+        border = 'accent',
         edgeSize = BORDER_SIZE,
         insets = { left = BORDER_SIZE, right = BORDER_SIZE, top = BORDER_SIZE, bottom = BORDER_SIZE },
     })
     box:Hide()
     self.box = box
 
-    -- Parented to the host, not the box, so the box's translucent fill doesn't dim the label.
+    -- Parented to the host, not the box, so the box's translucent fill doesn't dim the label
     local plate = CreateFrame('Frame', nil, host, 'BackdropTemplate')
-    plate:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+    self.gui:SetBackdrop(plate, { bg = 'bgLight', border = 'border' })
     plate:NCSetHeight(PLATE_HEIGHT)
     plate.text = plate:CreateFontString(nil, 'OVERLAY')
     plate.text:NCSetPoint('CENTER')
@@ -137,7 +121,7 @@ function Chooser:_Build()
     self.plate = plate
 
     local banner = CreateFrame('Frame', nil, host, 'BackdropTemplate')
-    banner:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+    self.gui:SetBackdrop(banner, { bg = 'bgLight', border = 'border' })
     banner:NCSetSize(BANNER_WIDTH, BANNER_HEIGHT)
     banner:NCSetPoint('TOP', host, 'TOP', 0, BANNER_Y)
 
@@ -161,21 +145,17 @@ function Chooser:_Build()
     end)
 end
 
--- Read at Start rather than subscribed to: one pick cannot span a theme change.
+-- Read at Start rather than subscribed to, as one pick cannot span a theme change
 function Chooser:_ApplyTheme()
     local gui = self.gui
     local ar, ag, ab = gui:Color('accent')
 
-    self.box:SetBackdropColor(ar, ag, ab, FILL_ALPHA)
-    self.box:SetBackdropBorderColor(ar, ag, ab, 1)
-
-    self.plate:SetBackdropColor(gui:Color('bgLight'))
-    self.plate:SetBackdropBorderColor(gui:Color('border'))
+    Kaji.RefreshBackdrop(self.box)
+    Kaji.RefreshBackdrop(self.plate)
     gui:ApplyFont(self.plate.text, 'small')
 
     local banner = self.banner
-    banner:SetBackdropColor(gui:Color('bgLight'))
-    banner:SetBackdropBorderColor(gui:Color('border'))
+    Kaji.RefreshBackdrop(banner)
 
     gui:ApplyFont(banner.title, 'large')
     banner.title:SetTextColor(ar, ag, ab, 1)
@@ -183,14 +163,14 @@ function Chooser:_ApplyTheme()
 
     gui:ApplyFont(banner.confirm, 'normal')
     banner.confirm:SetTextColor(gui:Color('textSecondary'))
-    banner.confirm:SetText(format(L['%s to select the highlighted frame'], gui:ColorText(L['Left-click'])))
+    banner.confirm:SetText(format(L['%s to select the highlighted frame'], gui:AccentText(L['Left-click'])))
 
     gui:ApplyFont(banner.cancel, 'normal')
     banner.cancel:SetTextColor(gui:Color('textSecondary'))
-    banner.cancel:SetText(format(L['%s or %s to cancel'], gui:ColorText(L['Right-click']), gui:ColorText(L['Esc'])))
+    banner.cancel:SetText(format(L['%s or %s to cancel'], gui:AccentText(L['Right-click']), gui:AccentText(L['Esc'])))
 end
 
----Frames the chooser must never hand back: its own overlay and any settings window.
+---Frames the chooser must never hand back, its own overlay and any settings window
 ---@param frame Frame
 ---@return boolean
 function Chooser:_IsBlocked(frame)
@@ -201,7 +181,7 @@ function Chooser:_IsBlocked(frame)
     return IsUnder(frame, self.gui.overlay)
 end
 
----Places the highlight from the target's rect, so the box never joins a protected anchor family.
+---Places the highlight from the target's rect, so it never joins a protected anchor family
 ---@return number? top the box's top edge, in host coordinates
 function Chooser:_UpdateBox()
     local target = self.target
@@ -216,7 +196,7 @@ function Chooser:_UpdateBox()
 
     local box = self.box
     local scale = target:GetEffectiveScale() / box:GetEffectiveScale()
-    local inset = BOX_INSET * pixel.GetBestPixelSize()
+    local inset = BOX_INSET * pixel.GetMult()
 
     box:ClearAllPoints()
     box:NCSetPoint('BOTTOMLEFT', self.host, 'BOTTOMLEFT', left * scale - inset, bottom * scale - inset)
@@ -233,7 +213,7 @@ function Chooser:_SetTarget(focus)
         target, name = ResolveNamed(focus)
     end
 
-    -- `exact` is in the key so stepping from an anonymous child onto the named frame restyles.
+    -- Exact is in the key so stepping from an anonymous child onto the named frame restyles
     local exact = focus == target
     if target == self.target and name == self.targetName and exact == self.exact then return end
     self.target, self.targetName, self.exact = target, name, exact
@@ -244,13 +224,13 @@ function Chooser:_SetTarget(focus)
         return
     end
 
-    -- The box has to be placed before the plate, which picks its side from the box's top edge.
+    -- The box has to be placed before the plate, which picks its side from the box's top edge
     local top = self:_UpdateBox()
     if not top then return end
 
     local label = self.plate.text
     label:SetText(name)
-    -- Muted when the hover resolved to an ancestor rather than the frame under the cursor.
+    -- Muted when the hover resolved to an ancestor rather than the frame under the cursor
     label:SetTextColor(self.gui:Color(exact and 'accent' or 'textSecondary'))
     self.plate:NCSetWidth(label:GetStringWidth() + PLATE_PADDING * 2)
 
@@ -270,34 +250,44 @@ local function OnUpdate(host)
     local left = IsMouseButtonDown('LeftButton')
     local right = IsMouseButtonDown('RightButton')
 
-    -- The press that opened the chooser must not also count as the pick.
+    -- The press that opened the chooser must not also count as the pick
     if not self.armed then
-        if not left and not right then self.armed = true end
+        if not left and not right then
+            self.armed = true
+        end
     elseif right then
         self:Stop(true)
         return
     elseif left then
-        if self.targetName then self:Stop(false) end
+        if self.targetName then
+            self:Stop(false)
+        end
         return
     end
 
     local focus = MouseFocus()
     if focus ~= self.lastFocus then
         self.lastFocus = focus
-        -- Re-applying every frame restarts the cast cursor's glow, which reads as a flicker.
+        -- Re-applying every frame restarts the cast cursor's glow, which reads as a flicker
         SetCursor('CAST_CURSOR')
         self:_SetTarget(focus)
-        if self.callback then self.callback(self.targetName, true) end
+        if self.callback then
+            self.callback(self.targetName, true)
+        end
     elseif self.target then
         self:_UpdateBox()
     end
 end
 
----Enters picking mode.
+-- Picking --
+
+---Enters picking mode
 ---@param callback fun(frameName: string?, isPreview: boolean)
 ---@param initialValue? string restored through the callback when the pick is cancelled
 function Chooser:Start(callback, initialValue)
-    if self.active then self:Stop(true) end
+    if self.active then
+        self:Stop(true)
+    end
 
     self:_Build()
     self:_ApplyTheme()
@@ -310,8 +300,8 @@ function Chooser:Start(callback, initialValue)
     self.target = nil
     self.targetName = nil
 
-    -- the windows cover most of what is worth picking, so they step aside until the pick lands; suspended,
-    -- so previews stay up and nothing that waits for a close (a reload prompt) fires mid pick
+    -- The windows step aside until the pick lands, suspended so previews stay up
+    -- and nothing that waits for a close (a reload prompt) fires mid pick
     self.suspended = {}
     for _, window in ipairs(Kaji.windows) do
         if window:Suspend() then
@@ -326,10 +316,11 @@ function Chooser:Start(callback, initialValue)
     self.host:SetScript('OnUpdate', OnUpdate)
     self.host:Show()
 
-    SetCursor('CAST_CURSOR') -- After the hide, which fires OnLeave on the clicked button and resets it
+    -- After the hide, which fires OnLeave on the clicked button and resets it
+    SetCursor('CAST_CURSOR')
 end
 
----Leaves picking mode, reporting the pick (or the value it started with) to the callback.
+---Leaves picking mode, reporting the pick (or the value it started with) to the callback
 ---@param cancelled? boolean
 function Chooser:Stop(cancelled)
     if not self.active then return end
@@ -353,8 +344,10 @@ function Chooser:Stop(cancelled)
     self.target = nil
     self.targetName = nil
 
-    -- Callback first: reopening the window rebuilds its page, which has to read the committed value.
-    if callback then callback(value, false) end
+    -- Callback first, as reopening the window rebuilds its page which reads the committed value
+    if callback then
+        callback(value, false)
+    end
 
     for _, window in ipairs(self.suspended or {}) do
         window:Resume()
@@ -367,7 +360,7 @@ function Chooser:IsActive()
     return self.active and true or false
 end
 
----The instance's frame chooser, built on first use.
+---The instance's frame chooser, built on first use
 ---@return KajiGUIFrameChooser
 function InstanceMixin:GetFrameChooser()
     local chooser = self._frameChooser

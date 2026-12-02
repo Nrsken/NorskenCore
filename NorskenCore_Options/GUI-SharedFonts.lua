@@ -2,7 +2,7 @@
 local Core = _G.NorskenCore
 local Shared = Core.GUISharedPages
 local L = Core.L
-local rowHL = Core.Kaji.DEFAULT_THEME.rowHeightLast
+local ROW_HEIGHT_LAST = Core.Kaji.ROW_HEIGHT_LAST
 
 ---@param page table
 function Shared:BuildFonts(page)
@@ -11,7 +11,7 @@ function Shared:BuildFonts(page)
     page:SetCondition('globFontON', function() return fontDB.Enabled end)
 
     local globalCard = page:Card(L['Global Font'])
-    local globalRow = globalCard:Row(rowHL, 0)
+    local globalRow = globalCard:Row(ROW_HEIGHT_LAST, 0)
     globalRow:Checkbox(L['Use Global Font'], {
         width = 0.5,
         value = fontDB.Enabled,
@@ -40,7 +40,7 @@ function Shared:BuildFonts(page)
     globalCard:Separator()
 
     local infoHeight = 50
-    globalCard:Row(infoHeight, 0):Text(page.gui:ColorText(L['Global Font Info']), {
+    globalCard:Row(infoHeight, 0):Text(page.gui:AccentText(L['Global Font Info']), {
         width = 1,
         height = infoHeight,
         autoHeight = true,

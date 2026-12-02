@@ -1,36 +1,32 @@
---[[
-# SparkSettingsCard
-
-* Premade card for spark settings.
-* "Use Global Spark" override toggle, then texture + color, then scale + width.
-* The override greys out every local control, not just the texture, because a global spark
-* supplies them all together.
-* Width is live only while the plain fill (`solidKey`, default "Solid") is selected, since
-* every other spark derives its width from the art's own proportions.
-* The texture dropdown reads the host's 'spark' LSM media type, so the host must have
-* registered at least one spark before this card is built.
-
-## Examples
-
-    page:SparkSettingsCard({
-        db = db,
-        onChangeCallback = Apply
-    })
-
---]]
-
 ---@class NorskenCore
 local Core = select(2, ...)
 ---@class Kaji
 local Kaji = Core.Kaji
-
-
 local L = Core.L
+
+--[[
+# SparkSettingsCard
+
+A spark's texture, color, scale and width bound to a db table, under a Use Global Spark toggle. The
+texture list is the spark media, so register one before building the card
+
+## Example
+
+page:PremadeCard('SparkSettingsCard', {
+    title = L['Spark'],
+    db = db, -- Reads UseGlobalSpark, SparkTexture, SparkColor, SparkScale and SparkWidth
+    onChangeCallback = Apply,
+    scaleTooltip = L['Scales the spark against the bar height'],
+})
+]]
+
 local ipairs = ipairs
 
---- Spark texture / scale / color settings bound to a db table.
+local SOLID = 'Solid' -- The one spark a width stretches, the rest take it from the art
+
+---Spark texture / scale / color settings bound to a db table
 Kaji.premadeCards.SparkSettingsCard = {
-    title = "Spark Settings",
+    title = 'Spark Settings',
 
     ---@param card KajiGUIFluentCard
     ---@param config table
@@ -38,118 +34,87 @@ Kaji.premadeCards.SparkSettingsCard = {
     build = function(card, config, gui)
         local theme = gui.theme
         local db = config.db
-        local dbKeys = config.dbKeys or {}
         local onChange = config.onChangeCallback
-        local searchable = config.searchable ~= false
-        local scaleRange = config.scaleRange or { 0.5, 4 }
-        local widthRange = config.widthRange or { 1, 16 }
-        -- Only a plain fill can be stretched: every other spark takes its width from the art's
-        -- own proportions. The host names the entry it registered as that fill.
-        local solidKey = config.solidKey or "Solid"
-
-        local globalOverride = config.globalOverride
-        local globalOverrideKey = globalOverride and (globalOverride.dbKey or "UseGlobalSpark")
-        local globalOverrideLabel = globalOverride and (globalOverride.label or L["Use Global Spark"])
-
-        -- Hosts with a locale table can pass translated widget labels through here.
-        local labels = config.labels or {}
-        local textureLabel = labels.texture or L["Spark Texture"]
-        local scaleLabel = labels.scale or L["Spark Scale"]
-        local widthLabel = labels.width or L["Spark Width"]
-        local colorLabel = labels.color or L["Spark Color"]
-
-        -- Defaults match the keys the host's spark resolver reads off a module db.
-        local keys = {
-            texture = dbKeys.texture or "SparkTexture",
-            scale = dbKeys.scale or "SparkScale",
-            width = dbKeys.width or "SparkWidth",
-            color = dbKeys.color or "SparkColor",
-        }
 
         local function setValue(key, val)
             db[key] = val
-            if onChange then onChange() end
+            onChange()
         end
 
-        local localWidgets = {} -- everything a global spark supersedes
+        local localWidgets = {} -- Everything a global spark supersedes
         local widthSlider
 
-        -- The width slider answers to two conditions at once, so both are settled in one place:
-        -- a global spark supersedes every local control, and width only applies to the plain fill.
+        -- A global spark supersedes every local control and width only applies to the plain fill
         local function RefreshEnabledState()
-            local localOn = (not globalOverride) or db[globalOverrideKey] == false
+            local localOn = db.UseGlobalSpark == false
             for _, widget in ipairs(localWidgets) do
-                if widget.SetEnabled then widget:SetEnabled(localOn) end
+                widget:SetEnabled(localOn)
             end
-            if widthSlider and widthSlider.SetEnabled then
-                widthSlider:SetEnabled(localOn and (db[keys.texture] or solidKey) == solidKey)
-            end
+            widthSlider:SetEnabled(localOn and (db.SparkTexture or SOLID) == SOLID)
         end
 
-        -- Optional "Use Global Spark" toggle. Left out of localWidgets so it stays live.
-        if globalOverride then
-            card:Row(theme.rowHeight):Checkbox(globalOverrideLabel, {
-                width = 1,
-                value = db[globalOverrideKey] ~= false,
-                callback = function(checked)
-                    db[globalOverrideKey] = checked
-                    if onChange then onChange() end
-                    RefreshEnabledState()
-                end,
-            })
-            card:Separator()
-        end
+        -- Left out of localWidgets so it stays live
+        card:Row(theme.rowHeight):Checkbox(L['Use Global Spark'], {
+            width = 1,
+            value = db.UseGlobalSpark ~= false,
+            callback = function(checked)
+                setValue('UseGlobalSpark', checked)
+                RefreshEnabledState()
+            end,
+        })
+        card:Separator()
 
-        -- Texture + color, then scale + width below, mirroring the host's own global spark card.
+        -- Texture and color, then scale and width, as the global spark card has them
         local textureRow = card:Row(theme.rowHeight)
 
-        localWidgets[#localWidgets + 1] = textureRow:Dropdown(textureLabel, {
+        localWidgets[#localWidgets + 1] = textureRow:Dropdown(L['Spark Texture'], {
             width = 0.5,
-            media = "spark",
-            value = db[keys.texture] or solidKey,
-            searchable = searchable,
+            media = 'spark',
+            value = db.SparkTexture or SOLID,
+            searchable = true,
             callback = function(key)
-                setValue(keys.texture, key)
-                RefreshEnabledState() -- width only applies while the plain fill is selected
+                setValue('SparkTexture', key)
+                RefreshEnabledState() -- Width only applies while the plain fill is selected
             end,
         })
 
-        localWidgets[#localWidgets + 1] = textureRow:ColorPicker(colorLabel, {
+        localWidgets[#localWidgets + 1] = textureRow:ColorPicker(L['Spark Color'], {
             width = 0.5,
-            value = db[keys.color] or { 1, 1, 1, 1 },
-            callback = function(r, g, b, a) setValue(keys.color, { r, g, b, a }) end,
+            value = db.SparkColor or { 1, 1, 1, 1 },
+            callback = function(r, g, b, a) setValue('SparkColor', { r, g, b, a }) end,
         })
 
-        -- Scale + width.
+        -- Scale + width
         local styleRow = card:Row(theme.rowHeightLast, 0)
 
-        localWidgets[#localWidgets + 1] = styleRow:Slider(scaleLabel, {
+        localWidgets[#localWidgets + 1] = styleRow:Slider(L['Spark Scale'], {
             width = 0.5,
-            min = scaleRange[1],
-            max = scaleRange[2],
+            min = 0.5,
+            max = 4,
             step = 0.05,
-            value = db[keys.scale] or 1,
+            value = db.SparkScale or 1,
             tooltip = config.scaleTooltip,
-            callback = function(val) setValue(keys.scale, val) end,
+            callback = function(val) setValue('SparkScale', val) end,
             callbackOnRelease = true,
         })
 
-        -- Deliberately not in localWidgets: RefreshEnabledState owns it, so the global-override
-        -- sweep cannot re-enable it while an art spark is selected.
-        widthSlider = styleRow:Slider(widthLabel, {
+        -- Left out of localWidgets for RefreshEnabledState to own
+        -- Or the global override sweep turns it on while an art spark is picked
+        widthSlider = styleRow:Slider(L['Spark Width'], {
             width = 0.5,
-            min = widthRange[1],
-            max = widthRange[2],
+            min = 1,
+            max = 16,
             step = 1,
-            value = db[keys.width] or 2,
-            tooltip = config.widthTooltip,
-            callback = function(val) setValue(keys.width, val) end,
+            value = db.SparkWidth or 2,
+            callback = function(val) setValue('SparkWidth', val) end,
         })
 
         -- While the card is on, the override and texture decide the local controls, not the
-        -- manager's blanket pass, so re-derive once it has run.
+        -- manager's blanket pass, so re-derive once it has run
         card:SetEnabledHandler(function(enabled)
-            if enabled then RefreshEnabledState() end
+            if enabled then
+                RefreshEnabledState()
+            end
         end)
 
         RefreshEnabledState()

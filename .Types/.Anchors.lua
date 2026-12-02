@@ -89,6 +89,7 @@
 ---@field shown (fun(module: table): boolean)?
 ---@field bounds (fun(module: table): number?, number?, number?, number?)?
 ---@field locked (string|boolean)?
+---@field fixedX string?
 ---@field groups table<string, boolean>?
 
 ---@class NorskenCore.AnchorsWindow : Frame

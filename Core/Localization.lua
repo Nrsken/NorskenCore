@@ -1,14 +1,15 @@
 ---@class NorskenCore
 local Core = select(2, ...)
 
--- Our own locale registry instead of AceLocale: AceLocale drops every locale but the client's while
--- the files load, so it can't follow a language picked in the options.
+-- Our own registry, as AceLocale drops every locale but the client's while the files load
+-- so it can't follow a language picked in the options
 
-local GetLocale = GetLocale
 local setmetatable = setmetatable
-local pairs, ipairs = pairs, ipairs
+local GetLocale = GetLocale
+local ipairs = ipairs
+local pairs = pairs
 
--- the ten locales we ship files for, in the order the picker lists them, with their own names
+-- The locales we ship, in the picker's order, with their own names
 Core.LANGUAGES = {
     { key = 'enUS', text = 'English' },
     { key = 'deDE', text = 'Deutsch' },
@@ -17,18 +18,20 @@ Core.LANGUAGES = {
     { key = 'itIT', text = 'Italiano' },
     { key = 'ptBR', text = 'Português' },
     { key = 'ruRU', text = 'Русский' },
-    -- every client ships these (Blizzard_Fonts_Shared/Shared/Fonts.xml), so a Latin theme font can still show the names
+    -- Every client ships these fonts, so a Latin theme font can still show the names
+    -- Listed in Blizzard_Fonts_Shared/Shared/Fonts.xml
     { key = 'koKR', text = '한국어', font = 'Fonts\\2002.TTF' },
     { key = 'zhCN', text = '简体中文', font = 'Fonts\\ARKai_T.ttf' },
     { key = 'zhTW', text = '繁體中文', font = 'Fonts\\blei00d.TTF' },
 }
 
--- client locales without a file of their own read the closest one
+-- Client locales without a file of their own read the closest one
 local CLIENT_FALLBACK = { enGB = 'enUS', esMX = 'esES' }
 local clientLocale = GetLocale()
 clientLocale = CLIENT_FALLBACK[clientLocale] or clientLocale
 
-local english = {} -- keyed by the English text, `true` meaning the key itself
+-- Keyed by the English text, a true value means the key itself
+local english = {}
 local translations = { [clientLocale] = {} }
 local active = clientLocale ~= 'enUS' and translations[clientLocale] or nil
 local language = clientLocale
@@ -43,7 +46,7 @@ local englishWriter = setmetatable({}, {
     end,
 })
 
--- Lookups ask the chosen language, then English, then show the key itself.
+-- Lookups ask the chosen language, then English, then show the key itself
 Core.L = setmetatable({}, {
     __index = function(_, key)
         local value = active and active[key]
@@ -57,7 +60,7 @@ Core.L = setmetatable({}, {
     end,
 })
 
----The table a locale file writes its strings into, e.g. `L['Enable'] = 'Aktivieren'`.
+---The table a locale file writes its strings into, as L['Enable'] = 'Aktivieren'
 ---@param locale string
 ---@return table
 function Core:NewLocale(locale)
@@ -65,7 +68,7 @@ function Core:NewLocale(locale)
         return englishWriter
     end
 
-    -- Core's own locale files run before the saved choice exists, so until then every language is kept
+    -- Core's locale files load before the saved choice, so until then every language is kept
     if not chosen then
         translations[locale] = translations[locale] or {}
     end
@@ -80,10 +83,10 @@ function Core:NewLocale(locale)
     })
 end
 
----Pick the language for this session. Strings already shown keep theirs until a reload.
----@param choice string 'auto' or a locale from NRSKNUI.LANGUAGES
+---Pick the language for this session, strings already shown keep theirs until a reload
+---@param choice string 'auto' or a locale from LANGUAGES
 function Core:SetLanguage(choice)
-    language = (choice and choice ~= 'auto') and choice or clientLocale
+    language = choice ~= 'auto' and choice or clientLocale
     chosen = true
 
     for locale in pairs(translations) do
@@ -94,7 +97,7 @@ function Core:SetLanguage(choice)
     translations[language] = translations[language] or {}
     active = language ~= 'enUS' and translations[language] or nil
 
-    -- the picker only changes the saved choice, so this runs once per session
+    -- The picker only changes the saved choice, so this runs once per session
     if pending then
         for _, build in ipairs(pending) do
             build()
@@ -103,8 +106,8 @@ function Core:SetLanguage(choice)
     end
 end
 
----Run 'build' once the saved language is applied or right away when it already is.
----Core files load before the saved choice exists, so text they translate at load would stay in the client's language.
+---Run build once the saved language is applied or right away when it already is
+---Text a Core file translates at load would otherwise stay in the client's language
 ---@param build fun()
 function Core:OnLanguageSet(build)
     if chosen then

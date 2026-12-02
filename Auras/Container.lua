@@ -513,11 +513,14 @@ local UNIT_CHANGED_EVENTS = {
 ---@field alwaysHelpful boolean?
 ---@field invisible true?
 ---@field sampled number?
+---@field events NorskenCore.EventOwner
+---@field onEvent fun(event: string)
 
 -- One watcher per unit token, as a unit frame's four containers all want the same verdict
 ---@type table<string, NorskenCore.AuraGateWatcher>
 local watchers = {}
 local globalWatcher
+local globalEvents = Core:EmbedEvents({})
 
 ---@param container NorskenCore.AuraContainer
 ---@param watcher NorskenCore.AuraGateWatcher
@@ -621,9 +624,8 @@ local function OnGateEvent(watcher, event)
     end
 end
 
----@param _ Frame
 ---@param event string
-local function OnGlobalGateEvent(_, event)
+local function OnGlobalGateEvent(event)
     RefreshAll()
 
     -- Next frame and again after SETTLE_DELAY, since a load screen outlasts a frame
@@ -640,16 +642,21 @@ end
 local function RegisterWatcher(watcher)
     local unit = watcher.unit
 
-    -- An unknown token makes every RegisterUnitEvent unitless, firing for the whole roster
+    -- A container's unit can come from a save, which the hub would error on
     if not Core:IsValidUnitToken(unit) then return end
 
+    -- The player's own flags move another unit's verdict too
+    local events = watcher.events
     for _, event in ipairs(UNIT_GATE_EVENTS) do
-        watcher:RegisterUnitEvent(event, unit, unit ~= 'player' and 'player' or nil)
+        events:RegisterUnitEvent(event, unit, watcher.onEvent)
+        if unit ~= 'player' then
+            events:RegisterUnitEvent(event, 'player', watcher.onEvent)
+        end
     end
 
     local changed = UNIT_CHANGED_EVENTS[unit]
     if changed then
-        watcher:RegisterEvent(changed)
+        events:RegisterEvent(changed, watcher.onEvent)
     end
 end
 
@@ -669,16 +676,16 @@ local function GetWatcher(unit)
     watcher.count = 0
     watcher.assistCount = 0
     watcher.visibleCount = 0
-    watcher:SetScript('OnEvent', OnGateEvent)
+    watcher.events = Core:EmbedEvents({})
+    watcher.onEvent = function(event) OnGateEvent(watcher, event) end
     watcher:NCSetScheduledUpdate(RefreshWatcher)
     watchers[unit] = watcher
 
     if not globalWatcher then
         globalWatcher = CreateFrame('Frame')
-        globalWatcher:SetScript('OnEvent', OnGlobalGateEvent)
         globalWatcher:NCSetScheduledUpdate(RefreshAll)
         for _, event in ipairs(GATE_EVENTS) do
-            globalWatcher:RegisterEvent(event)
+            globalEvents:RegisterEvent(event, OnGlobalGateEvent)
         end
     end
 
@@ -702,7 +709,8 @@ local function UnwatchUnit(container)
 
     -- Frames cannot be destroyed, so an idle watcher is kept for reuse but stops listening
     if current.count == 0 then
-        current:UnregisterAllEvents()
+        current.events:UnregisterAllUnitEvents()
+        current.events:UnregisterAllEvents()
     end
 end
 

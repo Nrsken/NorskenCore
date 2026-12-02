@@ -2,53 +2,47 @@
 local Core = select(2, ...)
 ---@class Kaji
 local Kaji = Core.Kaji
-
+---@class KajiGUIInstanceMixin
+local InstanceMixin = Kaji.InstanceMixin
+local MEDIA = Core.Media.GUITextures
 local L = Core.L
 
+local IsControlKeyDown = IsControlKeyDown
+local IsShiftKeyDown = IsShiftKeyDown
 local CreateFrame = CreateFrame
-local GetCursorPosition = GetCursorPosition
-local InCombatLockdown = InCombatLockdown
 local GameTooltip = GameTooltip
-local UIParent = UIParent
-local ipairs, pairs, next, select = ipairs, pairs, next, select
-local wipe = wipe
-local IsShiftKeyDown, IsControlKeyDown = IsShiftKeyDown, IsControlKeyDown
-local mmin = math.min
-local strtrim = strtrim
 local strlower = string.lower
-local strfind = string.find
 local format = string.format
-local mmax = math.max
-local floor = math.floor
 local tremove = table.remove
-local C_Timer = C_Timer
-local pi = math.pi
+local strfind = string.find
+local strtrim = string.trim
+local floor = math.floor
+local wipe = table.wipe
+local ipairs = ipairs
+local select = select
+local max = math.max
+local min = math.min
+local pairs = pairs
+local PI = math.pi
+local next = next
 
-local MEDIA = Core.Media.GUITextures
-local WHITE = Core.WhiteTexture
-local BOX_BACKDROP = { bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 }
+local After = C_Timer.After
 
 local WIDTH = 260
-local ROW_HEIGHT = 32
 local ROW_GAP = 2
-local SECTION_HEIGHT = 22
 local CHILD_INDENT = 9
-local ARROW_SIZE = 10 -- even, so the ungroup arrow centres on the 32px row without a half pixel
-local ICON_SIZE = ROW_HEIGHT - 2 -- a pixel clear of the row's top and bottom, where the selection draws its lines
-local ICON_CROP = 0.08
+-- Even, so the ungroup arrow centers on the 32px row without a half pixel
+local ARROW_SIZE = 10
 local SMALL_BUTTON = 14
 local ACTION_ICON = 14
-local DISABLED_ALPHA = 0.45
 local DRAG_SOURCE_ALPHA = 0.35
 local ACCENT_BAR_WIDTH = 2
-local EXPAND_DURATION = 0.2
-local COLLAPSE_DURATION = 0.15
 
--- collapse.tga points down at rotation 0.
-local ARROW_UP, ARROW_LEFT = pi, -pi / 2
+-- The collapse texture points down at rotation 0
+local ARROW_UP, ARROW_LEFT = PI, -PI / 2
 
 local STATE_COLORS = { loaded = 'success', standby = 'warning', unloaded = 'textMuted', disabled = 'textMuted' }
--- locale keys: this file loads before a language is chosen
+-- Locale keys, as this file loads before a language is chosen
 local STATE_TEXT = {
     loaded = { 'Loaded', 'This display is currently loaded' },
     standby = { 'Standby', 'This display is on standby, it will be loaded when needed.' },
@@ -56,16 +50,18 @@ local STATE_TEXT = {
     disabled = { 'Disabled', 'This display is turned off.' },
 }
 
--- Kaji's tooltip look: accent title, secondary body, beside the cursor.
+-- Kaji's tooltip look, an accent title and a secondary body
 ---@param theme KajiTheme
 ---@param owner Frame
 ---@param title string
 ---@param text string?
 local function ShowTooltip(theme, owner, title, text)
     local accent, secondary = theme.accent, theme.textSecondary
-    GameTooltip:SetOwner(owner, 'ANCHOR_CURSOR_RIGHT', 30, 0)
+    Kaji.AnchorTooltip(owner)
     GameTooltip:SetText(title, accent[1], accent[2], accent[3], 1, false)
-    if text then GameTooltip:AddLine(text, secondary[1], secondary[2], secondary[3], true) end
+    if text then
+        GameTooltip:AddLine(text, secondary[1], secondary[2], secondary[3], true)
+    end
     GameTooltip:Show()
 end
 
@@ -73,103 +69,51 @@ local function HideTooltip()
     GameTooltip:Hide()
 end
 
----@class KajiGUITreeSmallButton : Button
----@field tex Texture
----@field tipTitle string?
----@field tipText string?
-
----@class KajiGUITreeRow : Button
----@field data table
----@field _noticeMarker? Frame the warning marker left of the eye, made by Kaji.SetNotice
----@field inUse boolean
----@field bg Texture
----@field hovered boolean?
----@field selection table Kaji.CreateRowSelection's state; its bar sits on bg
----@field dropFill Texture
----@field up KajiGUITreeSmallButton
----@field ungroup KajiGUITreeSmallButton
----@field down KajiGUITreeSmallButton
----@field iconBorder Texture
----@field icon Texture
----@field canvas Frame the drawn picture, shown instead of icon when the display has one
----@field title FontString
----@field expand KajiGUITreeSmallButton
----@field badge KajiGUITreeSmallButton
----@field state KajiGUITreeSmallButton
----@field eye KajiGUITreeSmallButton
-
----@class KajiGUITreeSection : Frame, BackdropTemplate
----@field data table
----@field inUse boolean
----@field label FontString
----@field collapse KajiGUITreeSmallButton
----@field eye KajiGUITreeSmallButton
-
----A small textured button with its own tooltip and click handler.
----@param theme KajiTheme
----@param parent Frame
----@param texture string
----@param size number
----@return KajiGUITreeSmallButton
-local function SmallButton(theme, parent, texture, size)
-    local button = CreateFrame('Button', nil, parent) --[[@as KajiGUITreeSmallButton]]
-    button:NCSetSize(size, size)
-    local tex = button:CreateTexture(nil, 'ARTWORK')
-    tex:NCDisablePixelSnap()
-    tex:SetAllPoints()
-    tex:SetTexture(texture)
-    button.tex = tex
-    button:SetScript('OnEnter', function(self)
-        if self.tipTitle then ShowTooltip(theme, self, self.tipTitle, self.tipText) end
-    end)
-    button:SetScript('OnLeave', HideTooltip)
-    return button
-end
-
 --[[
-The collection list: a page's own things (CDM displays, BigWigs timers) as icon rows in banded sections,
-a ContentArea column picked with `sidebar.create = NRSKNUI.Kaji.CreateItemTree`. Navigation pages use Kaji's
-MiniSidebar instead.
+# ItemTree
 
-`sd.items()` returns { general?, sections = { { key, text, collapsed, rows, preview? } } }.
-A row is { key, text, icon, depth, enabled }, plus what it has:
-* `loadState` ('loaded'|'standby'|'unloaded') draws the state dot, `stateTitle` / `stateText` word its tooltip
-* `preview` (0|1|2) draws the eye, `isGroup` with `children` folds, `canMoveUp` / `canMoveDown` reorder in a group
-* `badge = { texture, tipTitle, tipText }` marks what kind of row it is, where a group's fold button sits
-* children only get the ungroup arrow with `sd.onUngroup`; a `fixed` child has no reorder column at all
-* `sd.onPicksChanged()` runs after a Ctrl/Shift click changes the multi selection without moving the shown row
-* `sd.actions = { { text, icon, onClick } }` are icon-only Kaji buttons right of the search, text their tooltip
-A section's `preview` draws its eye; one without `text` has no band.
+The collection list, a page's own things (CDM displays, BigWigs timers) as icon rows in banded
+sections, its rows typed by KajiGUIItemTreeRowData. A ContentArea column picked with
+sidebar.create, where navigation pages use MiniSidebar
+
+## Example
+
+sidebar = { create = gui.CreateItemTree, items = function() return { sections = sections } end }
 ]]
 
----Creates a collection tree, a ContentArea column.
----@param gui KajiGUIInstance
 ---@param parent Frame
----@param opts table { onSelect: fun(key: string, item: table) }
+---@param opts { onSelect: fun(key: string?, item: table?) }
 ---@return table tree
-local function CreateTree(gui, parent, opts)
+function InstanceMixin:CreateItemTree(parent, opts)
+    local gui = self
     local theme = gui.theme
+    -- A pixel clear of the row's top and bottom, where the selection draws its lines
+    local iconSize = theme.iconRowHeight - 2
     local pad = theme.paddingSmall
     local onSelect = opts.onSelect
 
     local frame = CreateFrame('Frame', nil, parent)
     frame:NCSetWidth(WIDTH)
 
-    -- the page list's panel, inset as it is: flush right, where the page's own card inset is the gap
+    -- Inset as the page list's panel, flush right where the page's card inset is the gap
     local panel = CreateFrame('Frame', nil, frame, 'BackdropTemplate')
     panel:NCSetPoint('TOPLEFT', frame, 'TOPLEFT', pad, -pad)
     panel:NCSetPoint('BOTTOMRIGHT', frame, 'BOTTOMRIGHT', 0, pad)
-    local RestylePanel = Kaji.CreatePanelChrome(panel, gui)
+    local RestylePanel = gui:CreatePanelChrome(panel)
 
     local tree = {
         frame = frame,
         selected = nil,
-        picked = {},  -- [key] = true, every selected row; ctrl and shift click add to it
-        rowKeys = {}, -- [key] = true, every display row, collapsed ones included
-        order = {},   -- drawn row keys top to bottom, for shift click ranges
+        -- Every selected row, ctrl and shift click add to it
+        picked = {},
+        -- Every display row, collapsed ones included
+        rowKeys = {},
+        -- Drawn row keys top to bottom, for shift click ranges
+        order = {},
         leaves = {},
         search = '',
-        anims = {}, -- [key] = { p, from, to, t, duration }, a group or section opening or closing
+        -- A group or section opening or closing, { p, from, to, t, duration } by key
+        anims = {},
     }
 
     -- Search --
@@ -183,13 +127,14 @@ local function CreateTree(gui, parent, opts)
 
     -- Actions --
 
-    -- icon-only Kaji buttons right of the search field, as tall as it; each def's button is made once and
-    -- kept, as the pages sharing this column each bring their own
-    local fieldHeight = Kaji.SearchBoxHeight(theme) - theme.barInset * 2
-    local buttons, shownButtons = {}, {} -- [def] = button; the current page's, in order
+    -- Icon buttons right of the search field
+    -- Each def's is made once and kept, as the pages sharing this column bring their own
+    local fieldHeight = gui:SearchBoxHeight() - theme.barInset * 2
+    -- Buttons by def, then the current page's in order
+    local buttons, shownButtons = {}, {}
 
-    ---The search field and the actions after it, as wide as the section bands: the scrollbar's track runs
-    ---the panel's full height, so they step aside for it, and the search's own inset reaches past the band edges.
+    -- As wide as the section bands, stepping aside for the full height scrollbar track
+    -- The search's own inset reaches past the band edges
     ---@param scrollbarShown boolean
     local function AnchorTop(scrollbarShown)
         local right = -(theme.borderSize + (scrollbarShown and theme.scrollbarWidth or 0))
@@ -206,8 +151,8 @@ local function CreateTree(gui, parent, opts)
 
     -- List --
 
-    -- inside the panel's border, which the list would otherwise scroll over; the window sidebar's rows start
-    -- a padding under its search, these sections start flush, so the gap is made here
+    -- Inside the panel's border, which the list would scroll over otherwise
+    -- These sections start flush under the search, so the sidebar's gap is made here
     local scrollFrame = CreateFrame('ScrollFrame', nil, panel)
     scrollFrame:SetClipsChildren(true)
     scrollFrame:NCSetPoint('TOPLEFT', searchBox, 'BOTTOMLEFT', theme.barInset, -pad)
@@ -242,99 +187,99 @@ local function CreateTree(gui, parent, opts)
 
     local rowPool, activeRows = {}, {}
     local sectionPool, activeSections = {}, {}
-    local BeginDrag, EndRename
+    local BeginDrag, renameBox, dragger
 
     -- Rows --
 
     ---@param row KajiGUITreeRow
-    ---@param instant? boolean snap, for a row just configured; selection and hover changes crossfade
+    ---@param instant? boolean Snap, for a row just configured
     local function ApplyRowState(row, instant)
         local data = row.data
-        local alpha = data.enabled and 1 or DISABLED_ALPHA
+        local alpha = data.enabled and 1 or theme.disabledAlpha
         local selected = data.key == tree.selected or tree.picked[data.key]
         local hovered = not selected and row.hovered
-        Kaji.SetRowSelection(row, theme, selected and 1 or 0, hovered and 1 or 0, instant)
+        gui:SetRowSelection(row, selected and 1 or 0, hovered and 1 or 0, instant)
         local c = selected and theme.accent or hovered and theme.textPrimary or theme.textSecondary
         row.title:SetTextColor(c[1], c[2], c[3], alpha)
-        local dragged = tree.drag and tree.drag.moving[data.key]
-        row:SetAlpha(dragged and DRAG_SOURCE_ALPHA or tree.locked and DISABLED_ALPHA or 1)
+        local dragged = dragger.state and dragger.state.moving[data.key]
+        row:SetAlpha(dragged and DRAG_SOURCE_ALPHA or tree.locked and theme.disabledAlpha or 1)
     end
 
     ---@return KajiGUITreeRow
     local function CreateRow()
-        local row = CreateFrame('Button', nil, scrollChild) --[[@as KajiGUITreeRow]]
-        row:NCSetHeight(ROW_HEIGHT)
+        -- Its fields go on below
+        ---@type KajiGUITreeRow
+        local row = CreateFrame('Button', nil, scrollChild)
+        row:NCSetHeight(theme.iconRowHeight)
         row:RegisterForClicks('LeftButtonUp', 'RightButtonUp')
         row:RegisterForDrag('LeftButton')
 
         row.bg = row:CreateTexture(nil, 'BACKGROUND')
         row.bg:SetColorTexture(1, 1, 1, 0.03)
 
-        -- the sidebars' selection, its bar moved onto the indented background in ConfigureRow
-        Kaji.CreateRowSelection(row, theme)
+        -- The sidebars' selection, its bar moved onto the indented background in ConfigureRow
+        gui:CreateRowSelection(row)
         row:SetScript('OnUpdate', function(self, elapsed)
-            Kaji.StepRowSelection(self, theme, elapsed)
+            gui:StepRowSelection(self, elapsed)
         end)
 
         row.dropFill = row:CreateTexture(nil, 'BACKGROUND', nil, 3)
         row.dropFill:Hide()
 
-        -- Reorder column for icons inside a group: up, out of the group, down.
-        row.up = SmallButton(theme, row, theme.stepperTexture, ARROW_SIZE)
-        row.up.tex:SetRotation(ARROW_UP)
-        row.up.tipTitle, row.up.tipText = L['Move Up'], L["Move this display up in its group's order"]
+        -- Reorder column for icons inside a group, up, out of the group and down
+        row.up = gui:CreateIconButton(row, theme.stepperTexture, ARROW_SIZE)
+        row.up.icon:SetRotation(ARROW_UP)
+        gui:SetTooltip(row.up, L['Move Up'], L["Move this display up in its group's order"])
         row.up:SetScript('OnClick', function() tree.sd.onMoveInGroup(row.data.key, -1) end)
 
-        row.ungroup = SmallButton(theme, row, theme.stepperTexture, ARROW_SIZE)
-        row.ungroup.tex:SetRotation(ARROW_LEFT)
-        row.ungroup.tipTitle, row.ungroup.tipText = L['Ungroup'], L['Remove this display from its group']
+        row.ungroup = gui:CreateIconButton(row, theme.stepperTexture, ARROW_SIZE)
+        row.ungroup.icon:SetRotation(ARROW_LEFT)
+        gui:SetTooltip(row.ungroup, L['Ungroup'], L['Remove this display from its group'])
         row.ungroup:SetScript('OnClick', function() tree.sd.onUngroup(row.data.key) end)
 
-        row.down = SmallButton(theme, row, theme.stepperTexture, ARROW_SIZE)
-        row.down.tipTitle, row.down.tipText = L['Move Down'], L["Move this display down in its group's order"]
+        row.down = gui:CreateIconButton(row, theme.stepperTexture, ARROW_SIZE)
+        gui:SetTooltip(row.down, L['Move Down'], L["Move this display down in its group's order"])
         row.down:SetScript('OnClick', function() tree.sd.onMoveInGroup(row.data.key, 1) end)
 
         row.iconBorder = row:CreateTexture(nil, 'ARTWORK', nil, -1)
         row.iconBorder:NCDisablePixelSnap()
-        row.iconBorder:NCSetSize(ICON_SIZE, ICON_SIZE)
+        row.iconBorder:NCSetSize(iconSize, iconSize)
         row.iconBorder:SetColorTexture(0, 0, 0, 1)
 
         row.icon = row:CreateTexture(nil, 'ARTWORK')
         row.icon:NCDisablePixelSnap()
-        row.icon:NCSetSize(ICON_SIZE - 2, ICON_SIZE - 2)
+        row.icon:NCSetSize(iconSize - 2, iconSize - 2)
         row.icon:NCSetPoint('CENTER', row.iconBorder, 'CENTER', 0, 0)
-        row.icon:SetTexCoord(ICON_CROP, 1 - ICON_CROP, ICON_CROP, 1 - ICON_CROP)
+        row.icon:SetTexCoord(theme.iconCrop, 1 - theme.iconCrop, theme.iconCrop, 1 - theme.iconCrop)
 
-        -- A display's WeakAuras-style picture (a mini bar, a group's blocks), drawn over the icon square.
+        -- A display's picture in the WA style, drawn over the icon square
         row.canvas = CreateFrame('Frame', nil, row)
-        row.canvas:NCSetSize(ICON_SIZE - 2, ICON_SIZE - 2)
+        row.canvas:NCSetSize(iconSize - 2, iconSize - 2)
         row.canvas:NCSetPoint('CENTER', row.iconBorder, 'CENTER', 0, 0)
 
         row.title = row:CreateFontString(nil, 'OVERLAY')
         row.title:SetJustifyH('LEFT')
         row.title:SetWordWrap(false)
 
-        row.expand = SmallButton(theme, row, MEDIA .. 'plus-sign.png', SMALL_BUTTON - 2)
+        row.expand = gui:CreateIconButton(row, MEDIA .. 'plus-sign.png', SMALL_BUTTON - 2)
         row.expand:SetScript('OnClick', function()
             local data = row.data
             tree:ToggleExpanded(data.key, not data.expanded)
         end)
 
-        row.badge = SmallButton(theme, row, MEDIA .. 'plus-sign.png', SMALL_BUTTON - 2)
+        row.badge = gui:CreateIconButton(row, MEDIA .. 'plus-sign.png', SMALL_BUTTON - 2)
 
-        row.state = SmallButton(theme, row, MEDIA .. 'power.png', SMALL_BUTTON - 2)
+        row.state = gui:CreateIconButton(row, MEDIA .. 'power.png', SMALL_BUTTON - 2)
 
-        row.eye = SmallButton(theme, row, MEDIA .. 'eye.png', SMALL_BUTTON + 2)
-        row.eye.tipTitle, row.eye.tipText = L['View'], L['Toggle the visibility of this display']
+        row.eye = gui:CreateIconButton(row, MEDIA .. 'eye.png', SMALL_BUTTON + 2)
+        gui:SetTooltip(row.eye, L['View'], L['Toggle the visibility of this display'])
         row.eye:SetScript('OnClick', function() tree.sd.onTogglePreview(row.data.key) end)
 
         row:SetScript('OnEnter', function(self)
             self.hovered = true
             ApplyRowState(self)
             if self.data.tooltip then
-                GameTooltip:SetOwner(self, 'ANCHOR_NONE')
-                GameTooltip:ClearAllPoints()
-                GameTooltip:SetPoint('LEFT', self, 'RIGHT', 4, 0)
+                Kaji.AnchorTooltip(self)
                 self.data.tooltip(GameTooltip)
                 GameTooltip:Show()
             end
@@ -356,7 +301,7 @@ local function CreateTree(gui, parent, opts)
                 end
                 return
             end
-            -- Shift/Ctrl multi select, from a display that is already selected.
+            -- Shift and ctrl multi select, from a display already selected
             local anchor = tree.rowKeys[tree.selected] and tree.selected
             if anchor and IsShiftKeyDown() then
                 tree:PickRange(anchor, key)
@@ -365,11 +310,13 @@ local function CreateTree(gui, parent, opts)
                 tree:TogglePick(key)
                 return
             end
-            -- Clicking the selected row again clears the selection, back to the general page or to none.
+            -- Clicking the selected row again clears it, back to the general page or none
             tree:Select(key ~= tree.selected and key or tree.generalKey)
         end)
         row:SetScript('OnDragStart', function(self)
-            if self.data.draggable and tree.sd.onMove and not tree.locked then BeginDrag(self) end
+            if self.data.draggable and tree.sd.onMove and not tree.locked then
+                BeginDrag(self)
+            end
         end)
 
         return row
@@ -400,38 +347,41 @@ local function CreateTree(gui, parent, opts)
         local muted = theme.textMuted
         local reorder = child and not data.fixed
         for _, arrow in ipairs({ row.up, row.ungroup, row.down }) do
-            -- only a page whose rows can leave their group gets the middle arrow
+            -- Only a page whose rows can leave their group gets the middle arrow
             arrow:SetShown(reorder and (arrow ~= row.ungroup or tree.sd.onUngroup ~= nil))
-            arrow.tex:SetVertexColor(theme.textSecondary[1], theme.textSecondary[2], theme.textSecondary[3], 1)
+            arrow:SetRestColor()
         end
         row.iconBorder:ClearAllPoints()
         if reorder then
-            row.up:ClearAllPoints(); row.ungroup:ClearAllPoints(); row.down:ClearAllPoints()
+            row.up:ClearAllPoints()
+            row.ungroup:ClearAllPoints()
+            row.down:ClearAllPoints()
             row.up:NCSetPoint('TOPLEFT', row.bg, 'TOPLEFT', 0, 0)
             row.ungroup:NCSetPoint('LEFT', row.bg, 'LEFT', 0, 0)
             row.down:NCSetPoint('BOTTOMLEFT', row.bg, 'BOTTOMLEFT', 0, 0)
-            row.up:SetEnabled(not tree.locked and data.canMoveUp == true)
-            row.down:SetEnabled(not tree.locked and data.canMoveDown == true)
-            row.ungroup:SetEnabled(not tree.locked)
-            if not data.canMoveUp then row.up.tex:SetVertexColor(muted[1], muted[2], muted[3], 0.4) end
-            if not data.canMoveDown then row.down.tex:SetVertexColor(muted[1], muted[2], muted[3], 0.4) end
+            -- A locked tree dims the whole row, so its buttons only stop taking the mouse
+            row.up:SetEnabled(data.canMoveUp == true)
+            row.down:SetEnabled(data.canMoveDown == true)
+            row.up:EnableMouse(not tree.locked)
+            row.down:EnableMouse(not tree.locked)
+            row.ungroup:EnableMouse(not tree.locked)
             row.iconBorder:NCSetPoint('LEFT', row.bg, 'LEFT', ARROW_SIZE + 2, 0)
         else
-            -- a pixel past the selection bar, so the bar and the icon read as one edge
+            -- A pixel past the selection bar, so the bar and the icon read as one edge
             row.iconBorder:NCSetPoint('LEFT', row.bg, 'LEFT', ACCENT_BAR_WIDTH + 1, 0)
         end
 
         row.icon:SetTexture(data.icon or Core.QuestionMarkTexture)
         row.icon:SetDesaturated(not data.enabled)
-        row.icon:SetAlpha(data.enabled and 1 or DISABLED_ALPHA)
-        -- every page shares these pooled rows, so whatever another page drew on the canvas goes before this one draws
+        row.icon:SetAlpha(data.enabled and 1 or theme.disabledAlpha)
+        -- Every page shares these pooled rows, so another page's canvas drawing goes first
         HideRegions(row.canvas:GetRegions())
-        local drawn = data.draw ~= nil and data.draw(row.canvas, ICON_SIZE - 2) == true
+        local drawn = data.draw ~= nil and data.draw(row.canvas, iconSize - 2) == true
         row.canvas:SetShown(drawn)
-        row.canvas:SetAlpha(data.enabled and 1 or DISABLED_ALPHA)
+        row.canvas:SetAlpha(data.enabled and 1 or theme.disabledAlpha)
         row.icon:SetShown(not drawn)
 
-        -- the title sits over the state line or alone in the middle when the row has none
+        -- The title sits over the state line or alone in the middle when the row has none
         local stateLine = data.isGroup or data.badge ~= nil or data.loadState ~= nil
         gui:ApplyFont(row.title, 'normal')
         row.title:SetText(data.text or '')
@@ -450,58 +400,54 @@ local function CreateTree(gui, parent, opts)
             row.expand:Show()
             local hasChildren = (data.childCount or 0) > 0
             row.expand:SetEnabled(hasChildren)
-            row.expand.tex:SetTexture(MEDIA .. (data.expanded and 'minus-sign.png' or 'plus-sign.png'))
-            local c = hasChildren and theme.textSecondary or muted
-            row.expand.tex:SetVertexColor(c[1], c[2], c[3], 1)
-            row.expand.tipTitle = data.expanded and L['Collapse'] or L['Expand']
-            row.expand.tipText = hasChildren and (data.expanded and L["Hide this group's children"] or L["Show this group's children"])
-                or L['Expansion is disabled because this group has no children']
+            row.expand.icon:SetTexture(MEDIA .. (data.expanded and 'minus-sign.png' or 'plus-sign.png'))
+            gui:SetTooltip(row.expand, data.expanded and L['Collapse'] or L['Expand'],
+                hasChildren and (data.expanded and L["Hide this group's children"] or L["Show this group's children"])
+                or L['Expansion is disabled because this group has no children'])
             row.expand:NCSetPoint('BOTTOMLEFT', row.iconBorder, 'BOTTOMRIGHT', 6, 3)
             row.state:NCSetPoint('LEFT', row.expand, 'RIGHT', 6, 0)
         elseif data.badge then
             row.expand:Hide()
             local badge = row.badge
             badge:Show()
-            badge.tex:SetTexture(data.badge.texture)
-            local c = theme.textSecondary
-            badge.tex:SetVertexColor(c[1], c[2], c[3], 1)
-            badge.tipTitle, badge.tipText = data.badge.tipTitle, data.badge.tipText
+            badge.icon:SetTexture(data.badge.texture)
+            gui:SetTooltip(badge, data.badge.tipTitle, data.badge.tipText)
             badge:NCSetPoint('BOTTOMLEFT', row.iconBorder, 'BOTTOMRIGHT', 6, 3)
             row.state:NCSetPoint('LEFT', badge, 'RIGHT', 6, 0)
         else
             row.expand:Hide()
-            row.state:NCSetPoint('BOTTOMLEFT', row.iconBorder, 'BOTTOMRIGHT', 6, 3) -- where a group's fold button sits
+            -- Where a group's fold button sits
+            row.state:NCSetPoint('BOTTOMLEFT', row.iconBorder, 'BOTTOMRIGHT', 6, 3)
         end
 
         row.state:SetShown(data.loadState ~= nil)
         if data.loadState then
-            -- a display turned off says so, whatever its load conditions would give
+            -- A display turned off says so, whatever its load conditions would give
             local state = data.enabled == false and 'disabled' or data.loadState
-            row.state.tex:SetTexture(MEDIA .. (state == 'disabled' and 'power-off.png' or 'power.png'))
-            local stateColor = theme[STATE_COLORS[state]]
-            row.state.tex:SetVertexColor(stateColor[1], stateColor[2], stateColor[3], 1)
-            row.state.tipTitle = data.stateTitle or L[STATE_TEXT[state][1]]
-            row.state.tipText = data.stateText or (not data.stateTitle and L[STATE_TEXT[state][2]]) or nil
+            row.state.icon:SetTexture(MEDIA .. (state == 'disabled' and 'power-off.png' or 'power.png'))
+            row.state:SetRestColor(theme[STATE_COLORS[state]])
+            gui:SetTooltip(row.state, data.stateTitle or L[STATE_TEXT[state][1]],
+                data.stateText or (not data.stateTitle and L[STATE_TEXT[state][2]]) or nil)
         end
 
         row.eye:ClearAllPoints()
         row.eye:SetShown(data.preview ~= nil)
-        row.eye:SetEnabled(not tree.locked)
+        row.eye:EnableMouse(not tree.locked)
         row.eye:NCSetPoint('RIGHT', row, 'RIGHT', -pad, 0)
         if data.preview == 2 then
-            row.eye.tex:SetVertexColor(theme.accent[1], theme.accent[2], theme.accent[3], 1)
+            row.eye:SetRestColor(theme.accent, 1)
         elseif data.preview == 1 then
-            row.eye.tex:SetVertexColor(theme.textPrimary[1], theme.textPrimary[2], theme.textPrimary[3], 0.9)
+            row.eye:SetRestColor(theme.textPrimary, 0.9)
         else
-            row.eye.tex:SetVertexColor(muted[1], muted[2], muted[3], 0.3)
+            row.eye:SetRestColor(muted, 0.3)
         end
-        row.eye.tipText = data.preview == 2 and L['Pinned: shown while the options are open. Click to hide.']
-            or L['Click to keep this display shown while the options are open.']
+        gui:SetTooltip(row.eye, L['View'], data.preview == 2 and L['Pinned: shown while the options are open. Click to hide.']
+            or L['Click to keep this display shown while the options are open.'])
 
-        -- a warning shows on the row, so a problem is seen without opening the display
-        Kaji.SetNotice(row, gui, nil, data.warnings and { text = data.warnings } or nil, row.eye)
+        -- A warning shows on the row, so a problem is seen without opening the display
+        gui:SetNotice(row, nil, data.warnings and { text = data.warnings } or nil, row.eye)
 
-        -- the title runs up to the marker or the eye, whichever is shown first
+        -- The title runs up to the marker or the eye, whichever is shown first
         local marker = row._noticeMarker
         local edge = marker and marker:IsShown() and marker or data.preview ~= nil and row.eye or nil
         if edge then
@@ -519,22 +465,24 @@ local function CreateTree(gui, parent, opts)
 
     ---@return KajiGUITreeSection
     local function CreateSection()
-        local section = CreateFrame('Frame', nil, scrollChild, 'BackdropTemplate') --[[@as KajiGUITreeSection]]
-        section:NCSetHeight(SECTION_HEIGHT)
-        -- the band shares the panel's fill, so it's outlined the way a button is to stand off it
-        Kaji.SetBackdrop(section, gui, { bg = 'bgMedium', border = 'widgetBorder', edgeSize = 'borderSize' })
+        -- Its fields go on below
+        ---@type KajiGUITreeSection
+        local section = CreateFrame('Frame', nil, scrollChild, 'BackdropTemplate')
+        section:NCSetHeight(theme.captionHeight)
+        -- The band shares the panel's fill, so it's outlined as a button is to stand off it
+        gui:SetBackdrop(section, { bg = 'bgMedium', border = 'widgetBorder', edgeSize = 'borderSize' })
 
         section.label = section:CreateFontString(nil, 'OVERLAY')
         section.label:SetJustifyH('LEFT')
         section.label:NCSetPoint('LEFT', section, 'LEFT', 6, 0)
 
-        section.collapse = SmallButton(theme, section, MEDIA .. 'minus-sign.png', SMALL_BUTTON - 2)
+        section.collapse = gui:CreateIconButton(section, MEDIA .. 'minus-sign.png', SMALL_BUTTON - 2)
         section.collapse:NCSetPoint('RIGHT', section, 'RIGHT', -pad, 0)
         section.collapse:SetScript('OnClick', function()
             tree:ToggleExpanded(section.data.key, section.data.collapsed == true)
         end)
 
-        section.eye = SmallButton(theme, section, MEDIA .. 'eye.png', SMALL_BUTTON + 2)
+        section.eye = gui:CreateIconButton(section, MEDIA .. 'eye.png', SMALL_BUTTON + 2)
         section.eye:NCSetPoint('RIGHT', section.collapse, 'LEFT', -6, 0)
         section.eye:SetScript('OnClick', function() tree.sd.onSectionPreview(section.data.key) end)
 
@@ -551,18 +499,15 @@ local function CreateTree(gui, parent, opts)
         section.label:SetText(data.text)
         section.label:SetTextColor(theme.accent[1], theme.accent[2], theme.accent[3], 1)
 
-        section.collapse.tex:SetTexture(MEDIA .. (data.collapsed and 'plus-sign.png' or 'minus-sign.png'))
-        section.collapse.tex:SetVertexColor(theme.textSecondary[1], theme.textSecondary[2], theme.textSecondary[3], 1)
-        section.collapse.tipTitle = data.collapsed and L['Expand'] or L['Collapse']
-        section.collapse.tipText = data.collapseText
+        section.collapse.icon:SetTexture(MEDIA .. (data.collapsed and 'plus-sign.png' or 'minus-sign.png'))
+        gui:SetTooltip(section.collapse, data.collapsed and L['Expand'] or L['Collapse'], data.collapseText)
 
         section.eye:SetShown(data.preview ~= nil)
         if data.preview then
             local c = data.preview == 2 and theme.accent or (data.preview == 1 and theme.textPrimary or theme.textMuted)
-            section.eye.tex:SetVertexColor(c[1], c[2], c[3], data.preview == 0 and 0.3 or 1)
-            section.eye.tipTitle, section.eye.tipText = L['View'], data.previewText
+            section.eye:SetRestColor(c, data.preview == 0 and 0.3 or 1)
+            gui:SetTooltip(section.eye, L['View'], data.previewText)
             section.eye:SetEnabled(not tree.locked)
-            section.eye:SetAlpha(tree.locked and DISABLED_ALPHA or 1)
         end
 
         activeSections[#activeSections + 1] = section
@@ -585,7 +530,8 @@ local function CreateTree(gui, parent, opts)
     end
 
     local clipPool = {}
-    local layout = {} -- rows and section headers top to bottom, with open/close markers around an animating block
+    -- Rows and section headers top to bottom, open and close markers around an animating block
+    local layout = {}
 
     ---@return Frame
     local function CreateClip()
@@ -596,7 +542,8 @@ local function CreateTree(gui, parent, opts)
 
     local Snap = Core.Pixel.ToPixelGrid
 
-    ---Places everything every frame; offsets are differences of snapped absolute y, so a row in a clip never rounds twice.
+    -- Places everything every frame
+    -- Offsets are differences of snapped absolute y, so a row in a clip never rounds twice
     local function Relayout()
         local y, stack = 0, {}
         local container, origin = scrollChild, 0
@@ -614,7 +561,7 @@ local function CreateTree(gui, parent, opts)
             elseif item.close then
                 local block = tremove(stack)
                 local shown = floor((y - block.start) * block.p + 0.5)
-                block.clip:SetHeight(mmax(Snap(block.start + shown) - Snap(block.start), 1))
+                block.clip:SetHeight(max(Snap(block.start + shown) - Snap(block.start), 1))
                 block.clip:SetShown(shown > 0)
                 container, origin, y = block.container, block.origin, block.start + shown
             else
@@ -627,7 +574,7 @@ local function CreateTree(gui, parent, opts)
                 y = y + item.height + ROW_GAP
             end
         end
-        scrollChild:NCSetHeight(mmax(y, 1))
+        scrollChild:NCSetHeight(max(y, 1))
         UpdateScrollbar()
     end
 
@@ -637,29 +584,36 @@ local function CreateTree(gui, parent, opts)
         return tree.search == '' or (text ~= nil and strfind(strlower(text), tree.search, 1, true) ~= nil)
     end
 
-    ---@param reuse boolean? draw the last content again, when only expansion or the search changed
+    ---@param reuse boolean? Draw the last content again, when only expansion or the search changed
     function tree:Render(reuse)
         if not self.sd then return end
-        EndRename(false)
+        renameBox:End(false)
         for _, pool in ipairs({ rowPool, sectionPool, clipPool }) do
-            for _, f in ipairs(pool) do f.inUse = false end
+            for _, f in ipairs(pool) do
+                f.inUse = false
+            end
         end
         wipe(layout)
         wipe(activeRows)
         wipe(activeSections)
 
-        -- The module is off: rows can still be browsed, nothing in them edits.
+        -- The module is off, so rows can still be browsed but nothing in them edits
         self.locked = self.sd.locked ~= nil and self.sd.locked() == true
         local content = reuse and self.content or self.sd.items()
         self.content = content
         self.generalKey = content.general and content.general.key
         local leaves = {}
-        if content.general then leaves[1] = content.general end
-        for _, page in ipairs(content.pages or {}) do leaves[#leaves + 1] = page end -- selectable, never drawn as rows
+        if content.general then
+            leaves[1] = content.general
+        end
+        -- Selectable, never drawn as rows
+        for _, page in ipairs(content.pages or {}) do
+            leaves[#leaves + 1] = page
+        end
 
         local searching = self.search ~= ''
 
-        -- A row stays while it or anything under it matches the search.
+        -- A row stays while it or anything under it matches the search
         local function Visible(data)
             if Matches(data.text) then return true end
             for _, child in ipairs(data.children or {}) do
@@ -674,30 +628,34 @@ local function CreateTree(gui, parent, opts)
         local function Collect(data)
             leaves[#leaves + 1] = data
             rowKeys[data.key] = true
-            for _, child in ipairs(data.children or {}) do Collect(child) end
+            for _, child in ipairs(data.children or {}) do
+                Collect(child)
+            end
         end
 
-        -- Every open block keeps its rows in a clip, as MiniSidebar sections do, so an animation never reparents them.
+        -- Every open block keeps its rows in a clip, so an animation never reparents them
         local function Add(data)
             if searching and not Visible(data) then return end
             order[#order + 1] = data.key
             local row = Acquire(rowPool, CreateRow)
             ConfigureRow(row, data)
-            layout[#layout + 1] = { frame = row, height = ROW_HEIGHT }
+            layout[#layout + 1] = { frame = row, height = theme.iconRowHeight }
             local children = data.children
             if children and children[1] and (data.expanded or searching or self.anims[data.key]) then
                 layout[#layout + 1] = { open = not searching and data.key or nil, clip = Acquire(clipPool, CreateClip) }
-                for _, child in ipairs(children) do Add(child) end
+                for _, child in ipairs(children) do
+                    Add(child)
+                end
                 layout[#layout + 1] = { close = true }
             end
         end
 
         for _, section in ipairs(content.sections) do
-            -- a section with no title is just its rows, for a page whose groups are its only structure
+            -- A section with no title is just its rows, for a page whose groups are its only structure
             if section.text then
                 local header = Acquire(sectionPool, CreateSection)
                 ConfigureSection(header, section)
-                layout[#layout + 1] = { frame = header, height = SECTION_HEIGHT }
+                layout[#layout + 1] = { frame = header, height = theme.captionHeight }
             end
 
             local open = not section.collapsed or self.anims[section.key] ~= nil
@@ -706,19 +664,27 @@ local function CreateTree(gui, parent, opts)
             end
             for _, data in ipairs(section.rows) do
                 Collect(data)
-                if open then Add(data) end
+                if open then
+                    Add(data)
+                end
             end
-            if open and section.rows[1] then layout[#layout + 1] = { close = true } end
+            if open and section.rows[1] then
+                layout[#layout + 1] = { close = true }
+            end
         end
 
         for _, pool in ipairs({ rowPool, sectionPool, clipPool }) do
             for _, f in ipairs(pool) do
-                if not f.inUse then f:Hide() end
+                if not f.inUse then
+                    f:Hide()
+                end
             end
         end
 
         for key in pairs(self.picked) do
-            if not rowKeys[key] then self.picked[key] = nil end
+            if not rowKeys[key] then
+                self.picked[key] = nil
+            end
         end
 
         self.leaves = leaves
@@ -727,22 +693,22 @@ local function CreateTree(gui, parent, opts)
 
     -- Expand animation --
 
-    -- Expand eases out, collapse eases in, as Kaji's MiniSidebar; a finished block renders once to drop closed rows.
+    -- Expand eases out and collapse eases in, as in the MiniSidebar
+    -- A finished block renders once to drop closed rows
     local driver = CreateFrame('Frame', nil, frame)
     local function StepAnimations(_, elapsed)
-        local finished = false
-        for key, anim in pairs(tree.anims) do
-            anim.t = mmin(anim.t + elapsed, anim.duration)
-            local x = anim.t / anim.duration
-            local eased = anim.to > anim.from and (1 - (1 - x) ^ 3) or x * x
-            anim.p = anim.from + (anim.to - anim.from) * eased
-            if anim.t >= anim.duration then
-                tree.anims[key] = nil
-                finished = true
-            end
+        local finished, running = Kaji.StepFolds(tree.anims, elapsed)
+        if not running then
+            driver:SetScript('OnUpdate', nil)
         end
-        if not next(tree.anims) then driver:SetScript('OnUpdate', nil) end
-        if finished then tree:Render(true) else Relayout() end
+        if finished then
+            for _, key in ipairs(finished) do
+                tree.anims[key] = nil
+            end
+            tree:Render(true)
+        else
+            Relayout()
+        end
     end
 
     ---@param key string
@@ -763,16 +729,13 @@ local function CreateTree(gui, parent, opts)
         end
     end
 
-    ---Opens or closes a group or section with the animation; the host remembers the state.
+    ---Opens or closes a group or section with the animation, the caller remembers the state
     ---@param key string
     ---@param expanded boolean
     function tree:ToggleExpanded(key, expanded)
         self.sd.onToggleExpanded(key, expanded)
         if self.search == '' then
-            -- Toggling mid-animation turns around from wherever the block is.
-            local running = self.anims[key]
-            local from = running and running.p or (expanded and 0 or 1)
-            self.anims[key] = { p = from, from = from, to = expanded and 1 or 0, t = 0, duration = expanded and EXPAND_DURATION or COLLAPSE_DURATION }
+            gui:StartFold(self.anims, key, expanded and 1 or 0)
             driver:SetScript('OnUpdate', StepAnimations)
         end
         PatchExpanded(key, expanded)
@@ -781,200 +744,106 @@ local function CreateTree(gui, parent, opts)
 
     -- Rename --
 
-    local renameBox = CreateFrame('EditBox', nil, scrollChild, 'BackdropTemplate')
-    renameBox:SetAutoFocus(false)
-    renameBox:SetBackdrop(BOX_BACKDROP)
-    renameBox:SetTextInsets(4, 4, 0, 0)
-    renameBox:Hide()
-
-    function EndRename(commit)
-        local renaming = tree.renaming
-        if not renaming then return end
-        tree.renaming = nil
-
-        local text = strtrim(renameBox:GetText() or '')
-        renameBox:ClearFocus()
-        renameBox:Hide()
-        renaming.row.title:Show()
-        if commit and text ~= '' and tree.sd.onRename then tree.sd.onRename(renaming.key, text, renaming.row.data) end
-    end
-
-    renameBox:SetScript('OnEnterPressed', function() EndRename(true) end)
-    renameBox:SetScript('OnEscapePressed', function() EndRename(false) end)
-    renameBox:SetScript('OnEditFocusLost', function() EndRename(false) end)
+    renameBox = gui:CreateRenameBox(scrollChild)
 
     ---@param key string
     function tree:BeginRename(key)
-        EndRename(false)
         local row
         for _, r in ipairs(activeRows) do
-            if r.data.key == key then row = r end
-        end
-        if not row then return end
-
-        self.renaming = { key = key, row = row }
-        gui:ApplyFont(renameBox --[[@as FontString]], 'normal')
-        renameBox:SetTextColor(theme.textPrimary[1], theme.textPrimary[2], theme.textPrimary[3], 1)
-        renameBox:SetBackdropColor(theme.bgDark[1], theme.bgDark[2], theme.bgDark[3], 1)
-        renameBox:SetBackdropBorderColor(theme.accent[1], theme.accent[2], theme.accent[3], 1)
-        renameBox:SetParent(row)
-        renameBox:SetFrameLevel(row:GetFrameLevel() + 5)
-        renameBox:ClearAllPoints()
-        renameBox:NCSetHeight(18)
-        renameBox:NCSetPoint('TOPLEFT', row.title, 'TOPLEFT', -4, 2)
-        renameBox:NCSetPoint('RIGHT', row, 'RIGHT', -pad, 0)
-        row.title:Hide()
-        renameBox:SetText(row.data.text or '')
-        renameBox:Show()
-        renameBox:SetFocus()
-        renameBox:HighlightText()
-    end
-
-    -- Drag and drop: an icon goes into a group or before/after an icon inside one. --
-
-    local ghost = CreateFrame('Frame', nil, UIParent, 'BackdropTemplate')
-    ghost:SetFrameStrata('TOOLTIP')
-    ghost:SetBackdrop(BOX_BACKDROP)
-    ghost:NCSetHeight(ROW_HEIGHT)
-    ghost:Hide()
-
-    local ghostIcon = ghost:CreateTexture(nil, 'ARTWORK')
-    ghostIcon:NCDisablePixelSnap()
-    ghostIcon:NCSetSize(ICON_SIZE - 4, ICON_SIZE - 4)
-    ghostIcon:NCSetPoint('LEFT', ghost, 'LEFT', 2, 0)
-    ghostIcon:SetTexCoord(ICON_CROP, 1 - ICON_CROP, ICON_CROP, 1 - ICON_CROP)
-
-    local ghostLabel = ghost:CreateFontString(nil, 'OVERLAY')
-    ghostLabel:NCSetPoint('LEFT', ghostIcon, 'RIGHT', 6, 0)
-
-    local dropLayer = CreateFrame('Frame', nil, scrollChild)
-    dropLayer:SetAllPoints(scrollChild)
-    dropLayer:SetFrameLevel(scrollChild:GetFrameLevel() + 20)
-    local dropLine = dropLayer:CreateTexture(nil, 'OVERLAY')
-    dropLine:NCDisablePixelSnap()
-    dropLine:NCSetHeight(2)
-    dropLine:Hide()
-
-    local function ClearDropMarks()
-        dropLine:Hide()
-        for _, row in ipairs(activeRows) do row.dropFill:Hide() end
-    end
-
-    ---@param drag table
-    ---@param row KajiGUITreeRow?
-    local function ShowDropMark(drag, row)
-        ClearDropMarks()
-        if not row then return end
-
-        local accent = theme.accent
-        if drag.position == 'into' then
-            row.dropFill:ClearAllPoints()
-            row.dropFill:NCSetPoint('TOPLEFT', row.iconBorder, 'TOPRIGHT', 2, 0)
-            row.dropFill:NCSetPoint('BOTTOMRIGHT', row, 'BOTTOMRIGHT', -1, 1)
-            row.dropFill:SetColorTexture(accent[1], accent[2], accent[3], 0.2)
-            row.dropFill:Show()
-            return
-        end
-
-        local edge = drag.position == 'before' and 'TOP' or 'BOTTOM'
-        local offset = drag.position == 'before' and ROW_GAP / 2 or -ROW_GAP / 2
-        dropLine:SetColorTexture(accent[1], accent[2], accent[3], 1)
-        dropLine:ClearAllPoints()
-        dropLine:NCSetPoint('LEFT', row.bg, edge .. 'LEFT', 0, offset)
-        dropLine:NCSetPoint('RIGHT', row, edge .. 'RIGHT', 0, offset)
-        dropLine:Show()
-    end
-
-    local function FindDropTarget(drag)
-        if not scrollFrame:IsMouseOver() then return nil end
-        local _, cursorY = GetCursorPosition()
-        cursorY = cursorY / scrollChild:GetEffectiveScale()
-
-        for _, row in ipairs(activeRows) do
-            if row:IsVisible() and row:IsMouseOver() and not drag.moving[row.data.key] then
-                local position
-                if row.data.isGroup then
-                    position = 'into'
-                else
-                    position = (row:GetTop() - cursorY) < row:GetHeight() / 2 and 'before' or 'after'
-                end
-                local fits = true
-                for _, key in ipairs(drag.keys) do
-                    if tree.sd.canDrop and not tree.sd.canDrop(key == drag.key and drag.data or { key = key }, row.data, position) then
-                        fits = false
-                        break
-                    end
-                end
-                if fits then return row, row.data.key, position end
+            if r.data.key == key then
+                row = r
             end
         end
-        return nil
+        if not row then return end
+
+        renameBox:Begin(row, row.title, row.data.text or '', function(text)
+            if tree.sd.onRename then
+                return tree.sd.onRename(key, text, row.data)
+            end
+        end)
     end
 
-    local dragFrame = CreateFrame('Frame', nil, frame)
+    -- Drag and drop --
 
-    local function StopDrag()
-        local drag = tree.drag
-        tree.drag = nil
-        dragFrame:SetScript('OnUpdate', nil)
-        dragFrame:UnregisterEvent('GLOBAL_MOUSE_UP')
-        ghost:EnableKeyboard(false)
-        ghost:Hide()
-        ClearDropMarks()
-        for _, row in ipairs(activeRows) do ApplyRowState(row) end
-        return drag
-    end
+    dragger = gui:CreateListDrag({
+        owner = frame,
+        scrollFrame = scrollFrame,
+        scrollChild = scrollChild,
+        scrollbar = scrollbar,
+        iconSize = iconSize - 4,
+        iconInset = 2,
+        find = function(drag, cursorY)
+            for _, row in ipairs(activeRows) do
+                if row:IsVisible() and row:IsMouseOver() and not drag.moving[row.data.key] then
+                    local position = 'into'
+                    if not row.data.isGroup then
+                        position = (row:GetTop() - cursorY) < row:GetHeight() / 2 and 'before' or 'after'
+                    end
+                    local fits = true
+                    for _, key in ipairs(drag.keys) do
+                        if tree.sd.canDrop and not tree.sd.canDrop(key == drag.key and drag.data or { key = key }, row.data, position) then
+                            fits = false
+                            break
+                        end
+                    end
+                    if fits then
+                        return row, row.data.key, position
+                    end
+                end
+            end
+        end,
+        ---@param drag table
+        ---@param row? KajiGUITreeRow
+        mark = function(drag, row)
+            for _, r in ipairs(activeRows) do
+                r.dropFill:Hide()
+            end
+            if not row then return end
 
-    local function StepDrag()
-        local drag = tree.drag
-        local x, y = GetCursorPosition()
-        local scale = UIParent:GetEffectiveScale()
-        ghost:ClearAllPoints()
-        ghost:SetPoint('LEFT', UIParent, 'BOTTOMLEFT', x / scale + 12, y / scale)
-
-        local row, target, position = FindDropTarget(drag)
-        drag.target, drag.position = target, position
-        ShowDropMark(drag, row)
-    end
-
-    dragFrame:SetScript('OnEvent', function(_, _, button)
-        if button ~= 'LeftButton' then return end
-        local drag = StopDrag()
-        if drag and drag.target then tree.sd.onMove(drag.keys, drag.target, drag.position) end
-    end)
-
-    ghost:SetScript('OnKeyDown', function(self, key)
-        self:SetPropagateKeyboardInput(key ~= 'ESCAPE')
-        if key == 'ESCAPE' then StopDrag() end
-    end)
+            if drag.position == 'into' then
+                local accent = theme.accent
+                row.dropFill:ClearAllPoints()
+                row.dropFill:NCSetPoint('TOPLEFT', row.iconBorder, 'TOPRIGHT', 2, 0)
+                row.dropFill:NCSetPoint('BOTTOMRIGHT', row, 'BOTTOMRIGHT', -1, 1)
+                row.dropFill:SetColorTexture(accent[1], accent[2], accent[3], 0.2)
+                row.dropFill:Show()
+                return
+            end
+            dragger:ShowLine(row, drag.position, ROW_GAP, row.bg)
+        end,
+        ---@param row KajiGUITreeRow
+        canOpen = function(row)
+            return row.data.isGroup and not row.data.expanded and (row.data.childCount or 0) > 0
+        end,
+        ---@param row KajiGUITreeRow
+        open = function(row) tree:ToggleExpanded(row.data.key, true) end,
+        onDrop = function(drag) tree.sd.onMove(drag.keys, drag.target, drag.position) end,
+        onChange = function()
+            for _, row in ipairs(activeRows) do
+                ApplyRowState(row)
+            end
+        end,
+    })
 
     ---@param row KajiGUITreeRow
     function BeginDrag(row)
-        EndRename(false)
-        -- A row of a multi selection carries the whole selection.
+        renameBox:End(false)
+        -- A row of a multi selection carries the whole selection
         local keys = { row.data.key }
         if tree.picked[row.data.key] then
             local picked = tree:GetPicked()
-            if #picked > 1 then keys = picked end
+            if #picked > 1 then
+                keys = picked
+            end
         end
         local moving = {}
-        for _, key in ipairs(keys) do moving[key] = true end
-        tree.drag = { key = row.data.key, data = row.data, keys = keys, moving = moving }
-
-        ghost:SetBackdropColor(theme.bgMedium[1], theme.bgMedium[2], theme.bgMedium[3], 0.95)
-        ghost:SetBackdropBorderColor(theme.accent[1], theme.accent[2], theme.accent[3], 1)
-        ghost:NCSetWidth(row:GetWidth())
-        ghostIcon:SetTexture(row.data.icon or Core.QuestionMarkTexture)
-        gui:ApplyFont(ghostLabel, 'normal')
-        ghostLabel:SetText(#keys > 1 and format(L['%d Displays'], #keys) or row.data.text or '')
-        ghostLabel:SetTextColor(theme.textPrimary[1], theme.textPrimary[2], theme.textPrimary[3], 1)
-        ghost:Show()
-        if not InCombatLockdown() then ghost:EnableKeyboard(true) end -- keyboard capture is protected in combat
-
-        for _, r in ipairs(activeRows) do ApplyRowState(r) end
-        dragFrame:RegisterEvent('GLOBAL_MOUSE_UP')
-        dragFrame:SetScript('OnUpdate', StepDrag)
-        StepDrag()
+        for _, key in ipairs(keys) do
+            moving[key] = true
+        end
+        dragger:Begin({ key = row.data.key, data = row.data, keys = keys, moving = moving }, row, {
+            icon = row.data.icon or Core.QuestionMarkTexture,
+            text = #keys > 1 and format(L['%d Displays'], #keys) or row.data.text or '',
+        })
     end
 
     -- Column contract --
@@ -982,10 +851,10 @@ local function CreateTree(gui, parent, opts)
     ---@param sd table
     ---@return table leaves
     function tree:SetConfig(sd)
-        if self.drag then
-            StopDrag()
+        if dragger.state then
+            dragger:Stop()
         end
-        -- every page with a tree shares this one column, so another page's search and picks don't come along
+        -- Every tree page shares this column, so another page's search and picks stay behind
         if self.sd ~= sd then
             wipe(self.picked)
             wipe(self.anims)
@@ -1021,10 +890,11 @@ local function CreateTree(gui, parent, opts)
         end
         AnchorTop(scrollbarVisible)
 
-        -- the search restyles itself, the panel follows the theme on every page that shows the column
+        -- The search restyles itself, the panel follows the theme on every page showing the column
         RestylePanel()
         self:Render()
-        C_Timer.After(0, UpdateScrollbar) -- the column has no size yet on its first show
+        -- The column has no size yet on its first show
+        After(0, UpdateScrollbar)
         return self.leaves
     end
 
@@ -1042,9 +912,9 @@ local function CreateTree(gui, parent, opts)
     end
 
     ---@param key string?
-    ---@param animate? boolean crossfade, for a click; a page opening on its remembered row snaps, as MiniSidebar's
+    ---@param animate? boolean Crossfade, for a click
     function tree:SetSelected(key, animate)
-        -- Selected from outside (a new or duplicated display): the old multi selection goes.
+        -- Selected from outside, as a new or duplicated display, so the old multi selection goes
         if not (key and self.picked[key]) then
             wipe(self.picked)
             if key then
@@ -1055,18 +925,22 @@ local function CreateTree(gui, parent, opts)
         for _, row in ipairs(activeRows) do
             ApplyRowState(row, not animate)
         end
-        if self.sd and self.sd.onSelectionChanged then self.sd.onSelectionChanged(key) end
+        if self.sd and self.sd.onSelectionChanged then
+            self.sd.onSelectionChanged(key)
+        end
     end
 
     ---@param key string
-    ---@param keepPicked boolean? leave the multi selection alone, when it only moves the shown display
+    ---@param keepPicked boolean? Leave the multi selection, when it only moves the shown display
     function tree:Select(key, keepPicked)
         if not keepPicked then
             wipe(self.picked)
-            if self.rowKeys[key] then self.picked[key] = true end
+            if self.rowKeys[key] then
+                self.picked[key] = true
+            end
         end
         self:SetSelected(key, true)
-        -- a page without a general row deselects to nothing and its content has to follow
+        -- A page without a general row deselects to nothing and its content has to follow
         if key == nil then
             onSelect(nil, nil)
             return
@@ -1081,7 +955,7 @@ local function CreateTree(gui, parent, opts)
 
     function tree:GetSelected() return self.selected end
 
-    ---Every selected display, top to bottom as drawn.
+    ---Every selected display, top to bottom as drawn
     ---@return string[]
     function tree:GetPicked()
         local list, listed = {}, {}
@@ -1091,13 +965,16 @@ local function CreateTree(gui, parent, opts)
                 listed[key] = true
             end
         end
+        -- Then those inside a collapsed group
         for key in pairs(self.picked) do
-            if not listed[key] then list[#list + 1] = key end -- inside a collapsed group
+            if not listed[key] then
+                list[#list + 1] = key
+            end
         end
         return list
     end
 
-    ---Ctrl click: add or remove one row; removing the shown display shows another picked one.
+    ---Ctrl click adds or removes one row, removing the shown display shows another picked one
     ---@param key string
     function tree:TogglePick(key)
         local picked = self.picked
@@ -1124,19 +1001,25 @@ local function CreateTree(gui, parent, opts)
         end
     end
 
-    ---Shift click: everything drawn between the shown display and this row.
+    ---Shift click picks everything drawn between the shown display and this row
     ---@param anchor string
     ---@param key string
     function tree:PickRange(anchor, key)
         local from, to
         for index, rowKey in ipairs(self.order) do
-            if rowKey == anchor then from = index end
-            if rowKey == key then to = index end
+            if rowKey == anchor then
+                from = index
+            end
+            if rowKey == key then
+                to = index
+            end
         end
-        if not (from and to) then return self:TogglePick(key) end
+        if not (from and to) then
+            return self:TogglePick(key)
+        end
 
         wipe(self.picked)
-        for index = mmin(from, to), mmax(from, to) do
+        for index = min(from, to), max(from, to) do
             self.picked[self.order[index]] = true
         end
         for _, row in ipairs(activeRows) do
@@ -1147,7 +1030,11 @@ local function CreateTree(gui, parent, opts)
         end
     end
 
+    gui.RegisterCallback(tree, 'ThemeChanged', function()
+        RestylePanel()
+        -- Drawn again from the last content, so every row takes the new colors
+        tree:Render(true)
+    end)
+
     return tree
 end
-
-Kaji.CreateItemTree = CreateTree

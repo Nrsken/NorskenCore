@@ -24,3 +24,21 @@
 ---@field MySpecialization fun(): integer|nil, LibSpecializationRole|nil, LibSpecializationPosition|nil, string|nil
 ---@field RequestGroupSpecialization fun()
 ---@field RequestGuildSpecialization fun()
+
+-- CallbackHandler-1.0 --
+
+-- What New hands back, the one who fires
+---@class CallbackHandler.Registry
+---@field events table<string, table>
+---@field OnUsed? fun(registry: CallbackHandler.Registry, target: table, event: string)
+---@field OnUnused? fun(registry: CallbackHandler.Registry, target: table, event: string)
+---@field Fire fun(self: CallbackHandler.Registry, event: string, ...: any)
+
+-- What New puts on its target, called with a dot and the listener as the owner
+---@class CallbackHandler.Target
+---@field RegisterCallback fun(owner: table|string, event: string, handler?: string|function, arg?: any)
+---@field UnregisterCallback fun(owner: table|string, event: string)
+---@field UnregisterAllCallbacks fun(...: table|string)
+
+---@class CallbackHandler-1.0
+---@field New fun(self: CallbackHandler-1.0, target: table, registerName?: string, unregisterName?: string, unregisterAllName?: string|false): CallbackHandler.Registry

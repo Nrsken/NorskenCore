@@ -1,34 +1,3 @@
---[[
-# Button
-
-* A themed button with an optional icon and tooltip.
-
-## Examples
-
-    row:Button('Apply', {
-        width = 0.5,
-        callback = function() Apply() end,
-    })
-    GUI:CreateButton(parent, 'Select', { width = 110, image = iconID, callback = fn })
-
-Pass `selected` (or call `SetSelected`) for a latched toggle. `selectionStyle` picks which
-channel carries the latch: `"fill"` (the default) rests the button on the theme's selection
-tint and keeps the label accent-colored throughout, `"text"` leaves the fill alone and moves
-the accent onto the label, which rests on `textPrimary` while unlatched, and `"both"` runs
-the two together. `"text"` is the convention skinned Blizzard frames follow, so it is the
-one to pick for a button sitting among them.
-
-Hover is signalled by the border in every style, so it never collides with the latch. A
-button with no latch at all - a plain action - can take `hoverLabel` instead, which accents
-the label on hover the way a skinned Blizzard button does.
-
-`backgroundImage` fills the button with art instead of stretching it: the source is
-scaled to cover the button and the overflowing axis is trimmed, so the art keeps its
-aspect ratio and the button acts as a mask. Give `backgroundImageAspect` when the
-source is not square.
-
---]]
-
 ---@class NorskenCore
 local Core = select(2, ...)
 ---@class Kaji
@@ -36,46 +5,49 @@ local Kaji = Core.Kaji
 ---@class KajiGUIInstanceMixin
 local InstanceMixin = Kaji.InstanceMixin
 local Animations = Core.Animations
-local safecall = Kaji.safecall
 local L = Core.L
+
+--[[
+# Button
+
+A themed button with an optional icon, tooltip, latch and background art
+
+## Example
+
+row:Button(L['Apply'], {
+    callback = Apply,
+    tooltip = L['Apply the changes'],
+    height = 24,
+    image = iconPath,
+    imageAtlas = 'common-icon-forwardarrow', -- In place of image
+    imageSize = 16,
+    imageRotation = 0,
+    imageColor = { 1, 1, 1, 1 },
+    bgColor = theme.bgMedium,
+    bgAlpha = 0.9,
+    accentColor = theme.accent,
+    selected = false,
+    selectionStyle = 'fill', -- 'fill', 'text' or 'both'
+    bare = false, -- No fill or edge, the image alone
+    fontSize = 'normal', -- 'small', 'normal', 'medium', 'large' or a number
+})
+
+gui:CreateButton(parent, L['Apply'], { width = 120, callback = Apply }) -- Outside a row, in pixels
+]]
 
 local issecretvalue = issecretvalue
 local CreateFrame = CreateFrame
+local max = math.max
 local Mixin = Mixin
+local type = type
 
-local WIDGET_TYPE = "Button"
+local WIDGET_TYPE = 'Button'
 local ICON_TEXT_GAP = 6
-local BUTTON_GLOW_REACH = 8 -- the small glow
 
----@class KajiGUIButtonMixin : Button, BackdropTemplate
----@field gui KajiGUIInstance
----@field icon Texture
----@field text FontString
----@field _callback? fun()
----@field _tooltipTitle? string see Kaji.SetTooltip
----@field _tooltipText? string see Kaji.SetTooltip
----@field _tooltipContent? fun(tooltip: GameTooltip, frame: Frame) see Kaji.SetTooltip
----@field _bgColor number[]
----@field _accentColor number[]
----@field _bgAlpha number resting fill opacity
----@field _selectionStyle "fill"|"text"|"both"
----@field _hoverLabel boolean
----@field _bare boolean no fill or edge, the image alone (accent on hover)
----@field _hovered boolean
----@field _glow Texture hover glow (Kaji.CreateFrameGlow)
----@field _glowHost Frame one level under the button, holding the glow
----@field _selected boolean
----@field _hasIcon boolean
----@field bgImage Texture
----@field _hasBackgroundImage boolean
----@field _backgroundAspect number source width/height, for the cover crop
----@field _imageColor? number[] icon tint; may be a live theme color table
----@field _iconSize number
----@field _iconSpan number
----@field _iconYOffset number
----@field _animateBorder fun(isHover: boolean)
----@field _syncBorder fun(r: number, g: number, b: number, a?: number)
+---@class KajiGUIButtonMixin
 local ButtonMixin = {}
+
+-- Content --
 
 ---@param newLabel string
 function ButtonMixin:SetLabel(newLabel)
@@ -101,8 +73,8 @@ function ButtonMixin:SetBackgroundImage(newImage, aspect)
     self:UpdateBackgroundCrop()
 end
 
----Cover fit: the source is scaled until it fills the button, then the axis that
----overflows is trimmed off centre - the button masks the art rather than stretching it.
+---Scales the art until it covers the button and trims the axis that overflows, so the
+---button masks the art rather than stretching it
 function ButtonMixin:UpdateBackgroundCrop()
     if not self._hasBackgroundImage then return end
 
@@ -126,6 +98,8 @@ function ButtonMixin:UpdateBackgroundCrop()
     self.bgImage:SetTexCoord(left, right, top, bottom)
 end
 
+-- State --
+
 ---@param enabled boolean
 function ButtonMixin:SetEnabled(enabled)
     if not enabled then
@@ -137,7 +111,7 @@ function ButtonMixin:SetEnabled(enabled)
     else
         self:Disable()
     end
-    self:SetAlpha(enabled and 1 or 0.5)
+    self:SetAlpha(enabled and 1 or self.gui.theme.disabledAlpha)
     self:EnableMouse(enabled)
 end
 
@@ -146,13 +120,13 @@ function ButtonMixin:SetCallback(newCallback)
     self._callback = newCallback
 end
 
----Resting fill: the selection tint while latched, the caller's background otherwise. Only
----the "text" style opts out, having handed the latch to the label instead.
+---Rests on the selection tint while latched and the caller's background otherwise, but the
+---text style keeps the caller's, having handed the latch to the label
 function ButtonMixin:ApplyRestingColor()
     local spec = self._kajiBackdrop
     if not spec then return end
 
-    if self._selected and self._selectionStyle ~= "text" then
+    if self._selected and self._selectionStyle ~= 'text' then
         spec.bg, spec.bgAlpha = self._accentColor, 0.25
     else
         spec.bg, spec.bgAlpha = self._bgColor, self._bgAlpha
@@ -161,7 +135,7 @@ function ButtonMixin:ApplyRestingColor()
     Kaji.RefreshBackdrop(self)
 
     -- RefreshBackdrop repaints the edge as well, which would drop the accent border on a
-    -- click. The animator owns that edge, so hand it back and keep its tracked color in step.
+    -- click. The animator owns that edge, so hand it back and keep its tracked color in step
     if self._hovered then
         local accent = self._accentColor
         self._syncBorder(accent[1], accent[2], accent[3], accent[4] or 1)
@@ -169,21 +143,16 @@ function ButtonMixin:ApplyRestingColor()
     end
 end
 
----The accent marks the latch, or the hover for a `hoverLabel` button that has no latch to
----mark. Only the "fill" style opts out, keeping the accent throughout because there the
----background carries the state on its own.
+---The accent marks the latch, the fill style keeps it as its background carries the state
 function ButtonMixin:ApplyLabelColor()
-    local accented = self._selectionStyle == "fill"
-        or self._selected
-        or (self._hoverLabel and self._hovered)
+    local accented = self._selectionStyle == 'fill' or self._selected
 
     local color = accented and self._accentColor or self.gui.theme.textPrimary
     self.text:SetTextColor(color[1], color[2], color[3], (color[4] or 1) * (self._labelAlpha or 1))
 end
 
----Fade the label without fading the fill, for a button that stays clickable while the value it
----carries is empty. It rides the label color because SetTextColor's alpha overrides SetAlpha on a
----FontString, so a plain SetAlpha would be dropped by the next hover.
+---Fades the label but not the fill, for a clickable button whose value is empty. It rides
+---the label color as a plain SetAlpha would be dropped by the next SetTextColor
 ---@param alpha number
 function ButtonMixin:SetLabelAlpha(alpha)
     self._labelAlpha = alpha
@@ -202,39 +171,47 @@ function ButtonMixin:IsSelected()
     return self._selected == true
 end
 
+-- Tooltip --
+
 ---@param newTooltip string
 ---@param text? string the body line under the title, left as is when omitted
 function ButtonMixin:SetTooltip(newTooltip, text)
     self._tooltipTitle = newTooltip
-    if text then self._tooltipText = text end
+    if text then
+        self._tooltipText = text
+    end
 end
 
----A filler writes the whole tooltip itself - header included - for content a plain
----string cannot carry, such as per-line colors. It supersedes the title.
----@param filler? fun(tooltip: GameTooltip, frame: Frame) see Kaji.SetTooltip
+---A filler writes the whole tooltip itself, title included, for what a plain string
+---can't carry like per-line colors
+---@param filler? fun(tooltip: GameTooltip, frame: Frame) see gui:SetTooltip
 function ButtonMixin:SetTooltipContent(filler)
     self._tooltipContent = filler
 end
 
----The icon/text block is centred against the button's width, final only once the row resolved it
+-- Layout --
+
+---Centers the content once the row has resolved the button's width
 function ButtonMixin:OnLayout()
     self:LayoutContent()
     self:UpdateBackgroundCrop()
 end
 
----Centres the icon and text as one block. Re-run on resize and whenever either changes.
+---Centers the icon and text as one block, again on resize and whenever either changes
 function ButtonMixin:LayoutContent()
-    local text = self.text:GetText() or ""
-    local hasText = text ~= ""
+    local text = self.text:GetText() or ''
+    local hasText = text ~= ''
 
     if not self._hasIcon then
         self.text:ClearAllPoints()
-        self.text:NCSetPoint("CENTER")
+        self.text:NCSetPoint('CENTER')
         return
     end
 
     local span = self.text:GetStringWidth() + self._iconSize
-    if hasText then span = span + ICON_TEXT_GAP end
+    if hasText then
+        span = span + ICON_TEXT_GAP
+    end
     self._iconSpan = hasText and span or self._iconSize
 
     local width = self:GetWidth()
@@ -243,8 +220,8 @@ function ButtonMixin:LayoutContent()
 
     self.icon:ClearAllPoints()
 
-    -- Since we use the same button widget for anchors nudges and secret elements can taint the button,
-    -- we need to handle the positioning differently when the width is considered secret.
+    -- Anchors nudges use this button and secrets can taint it, so a secret width
+    -- centers the icon instead of measuring from the left
     if secret then
         self.icon:NCSetPoint('CENTER', self, 'CENTER', (self._iconSize - self._iconSpan) / 2, self._iconYOffset)
     else
@@ -253,9 +230,11 @@ function ButtonMixin:LayoutContent()
 
     self.text:ClearAllPoints()
     if hasText then
-        self.text:NCSetPoint("LEFT", self.icon, "RIGHT", ICON_TEXT_GAP, 0)
+        self.text:NCSetPoint('LEFT', self.icon, 'RIGHT', ICON_TEXT_GAP, 0)
     end
 end
+
+-- Colors --
 
 function ButtonMixin:UpdateColors()
     local theme = self.gui.theme
@@ -266,16 +245,16 @@ function ButtonMixin:UpdateColors()
             theme.accent[1], theme.accent[2], theme.accent[3], theme.accent[4] or 1
     end
 
-    -- The hover animator rests on the border color, so reseat it after a palette change.
+    -- The hover animator rests on the border color, so reseat it after a palette change
     self._syncBorder(theme.widgetBorder[1], theme.widgetBorder[2], theme.widgetBorder[3], theme.widgetBorder[4] or 1)
 
-    -- Both read the accent above, and the fill has to land after the reseat so a button
-    -- repainted mid-hover keeps its accent edge.
+    -- Both read the accent above and the fill has to land after the reseat, so a button
+    -- repainted mid-hover keeps its accent edge
     self:ApplyRestingColor()
     self:ApplyLabelColor()
 
-    -- Re-tinted here rather than only on acquire: callers hand us a live theme table
-    -- (theme.accent for the Anchors nudge arrows), whose contents change under us.
+    -- Tinted here and not only on acquire, as a caller can hand us a live theme table
+    -- like theme.accent, whose contents change under us
     if self._hasIcon then
         local color = self._imageColor
         if color then
@@ -286,20 +265,22 @@ function ButtonMixin:UpdateColors()
     end
 end
 
+-- Pool --
+
 ---@param parent Frame
 ---@param buttonText? string
 ---@param config table
 function ButtonMixin:OnAcquire(parent, buttonText, config)
     local theme = self.gui.theme
-    local text = buttonText or L["Button"]
+    local text = buttonText or L['Button']
     local image = config.image
     local atlas = config.imageAtlas
     local imageSize = config.imageSize or 16
 
     self:SetParent(parent)
     self:ClearAllPoints()
-    -- Reparenting resets the button's level; keep the glow host one under it.
-    self._glowHost:SetFrameLevel(math.max(self:GetFrameLevel() - 1, 0))
+    -- Reparenting resets the button's level, so keep the glow host one under it
+    self._glowHost:SetFrameLevel(max(self:GetFrameLevel() - 1, 0))
     self:NCSetHeight(config.height or 24)
     self:NCSetWidth(config.width or 120)
     self.explicitHeight = config.height and true or nil
@@ -307,10 +288,9 @@ function ButtonMixin:OnAcquire(parent, buttonText, config)
     self._bgColor = config.bgColor or theme.bgMedium
     self._bare = config.bare == true
     self._bgAlpha = self._bare and 0 or (config.bgAlpha or 0.9)
-    self._selectionStyle = config.selectionStyle or "fill"
-    self._hoverLabel = config.hoverLabel == true
+    self._selectionStyle = config.selectionStyle or 'fill'
 
-    self.gui:ApplyFont(self.text, config.fontSize or "normal")
+    self.gui:ApplyFont(self.text, config.fontSize or 'normal')
 
     local source = config.accentColor or theme.accent
     local accent = self._accentColor
@@ -318,26 +298,22 @@ function ButtonMixin:OnAcquire(parent, buttonText, config)
     self._accentOverride = config.accentColor ~= nil
 
     self._selected = config.selected == true
-    self._labelAlpha = config.labelAlpha
     self._callback = config.callback
     self._hasIcon = image ~= nil or atlas ~= nil
     self._imageColor = config.imageColor
     self._iconSize = imageSize
     self._iconYOffset = config.yOffset or 0
 
-    -- A button's tooltip is a bare title above the button, not a labelled body.
-    --Kaji.SetTooltip(self, self.gui, config.tooltip, nil, { anchor = "ANCHOR_TOP", x = 0, y = 4 })
-
-    -- The "Default: x" line is only meaningful for a cvar-backed checkbox.
+    -- Only the body text, the default value line is for cvar checkboxes
     local spec = config.tooltip
-    if type(spec) == "table" then
+    if type(spec) == 'table' then
         spec = { text = spec.text }
     end
-    Kaji.SetTooltip(self, self.gui, buttonText, spec)
+    self.gui:SetTooltip(self, buttonText, spec)
 
-    self._kajiBackdrop = { bg = self._bgColor, bgAlpha = self._bgAlpha, border = "widgetBorder", borderAlpha = self._bare and 0 or 1 }
+    self._kajiBackdrop = { bg = self._bgColor, bgAlpha = self._bgAlpha, border = 'widgetBorder', borderAlpha = self._bare and 0 or 1 }
 
-    -- The icon always exists; only its content and visibility change between uses.
+    -- The icon always exists, only its content and visibility change between uses
     self.icon:SetShown(self._hasIcon)
     if self._hasIcon then
         self.icon:NCSetSize(imageSize, imageSize)
@@ -347,21 +323,11 @@ function ButtonMixin:OnAcquire(parent, buttonText, config)
             self.icon:SetTexture(image)
         end
 
-        -- Rotation blurs on the pixel grid unless snapping is released first.
+        -- Rotation blurs on the pixel grid unless snapping is released first
         local rotation = config.imageRotation or 0
         self.icon:SetTexelSnappingBias(rotation ~= 0 and 0 or 1)
         self.icon:SetSnapToPixelGrid(rotation == 0)
         self.icon:SetRotation(rotation)
-    end
-
-    local background = config.backgroundImage
-    self:SetBackgroundImage(background, config.backgroundImageAspect)
-    if background then
-        local color = config.backgroundImageColor
-        if color then
-            self.bgImage:SetVertexColor(color[1], color[2], color[3], color[4] or 1)
-        end
-        self.bgImage:SetAlpha(config.backgroundImageAlpha or 1)
     end
 
     self.text:SetText(text)
@@ -379,8 +345,7 @@ function ButtonMixin:OnRelease()
     self._labelAlpha = nil
     self._accentOverride = nil
     self._selected = false
-    self._selectionStyle = "fill"
-    self._hoverLabel = false
+    self._selectionStyle = 'fill'
     self._bare = false
     self._hovered = false
     self._glow:Hide()
@@ -394,88 +359,63 @@ function ButtonMixin:OnRelease()
     self.bgImage:SetAlpha(1)
     self.bgImage:SetDesaturated(false)
     Kaji.ClearTooltip(self)
-    self.text:SetText("")
+    self.text:SetText('')
     self.text:SetAlpha(1)
     self.icon:SetRotation(0)
     self.icon:SetVertexColor(1, 1, 1, 1)
     self.icon:SetDesaturated(false)
     self.icon:SetAlpha(1)
-    -- SetAtlas writes texcoords that SetTexture would not clear for the next occupant.
+    -- SetAtlas writes texcoords that SetTexture would not clear for the next occupant
     self.icon:SetTexCoord(0, 1, 0, 1)
     self.icon:Hide()
     self.explicitHeight = nil
 end
 
----@class KajiGUIButton : KajiGUIButtonMixin
-
----@class KajiGUIButtonConfig
----@field tooltip? string
----@field callback? fun()
----@field image? string|number
----@field imageAtlas? string atlas name for the icon, in place of `image`
----@field imageSize? number
----@field imageRotation? number radians; releases pixel snapping so the rotated texture stays crisp
----@field imageColor? number[] vertex color applied to the image
----@field backgroundImage? string|number art that fills the button, cover-cropped to its rect
----@field backgroundImageAspect? number source width/height (default 1)
----@field backgroundImageAlpha? number opacity of the fill (default 1)
----@field backgroundImageColor? number[] vertex color applied to the fill
----@field width? number pixel width (default 120)
----@field height? number pixel height (default 24)
----@field bgColor? number[]
----@field bgAlpha? number resting fill opacity, overriding the default 0.9
----@field accentColor? number[] per-widget accent, overriding the theme's
----@field selected? boolean latch the button; selectionStyle decides how that reads
----@field selectionStyle? "fill"|"text"|"both" latched look: a tinted fill, an accent label, or the two together (default "fill")
----@field hoverLabel? boolean accent the label on hover; for a "text" button with no latch to mark
----@field bare? boolean no fill and no edge, the image alone, tinted with the accent on hover
----@field labelAlpha? number label opacity, multiplied into the label color (default 1)
----@field fontSize? "small"|"normal"|"medium"|"large"|number label font size, "normal" by default
-
 Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
     local theme = gui.theme
-    local button = CreateFrame("Button", nil, gui._poolHost, "BackdropTemplate") --[[@as KajiGUIButton]]
+    ---@type KajiGUIButton
+    local button = CreateFrame('Button', nil, gui._poolHost, 'BackdropTemplate')
     button.gui = gui
-    Kaji.SetBackdrop(button, gui, { bg = "bgMedium", bgAlpha = 0.9, border = "widgetBorder", borderAlpha = 1 })
+    gui:SetBackdrop(button, { bg = 'bgMedium', bgAlpha = 0.9, border = 'widgetBorder', borderAlpha = 1 })
 
     -- Above the backdrop's fill (BACKGROUND, sublevel 0) but below its edge, which
-    -- BackdropTemplate draws on BORDER - so the border survives an opaque fill.
-    local bgImage = button:CreateTexture(nil, "BACKGROUND", nil, 1)
+    -- BackdropTemplate draws on BORDER, so the border survives an opaque fill
+    local bgImage = button:CreateTexture(nil, 'BACKGROUND', nil, 1)
     bgImage:SetAllPoints(button)
     bgImage:Hide()
     button.bgImage = bgImage
 
-    local icon = button:CreateTexture(nil, "ARTWORK")
+    local icon = button:CreateTexture(nil, 'ARTWORK')
     icon:Hide()
     button.icon = icon
 
-    local text = button:CreateFontString(nil, "OVERLAY")
-    gui:ApplyFont(text, "normal")
+    local text = button:CreateFontString(nil, 'OVERLAY')
+    gui:ApplyFont(text, 'normal')
     button.text = text
 
     Mixin(button, ButtonMixin)
 
-    -- Button-owned copy: the hover animator holds this table, so OnAcquire writes into it.
+    -- The hover animator holds this table, so OnAcquire writes into it
     button._accentColor = { theme.accent[1], theme.accent[2], theme.accent[3], theme.accent[4] or 1 }
 
-    -- One level under the button so its fill covers the glow and packed neighbours stay clean.
-    local glowHost = CreateFrame("Frame", nil, button)
+    -- One level under the button so its fill covers the glow and packed neighbors stay clean
+    local glowHost = CreateFrame('Frame', nil, button)
     glowHost:SetAllPoints()
     glowHost:EnableMouse(false)
     button._glowHost = glowHost
-    button._glow = Kaji.CreateFrameGlow(button, gui, BUTTON_GLOW_REACH, glowHost)
+    button._glow = gui:CreateFrameGlow(button, gui.theme.glowReach, glowHost)
 
     button._animateBorder, button._syncBorder = Animations:CreateHoverColorAnimator(button,
         function(r, g, b, a) button:SetBackdropBorderColor(r, g, b, a) end,
         theme.widgetBorder, button._accentColor, theme.animDuration)
 
     -- Every script is set once here and reads state from fields, so a recycled button
-    -- never carries a previous caller's callback or stacks a second handler.
-    button:SetScript("OnSizeChanged", function(self)
+    -- never carries a previous caller's callback or stacks a second handler
+    button:SetScript('OnSizeChanged', function(self)
         self:LayoutContent()
         self:UpdateBackgroundCrop()
     end)
-    button:SetScript("OnEnter", function(self)
+    button:SetScript('OnEnter', function(self)
         if self._bare then
             local accent = self._accentColor
             self.icon:SetVertexColor(accent[1], accent[2], accent[3], 1)
@@ -483,12 +423,12 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
             return
         end
         self._hovered = true
-        Kaji.SetFrameGlow(self._glow, self.gui, Kaji.GLOW_HOVER, self._accentColor)
+        self.gui:SetFrameGlow(self._glow, Kaji.GLOW_HOVER, self._accentColor)
         self._animateBorder(true)
         self:ApplyLabelColor()
         Kaji.ShowTooltip(self)
     end)
-    button:SetScript("OnLeave", function(self)
+    button:SetScript('OnLeave', function(self)
         if self._bare then
             local color = self._imageColor or { 1, 1, 1, 1 }
             self.icon:SetVertexColor(color[1], color[2], color[3], color[4] or 1)
@@ -496,26 +436,28 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
             return
         end
         self._hovered = false
-        Kaji.SetFrameGlow(self._glow, self.gui, 0)
+        self.gui:SetFrameGlow(self._glow, 0)
         self._animateBorder(false)
         self:ApplyRestingColor()
         self:ApplyLabelColor()
         Kaji.HideTooltip()
     end)
-    button:SetScript("OnMouseDown", function(self)
+    button:SetScript('OnMouseDown', function(self)
         if self._bare then return end
         local selected = self.gui.theme.selectedBg
         self:SetBackdropColor(selected[1], selected[2], selected[3], selected[4])
     end)
-    button:SetScript("OnMouseUp", function(self)
+    button:SetScript('OnMouseUp', function(self)
         self:ApplyRestingColor()
     end)
-    button:SetScript("OnClick", function(self)
-        safecall(self._callback)
+    button:SetScript('OnClick', function(self)
+        Core:SafeCall(self._callback)
     end)
 
     return button
 end)
+
+-- Create --
 
 ---@param parent Frame
 ---@param buttonText? string

@@ -76,6 +76,14 @@ local gridFader
 local BuildGridLines
 -- From the bottom left
 local gridLinesX, gridLinesY = {}, {}
+local events = Core:EmbedEvents({})
+
+local function OnPixelScaleChanged()
+    if not Anchors.isActive then return end
+
+    BuildGridLines()
+    Anchors:OnExternalPositionChange()
+end
 
 local function CreateGrid()
     if gridFrame then return end
@@ -85,15 +93,7 @@ local function CreateGrid()
     gridFrame:SetAllPoints(UIParent)
     gridFrame.lines = {}
 
-    gridFrame:RegisterEvent('UI_SCALE_CHANGED')
-    gridFrame:RegisterEvent('DISPLAY_SIZE_CHANGED')
-    gridFrame:SetScript('OnEvent', function()
-        if not Anchors.isActive then return end
-
-        BuildGridLines()
-        Anchors:OnExternalPositionChange()
-    end)
-
+    events:RegisterMessage('NRSKNUI_PIXEL_SCALE_CHANGED', OnPixelScaleChanged)
     gridFrame:Hide()
     gridFader = CreateFader(gridFrame)
 end
@@ -542,6 +542,9 @@ function Anchors:Nudge(deltaX, deltaY)
     local frame = entry and not entry.locked and GetEntryFrame(entry)
     if not frame then return end
 
+    if entry.fixedX then
+        deltaX = 0
+    end
     local step = Pixel.GetStep(frame)
     local x, y = self:GetOffsets(Anchors.selectedKey)
     self:SetOffsets(Anchors.selectedKey, Pixel.StepOffset(x, deltaX, step), Pixel.StepOffset(y, deltaY, step))

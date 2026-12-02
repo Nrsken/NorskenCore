@@ -2,6 +2,7 @@
     xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:schemaLocation='http://www.blizzard.com/wow/ui/ ..\FrameXML\UI.xsd'>
 
     <Script file='Init.lua' />
+    <Script file='UnitEvents.lua' />
     <Script file='Pixel.lua' />
     <Script file='..\Animations\Kaji.lua' />
     <Script file='..\Animations\Presets.lua' />
@@ -40,7 +41,6 @@
     <Script file='..\Auras\Templates.lua' />
     <Script file='..\Auras\Look.lua' />
     <Script file='..\Auras\Display.lua' />
-    <Script file='Dialog.lua' />
     <Script file='LoadConditions.lua' />
     <Script file='PreviewManager.lua' />
     <Script file='..\Anchors\Anchors.lua' />

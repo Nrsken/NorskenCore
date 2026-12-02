@@ -4,9 +4,8 @@ local Core = _G.NorskenCore
 local Sounds = {}
 Core.GUISounds = Sounds
 local L = Core.L
-local Theme = Core.Kaji.DEFAULT_THEME
-local rowH = Theme.rowHeight
-local rowHL = Theme.rowHeightLast
+local ROW_HEIGHT_LAST = Core.Kaji.ROW_HEIGHT_LAST
+local ROW_HEIGHT = Core.Kaji.ROW_HEIGHT
 
 local CHANNEL_LABELS = {
     Master = L['Master'],
@@ -34,7 +33,7 @@ local CHANNEL_OPTIONS = Core.ChoiceOptions(Core.SOUND_CHANNELS, CHANNEL_LABELS)
 function Sounds.SoundRow(card, config)
     local db, soundKey, channelKey = config.db, config.soundKey, config.channelKey
     local mixed = config.mixed
-    local row = card:Row(config.last and rowHL or rowH, config.last and 0 or nil)
+    local row = card:Row(config.last and ROW_HEIGHT_LAST or ROW_HEIGHT, config.last and 0 or nil)
 
     row:Dropdown(config.label, {
         width = channelKey and 0.4 or 0.5,

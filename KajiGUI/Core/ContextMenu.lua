@@ -1,91 +1,73 @@
---[[
-# ContextMenu
-
-* A simple context menu that can be opened at the cursor with a list of entries. Each entry can be a clickable item, a submenu or a divider line.
-
-Every addon's `GUI` object carries it: `addon.GUI:ShowContextMenu(entries)`.
-
-# ContextMenu APIs
-
-A! Opens a context menu at the cursor with the given entries.
-API: GUI:ShowContextMenu(entries)
-* `entries`      - A list of tables, each with the following fields:
-  * `text`       - The text string to display for this entry.
-  * `onClick`    - Optional. A function to call when this entry is clicked.
-  * `submenu`    - Optional. A list of entries opened beside this one on hover; `onClick` is ignored.
-  * `disabled`   - Optional. If true, the entry will be shown as disabled and not clickable.
-  * `divider`    - Optional. If true, this entry will be shown as a divider line instead of a clickable entry.
-
-A! Closes the open context menu, if any.
-API: GUI:CloseContextMenu()
-
-## Example
-
-GUI:ShowContextMenu({
-    { text = 'Rename', onClick = function() Rename(key) end },
-    { text = 'Copy...', submenu = {
-        { text = 'Everything', onClick = function() Copy(key, 'all') end },
-    } },
-    { divider = true },
-    { text = 'Delete', onClick = function() Delete(key) end },
-})
-
---]]
-
 ---@class NorskenCore
 local Core = select(2, ...)
 ---@class Kaji
 local Kaji = Core.Kaji
 ---@class KajiGUIInstanceMixin
 local InstanceMixin = Kaji.InstanceMixin
-local safecall = Kaji.safecall
 
-local RunNextFrame = RunNextFrame
-local CreateFrame = CreateFrame
+--[[
+# ContextMenu
+
+A menu at the cursor of clickable entries, submenus and divider lines, on every addon's GUI
+
+## Example
+
+addon.GUI:ShowContextMenu({
+    { text = L['Rename'], onClick = function() Rename(key) end },
+    { text = L['Copy'], submenu = { { text = L['Everything'], onClick = function() Copy(key) end } } },
+    { divider = true },
+})
+]]
+
 local GetCursorPosition = GetCursorPosition
-local ipairs = ipairs
-local max, min = math.max, math.min
-local pi = math.pi
-
+local RunNextFrame = RunNextFrame
 local UIParent = UIParent
+local ipairs = ipairs
+local max = math.max
+local min = math.min
+local PI = math.pi
 
-local ITEM_HEIGHT = 24
 local DIVIDER_HEIGHT = 1
 local MIN_WIDTH = 180
 local MAX_WIDTH = 350
-local TEXT_INSET = 4
-local DISABLED_ALPHA = 0.4
-local HOVER_BAR_WIDTH = 2
 local ARROW_SIZE = 12
 local CHILD_LEVEL_STEP = 10
 
-local BACKDROP = { bgFile = Core.WhiteTexture, edgeFile = Core.WhiteTexture, edgeSize = 1 }
+-- Panel --
 
----One menu panel; submenus are child panels parented to it, so hiding the root hides them all.
+-- Submenus are child panels parented to it, so hiding the root hides them all
 ---@param gui table
 ---@param parent Frame?
 ---@return table panel
 local function NewPanel(gui, parent)
     local theme = gui.theme
 
-    local frame = CreateFrame('Frame', nil, parent or UIParent, 'BackdropTemplate')
-    frame:SetBackdrop(BACKDROP)
+    local frame, restyleFrame = gui:CreatePopupFrame(parent or UIParent)
     frame:SetFrameStrata('TOOLTIP')
     frame:SetFrameLevel(parent and parent:GetFrameLevel() + CHILD_LEVEL_STEP or 100)
     frame:SetClampedToScreen(true)
-    frame:EnableMouse(true) -- Without this the padding and divider rows are click-through onto whatever sits behind the menu.
+    -- Else the padding and divider rows click through to whatever sits behind the menu
+    frame:EnableMouse(true)
     frame:Hide()
 
     local panel = { frame = frame, items = {} }
-    local restylePopup = Kaji.StylePopup(frame, gui)
 
-    -- Rows read white; only the hovered one takes the accent.
-    local function SetHovered(item, hovered)
-        local c = hovered and theme.accent or theme.textPrimary
-        item.text:SetTextColor(c[1], c[2], c[3], item.disabled and DISABLED_ALPHA or 1)
-        item.arrow:SetVertexColor(c[1], c[2], c[3], item.disabled and DISABLED_ALPHA or 1)
-        item.hover:SetShown(hovered)
-        item.bar:SetShown(hovered)
+    -- SetTextColor's alpha overrides FontString:SetAlpha, so the disabled dim rides on the color
+    local function PaintLabel(item)
+        local l, h = Kaji.RowSelectionProgress(item.button)
+        local ac = theme.accent
+        local r, g, b = gui:HoverColor(theme.textSecondary, h)
+        r, g, b = r + (ac[1] - r) * l, g + (ac[2] - g) * l, b + (ac[3] - b) * l
+        local alpha = item.disabled and theme.disabledAlpha or 1
+        item.text:SetTextColor(r, g, b, alpha)
+        item.arrow:SetVertexColor(r, g, b, alpha)
+    end
+
+    -- The row whose submenu is open stays lit
+    local function AimItem(item, hovered, instant)
+        local open = panel.child ~= nil and panel.child.owner == item
+        gui:SetRowSelection(item.button, open and 1 or 0, hovered and not open and 1 or 0, instant)
+        PaintLabel(item)
     end
 
     frame:SetScript('OnHide', function(self)
@@ -93,25 +75,21 @@ local function NewPanel(gui, parent)
         panel:CloseChild()
     end)
 
-    ---Restyles chrome so an open menu follows a live theme change like every other widget.
+    ---Restyles chrome so an open menu follows a live theme change like every other widget
     function panel:Restyle()
-        frame:SetBackdropColor(theme.bgLight[1], theme.bgLight[2], theme.bgLight[3], theme.bgLight[4])
-        restylePopup()
+        restyleFrame()
         for _, item in ipairs(self.items) do
             if item.divider then
                 item.tex:SetColorTexture(theme.border[1], theme.border[2], theme.border[3], theme.border[4])
             else
-                SetHovered(item, self.child ~= nil and self.child.owner == item)
-                local a = theme.accent
-                item.hover:SetGradient('HORIZONTAL', CreateColor(a[1], a[2], a[3], theme.selectionGlowAlpha), CreateColor(a[1], a[2], a[3], 0))
-                item.bar:SetColorTexture(a[1], a[2], a[3], 1)
-                item.button:SetBackdropBorderColor(theme.accent[1], theme.accent[2], theme.accent[3], 0)
-                item.button:SetBackdropColor(theme.bgMedium[1], theme.bgMedium[2], theme.bgMedium[3], theme.bgMedium[4])
+                local s = item.button.selection
+                gui:SetRowSelection(item.button, s.litTo, s.hoverTo, true)
+                PaintLabel(item)
             end
         end
     end
 
-    ---Acquires (or builds) the frame for row `index`, as a divider or a clickable entry.
+    ---Acquires (or builds) the frame for row index, as a divider or a clickable entry
     ---@param index number
     ---@param divider boolean
     ---@return table item
@@ -123,32 +101,16 @@ local function NewPanel(gui, parent)
             item.tex = frame:CreateTexture(nil, 'ARTWORK')
             item.tex:NCSetHeight(theme.borderSize)
 
-            item.button = CreateFrame('Button', nil, frame, 'BackdropTemplate')
-            item.button:SetBackdrop(BACKDROP)
-            item.button:NCSetHeight(ITEM_HEIGHT)
+            item.button = gui:CreatePopupRow(frame, function() PaintLabel(item) end)
             item.button:SetFrameLevel(frame:GetFrameLevel() + 1)
-
-            item.hover = item.button:CreateTexture(nil, 'BACKGROUND', nil, 1)
-            item.hover:SetAllPoints()
-            item.hover:SetTexture(Core.WhiteTexture)
-            item.hover:Hide()
-            item.bar = item.button:CreateTexture(nil, 'ARTWORK')
-            item.bar:NCSetWidth(HOVER_BAR_WIDTH)
-            item.bar:NCSetPoint('TOPLEFT', item.button, 'TOPLEFT', 0, 0)
-            item.bar:NCSetPoint('BOTTOMLEFT', item.button, 'BOTTOMLEFT', 0, 0)
-            item.bar:Hide()
+            item.text = item.button.text
 
             item.arrow = item.button:CreateTexture(nil, 'ARTWORK')
             item.arrow:NCSetSize(ARROW_SIZE, ARROW_SIZE)
-            item.arrow:NCSetPoint('RIGHT', item.button, 'RIGHT', -TEXT_INSET, 0)
+            item.arrow:NCSetPoint('RIGHT', item.button, 'RIGHT', -theme.popupTextInset, 0)
             item.arrow:SetTexture(theme.stepperTexture)
-            item.arrow:SetRotation(pi / 2) -- the texture points down at rotation 0
+            item.arrow:SetRotation(PI / 2) -- The texture points down at rotation 0
             item.arrow:NCDisablePixelSnap()
-
-            item.text = item.button:CreateFontString(nil, 'OVERLAY')
-            item.text:SetJustifyH('LEFT')
-            item.text:SetWordWrap(false)
-            item.text:NCSetPoint('LEFT', item.button, 'LEFT', TEXT_INSET, 0)
 
             item.button:SetScript('OnEnter', function(self)
                 if item.submenu and self:IsEnabled() then
@@ -156,11 +118,12 @@ local function NewPanel(gui, parent)
                 else
                     panel:CloseChild()
                 end
-                if self:IsEnabled() then SetHovered(item, true) end
+                if self:IsEnabled() then
+                    AimItem(item, true)
+                end
             end)
             item.button:SetScript('OnLeave', function()
-                if panel.child and panel.child.owner == item then return end -- stays lit while its submenu is open
-                SetHovered(item, false)
+                AimItem(item, false)
             end)
 
             self.items[index] = item
@@ -169,12 +132,11 @@ local function NewPanel(gui, parent)
         item.divider = divider
         item.tex:SetShown(divider)
         item.button:SetShown(not divider)
-        item.hover:Hide()
-        item.bar:Hide()
+        gui:SetRowSelection(item.button, 0, 0, true)
         return item
     end
 
-    ---Lays the entries out and sizes the panel; the caller places it.
+    ---Lays the entries out and sizes the panel, the caller places it
     ---@param entries table[]
     function panel:Fill(entries)
         self:CloseChild()
@@ -194,12 +156,13 @@ local function NewPanel(gui, parent)
                 item.text:SetText(entry.text or '')
                 item.button:SetEnabled(not entry.disabled)
 
-                -- Restyle repaints the label below, and SetTextColor's alpha overrides SetAlpha on a
-                -- FontString, so the dim has to ride the color rather than sit beside it.
+                -- Restyle repaints the label below and SetTextColor's alpha overrides SetAlpha on a
+                -- FontString, so the dim has to ride the color rather than sit beside it
                 item.disabled = entry.disabled == true
                 item.submenu = entry.submenu
                 item.arrow:SetShown(entry.submenu ~= nil)
-                local rightInset = TEXT_INSET + (entry.submenu and ARROW_SIZE + TEXT_INSET or 0)
+                local inset = theme.popupTextInset
+                local rightInset = inset + (entry.submenu and ARROW_SIZE + inset or 0)
                 item.text:NCSetPoint('RIGHT', item.button, 'RIGHT', -rightInset, 0)
 
                 local onClick = entry.onClick
@@ -209,19 +172,21 @@ local function NewPanel(gui, parent)
                         return
                     end
                     gui:CloseContextMenu()
-                    if onClick then safecall(onClick) end
+                    if onClick then
+                        Core:SafeCall(onClick)
+                    end
                 end)
 
                 item.button:ClearAllPoints()
                 item.button:NCSetPoint('TOPLEFT', frame, 'TOPLEFT', 1, -y)
                 item.button:NCSetPoint('TOPRIGHT', frame, 'TOPRIGHT', -1, -y)
 
-                width = max(width, item.text:GetStringWidth() + TEXT_INSET + rightInset)
-                y = y + ITEM_HEIGHT
+                width = max(width, item.text:GetStringWidth() + inset + rightInset)
+                y = y + theme.popupRowHeight
             end
         end
 
-        -- Hide any rows left over from a longer previous menu.
+        -- Hide any rows left over from a longer previous menu
         for index = #entries + 1, #self.items do
             self.items[index].tex:Hide()
             self.items[index].button:Hide()
@@ -231,7 +196,7 @@ local function NewPanel(gui, parent)
         frame:NCSetSize(min(width, MAX_WIDTH), y + pad)
     end
 
-    ---Opens a row's submenu beside it, on the left when the right side has no room.
+    ---Opens a row's submenu beside it, on the left when the right side has no room
     ---@param item table
     function panel:OpenChild(item)
         local child = self.child
@@ -242,6 +207,7 @@ local function NewPanel(gui, parent)
         self.child = child
         child:Fill(item.submenu)
         child.owner = item
+        AimItem(item, true)
 
         local childFrame = child.frame
         childFrame:ClearAllPoints()
@@ -260,7 +226,9 @@ local function NewPanel(gui, parent)
         local owner = child.owner
         child.owner = nil
         child.frame:Hide()
-        if owner then SetHovered(owner, false) end
+        if owner then
+            AimItem(owner, false)
+        end
     end
 
     ---@return boolean
@@ -270,25 +238,29 @@ local function NewPanel(gui, parent)
         return child ~= nil and child.frame:IsShown() and child:ContainsMouse()
     end
 
-    gui:OnThemeChanged(function() panel:Restyle() end)
+    gui.RegisterCallback(panel, 'ThemeChanged', function() panel:Restyle() end)
     return panel
 end
 
----Lazily builds this instance's single root menu.
+-- Menu --
+
+-- One root menu per instance, built on first use
 ---@param gui table
 ---@return table menu
 local function EnsureMenu(gui)
-    if gui._contextMenu then return gui._contextMenu end
+    if gui._contextMenu then
+        return gui._contextMenu
+    end
 
     local menu = NewPanel(gui)
     gui._contextMenu = menu
 
-    -- Match Blizzards behavior of closing the menu when clicking outside of it.
+    -- Match Blizzard's menus, which close on a click outside them
     local frame = menu.frame
     frame:SetScript('OnShow', function(self) self:RegisterEvent('GLOBAL_MOUSE_DOWN') end)
     frame:SetScript('OnEvent', function(_, _, button)
         if button ~= 'LeftButton' and button ~= 'RightButton' then return end
-        -- A consumer that opens on mouse-down would otherwise dismiss on that same press.
+        -- A menu opened on mouse-down would otherwise close on that same press
         if not menu.armed then return end
         if menu:ContainsMouse() then return end
         gui:CloseContextMenu()
@@ -297,8 +269,8 @@ local function EnsureMenu(gui)
     return menu
 end
 
----Opens a context menu at the cursor. Passing no entries (or an empty list) just closes any open menu.
----@param entries table[] { text: string, onClick: fun()?, submenu: table[]?, disabled: boolean?, divider: boolean? }
+---Opens a context menu at the cursor, an empty list only closes the open one
+---@param entries KajiGUIContextMenuEntry[]
 function InstanceMixin:ShowContextMenu(entries)
     local gui = self
     local menu = EnsureMenu(gui)
@@ -308,7 +280,7 @@ function InstanceMixin:ShowContextMenu(entries)
 
     menu:Fill(entries)
 
-    -- Cursor position is in screen pixels, so it has to be taken back into UIParent's scale.
+    -- Cursor position is in screen pixels, so it has to be taken back into UIParent's scale
     local frame = menu.frame
     local scale = UIParent:GetEffectiveScale()
     local cursorX, cursorY = GetCursorPosition()
@@ -320,7 +292,7 @@ function InstanceMixin:ShowContextMenu(entries)
     RunNextFrame(function() menu.armed = true end)
 end
 
----Closes the open context menu, if any.
+---Closes the open context menu, if any
 function InstanceMixin:CloseContextMenu()
     local menu = self._contextMenu
     if not menu then return end

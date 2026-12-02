@@ -80,7 +80,8 @@ keyHandler:SetScript('OnKeyDown', function(self, key)
     local settings = Core:GetAnchorsSettings()
     -- Off, they stay movement keys
     local allowed = Anchors.boxKey and settings.BoxArrowKeys or not Anchors.boxKey and settings.ArrowKeys
-    if entry and not entry.locked and allowed then
+    -- Left and right stay movement keys on one placed across by something else
+    if entry and not entry.locked and allowed and not (entry.fixedX and delta[1] ~= 0) then
         self:SetPropagateKeyboardInput(false)
         local step = IsControlKeyDown() and 10 or 1
         if IsAltKeyDown() then
@@ -93,22 +94,24 @@ keyHandler:SetScript('OnKeyDown', function(self, key)
     self:SetPropagateKeyboardInput(true)
 end)
 
-local eventHandler = CreateFrame('Frame')
-eventHandler:SetScript('OnEvent', function(_, event)
-    if not Anchors.isActive then return end
+local events = Core:EmbedEvents({})
 
-    -- Holding Shift fades the boxes, the look reads the key itself
-    if event == 'MODIFIER_STATE_CHANGED' then
-        Anchors:RefreshOverlayStates()
-        return
-    end
+-- Holding Shift fades the boxes, the look reads the key itself
+local function OnModifierChanged()
+    if not Anchors.isActive then return end
+    Anchors:RefreshOverlayStates()
+end
+
+---@param inCombat boolean
+local function OnCombatChanged(_, inCombat)
+    if not Anchors.isActive or not inCombat then return end
 
     -- The box goes with its window, which says so itself
     if not Anchors.boxKey then
         Anchors._activeAddon:Print(L['Anchors closed due to entering combat.'])
     end
     Anchors:Exit()
-end)
+end
 
 -- Lifecycle --
 
@@ -144,8 +147,8 @@ local function Open(addon, strata)
 
     keyHandler:Show()
     keyHandler:SetPropagateKeyboardInput(true)
-    eventHandler:RegisterEvent('PLAYER_REGEN_DISABLED')
-    eventHandler:RegisterEvent('MODIFIER_STATE_CHANGED')
+    events:RegisterMessage('NRSKNUI_COMBAT_CHANGED', OnCombatChanged)
+    events:RegisterEvent('MODIFIER_STATE_CHANGED', OnModifierChanged)
 end
 
 ---@param aceModule? table only this module's anchors, every one without it
@@ -201,7 +204,7 @@ function Anchors:Enter(aceModule)
     Anchors:UpdatePopup()
     -- Account-wide, the box's grid toggle may have changed it
     local settings = Core:GetAnchorsSettings()
-    ribbon.show:SetValue(settings.Show[Anchors._activeAddon.shortName], true)
+    ribbon.show:SetValue(settings.Show[Anchors._activeAddon.shortName])
     ribbon.grid:SetValue(settings.Grid)
     ribbon.snap:SetValue(settings.Snap)
     Anchors:UpdateUndoAll()
@@ -269,7 +272,8 @@ function Anchors:Exit()
     end
     FadeOverlays(0)
     keyHandler:Hide()
-    eventHandler:UnregisterAllEvents()
+    events:UnregisterAllEvents()
+    events:UnregisterAllMessages()
 
     local boxed = Anchors.boxKey ~= nil
     Anchors.boxKey = nil
@@ -290,9 +294,9 @@ function Anchors:Exit()
     Core.Ace:SendMessage('NRSKNUI_ANCHORS_CHANGED')
 end
 
--- A window opened while positioning ends it, the suspended windows come back with it
-Core.Kaji.beforeWindowShow = function()
-    if not Anchors.boxKey then
+---A window opened while positioning ends it, the suspended windows come back with it
+function Anchors:BeforeWindowShow()
+    if Anchors.isActive and not Anchors.boxKey then
         Anchors:Exit()
     end
 end

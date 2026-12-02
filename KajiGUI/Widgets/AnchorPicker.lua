@@ -1,70 +1,65 @@
---[[
-# AnchorPicker
-
-* WeakAuras style 9-point anchor selector: a labelled box with a clickable dot at each
-  of the nine anchor points.
-* Used by PositionCard for "Anchor From" / "To Frame's", but it is an ordinary widget,
-  so it can go in any fluent row.
-
-## Examples
-
-    row:AnchorPicker('Anchor From', {
-        width = 0.5,
-        value = db.AnchorFrom,
-        callback = function(point) db.AnchorFrom = point end,
-    })
-
---]]
-
 ---@class NorskenCore
 local Core = select(2, ...)
 ---@class Kaji
 local Kaji = Core.Kaji
 ---@class KajiGUIInstanceMixin
 local InstanceMixin = Kaji.InstanceMixin
-local safecall = Kaji.safecall
 local L = Core.L
 
+--[[
+# AnchorPicker
+
+A box with a dot at each of the nine anchor points, as WeakAuras picks them. PositionCard uses it
+for Anchor From and Anchor To
+
+## Example
+
+row:AnchorPicker(L['Anchor From'], {
+    value = db.AnchorFrom, -- 'CENTER' by default
+    callback = function(point)
+        db.AnchorFrom = point
+    end,
+    mixed = { { name = 'Display 1', value = 'TOP' }, { name = 'Display 2', value = 'LEFT' } },
+})
+]]
+
 local CreateFrame = CreateFrame
+local ipairs = ipairs
 local Mixin = Mixin
-local ipairs, pairs = ipairs, pairs
+local pairs = pairs
 
 local ANCHOR_DIRECTIONS = {
-    "TOPLEFT", "TOP", "TOPRIGHT",
-    "LEFT", "CENTER", "RIGHT",
-    "BOTTOMLEFT", "BOTTOM", "BOTTOMRIGHT",
+    'TOPLEFT', 'TOP', 'TOPRIGHT',
+    'LEFT', 'CENTER', 'RIGHT',
+    'BOTTOMLEFT', 'BOTTOM', 'BOTTOMRIGHT',
 }
 
--- locale keys, looked up when shown: the language isn't applied while Core loads
+-- Locale keys, looked up when shown as the language isn't applied while Core loads
 local DIRECTION_NAMES = {
-    TOPLEFT = "Top Left",
-    TOP = "Top",
-    TOPRIGHT = "Top Right",
-    LEFT = "Left",
-    CENTER = "Center",
-    RIGHT = "Right",
-    BOTTOMLEFT = "Bottom Left",
-    BOTTOM = "Bottom",
-    BOTTOMRIGHT = "Bottom Right",
+    TOPLEFT = 'Top Left',
+    TOP = 'Top',
+    TOPRIGHT = 'Top Right',
+    LEFT = 'Left',
+    CENTER = 'Center',
+    RIGHT = 'Right',
+    BOTTOMLEFT = 'Bottom Left',
+    BOTTOM = 'Bottom',
+    BOTTOMRIGHT = 'Bottom Right',
 }
 
-local WIDGET_TYPE = "AnchorPicker"
-local BUTTON_SIZE, FRAME_WIDTH, FRAME_HEIGHT, TITLE_HEIGHT, SPACING = 10, 100, 52, 18, 2
+local WIDGET_TYPE = 'AnchorPicker'
+local BUTTON_SIZE = 10
+local FRAME_WIDTH = 100
+local FRAME_HEIGHT = 52
+local TITLE_HEIGHT = 18
+local SPACING = 2
 
----@class KajiGUIAnchorPickerMixin : Frame
----@field gui KajiGUIInstance
----@field _describeValue fun(value: string?): string
----@field label FontString
----@field background Frame|BackdropTemplate
----@field buttons table<string, Button>
----@field value string
----@field disabled? boolean
----@field _callback? fun(point: string)
----@field _mixed? KajiGUIMixedEntry[]
----@field _mixedDescribe? fun(value: any): string
+---@class KajiGUIAnchorPickerMixin
 local AnchorPickerMixin = {}
 
----Tints one dot for the current selection / disabled state.
+-- State --
+
+---Tints one dot for the current selection or disabled state
 ---@param button Button
 function AnchorPickerMixin:ColorButton(button)
     local theme = self.gui.theme
@@ -80,7 +75,9 @@ end
 ---@param value string
 function AnchorPickerMixin:SetValue(value)
     self.value = value
-    for _, button in pairs(self.buttons) do self:ColorButton(button) end
+    for _, button in pairs(self.buttons) do
+        self:ColorButton(button)
+    end
 end
 
 ---@return string
@@ -92,8 +89,8 @@ end
 function AnchorPickerMixin:SetEnabled(enabled)
     local theme = self.gui.theme
     self.disabled = not enabled
-    -- Alpha is left alone: the dots and label carry the disabled state themselves, so the
-    -- box does not double-dim when the whole card is also greyed out.
+    -- Alpha is left alone as the dots and label carry the disabled state themselves, so the
+    -- box does not double-dim when the whole card is also grayed out
     self:SetAlpha(1)
 
     if enabled then
@@ -116,6 +113,8 @@ function AnchorPickerMixin:UpdateColors()
     self:SetEnabled(not self.disabled)
 end
 
+-- Pool --
+
 ---@param parent Frame
 ---@param labelText? string
 ---@param config table
@@ -123,10 +122,10 @@ function AnchorPickerMixin:OnAcquire(parent, labelText, config)
     self:SetParent(parent)
     self:ClearAllPoints()
 
-    -- mixed lights no dot, the first pick gives them all that point
-    self.value = not config.mixed and config.value or (config.mixed and "" or "CENTER")
+    -- Mixed lights no dot, the first pick gives them all that point
+    self.value = not config.mixed and config.value or (config.mixed and '' or 'CENTER')
     self._callback = config.callback
-    self.label:SetText(labelText or "")
+    self.label:SetText(labelText or '')
     Kaji.SetMixed(self, config.mixed, self._describeValue)
 
     self:SetEnabled(true)
@@ -137,94 +136,88 @@ end
 
 function AnchorPickerMixin:OnRelease()
     self._callback = nil
-    self.label:SetText("")
-    self.value = "CENTER"
+    self.label:SetText('')
+    self.value = 'CENTER'
     self.disabled = nil
 end
-
----@class KajiGUIAnchorPicker : KajiGUIAnchorPickerMixin
-
----@class KajiGUIAnchorPickerConfig
----@field value? string one of the nine anchor points (default "CENTER")
----@field callback? fun(point: string)
----@field mixed? KajiGUIMixedEntry[] the things it edits disagree: no dot lit, see Kaji.SetMixed
 
 Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
     local theme = gui.theme
 
-    local container = CreateFrame("Frame", nil, gui._poolHost) --[[@as KajiGUIAnchorPicker]]
+    ---@type KajiGUIAnchorPicker
+    local container = CreateFrame('Frame', nil, gui._poolHost)
     container:NCSetSize(FRAME_WIDTH + BUTTON_SIZE,
         FRAME_HEIGHT + BUTTON_SIZE + TITLE_HEIGHT + SPACING + 4)
     container:NCDisablePixelSnap()
 
     container.gui = gui
-    container.value = "CENTER"
+    container.value = 'CENTER'
 
-    local label = container:CreateFontString(nil, "OVERLAY")
-    label:NCSetPoint("TOP", container, "TOP", 0, 2)
+    local label = container:CreateFontString(nil, 'OVERLAY')
+    label:NCSetPoint('TOP', container, 'TOP', 0, 2)
     label:NCSetHeight(TITLE_HEIGHT)
-    label:SetJustifyH("CENTER")
-    gui:ApplyFont(label, "small")
+    label:SetJustifyH('CENTER')
+    gui:ApplyFont(label, 'small')
     label:SetTextColor(theme.accent[1], theme.accent[2], theme.accent[3], 1)
     container.label = label
 
-    local background = CreateFrame("Frame", nil, container, "BackdropTemplate")
+    local background = CreateFrame('Frame', nil, container, 'BackdropTemplate')
     background:NCSetSize(FRAME_WIDTH, FRAME_HEIGHT)
-    Kaji.SetBackdrop(background, gui, { bg = "bgDark", bgAlpha = 0.9, border = "textMuted", borderAlpha = 1 })
+    gui:SetBackdrop(background, { bg = 'bgDark', bgAlpha = 0.9, border = 'textMuted', borderAlpha = 1 })
     background:NCDisablePixelSnap()
     container.background = background
 
-    -- The row resizes the container, so the box re-centres itself rather than being
-    -- anchored once at a width it will not keep.
+    -- The row resizes the container, so the box re-centers itself rather than being
+    -- anchored once at a width it will not keep
     local function AlignBackground()
         local width = container:GetWidth()
         if not width or width <= 0 then return end
         background:ClearAllPoints()
-        background:NCSetPoint("TOPLEFT", container, "TOPLEFT",
+        background:NCSetPoint('TOPLEFT', container, 'TOPLEFT',
             (width - FRAME_WIDTH) / 2, -(TITLE_HEIGHT + SPACING))
     end
     AlignBackground()
-    container:SetScript("OnSizeChanged", AlignBackground)
+    container:SetScript('OnSizeChanged', AlignBackground)
 
     Mixin(container, AnchorPickerMixin)
 
     container._describeValue = function(value)
-        return DIRECTION_NAMES[value] and L[DIRECTION_NAMES[value]] or value or L["None"]
+        return DIRECTION_NAMES[value] and L[DIRECTION_NAMES[value]] or value or L['None']
     end
 
     local buttons = {}
     for _, direction in ipairs(ANCHOR_DIRECTIONS) do
-        local button = CreateFrame("Button", nil, container)
+        local button = CreateFrame('Button', nil, container)
+        button._tooltipAnchor = 'above'
         button:NCSetSize(BUTTON_SIZE, BUTTON_SIZE)
-        button:NCSetPoint("CENTER", background, direction)
+        button:NCSetPoint('CENTER', background, direction)
 
-        local tex = button:CreateTexture(nil, "ARTWORK")
+        local tex = button:CreateTexture(nil, 'ARTWORK')
         tex:SetAllPoints()
         tex:SetTexture(Core.WhiteTexture)
         tex:NCDisablePixelSnap()
         button.tex = tex
         button.value = direction
 
-        button:SetScript("OnClick", function(self)
+        button:SetScript('OnClick', function(self)
             Kaji.ClearMixed(container)
             container:SetValue(self.value)
-            safecall(container._callback, self.value)
+            Core:SafeCall(container._callback, self.value)
         end)
         -- Each dot names its own anchor point, so the tooltip is set once here rather
-        -- than rebuilt on every hover.
-        Kaji.SetTooltip(button, gui, container._describeValue(direction), nil,
-            { anchor = "ANCHOR_RIGHT", x = 0, y = 4 })
+        -- than rebuilt on every hover
+        gui:SetTooltip(button, container._describeValue(direction))
 
-        button:SetScript("OnEnter", function(self)
+        button:SetScript('OnEnter', function(self)
             if not container.disabled then
                 local hover = container.gui.theme.accentHover
                 self.tex:SetVertexColor(hover[1], hover[2], hover[3], 1)
             end
-            -- the dots take the hover, so they carry the picker's mixed list
+            -- The dots take the hover, so they carry the picker's mixed list
             Kaji.SetMixed(self, container._mixed, container._mixedDescribe)
             Kaji.ShowTooltip(self)
         end)
-        button:SetScript("OnLeave", function(self)
+        button:SetScript('OnLeave', function(self)
             container:ColorButton(self)
             Kaji.HideTooltip()
         end)
@@ -233,10 +226,14 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
     end
     container.buttons = buttons
 
-    for _, button in pairs(buttons) do container:ColorButton(button) end
+    for _, button in pairs(buttons) do
+        container:ColorButton(button)
+    end
 
     return container
 end)
+
+-- Create --
 
 ---@param parent Frame
 ---@param labelText? string

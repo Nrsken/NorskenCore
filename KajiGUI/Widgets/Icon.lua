@@ -1,125 +1,93 @@
---[[
-# Icon
-
-* A square icon with an optional black border and an item-quality overlay.
-* `width` is the widget's share of the row like any other widget, `size` is the icon itself
-  and `align` says where the icon sits inside that share. `align = 'FILL'` drops the square
-  and stretches the icon over the whole share instead, for swatches and bars.
-* `text` attaches a label to one side of the icon, so an icon-plus-caption row needs one widget
-  rather than an icon and a Text sharing a row. The label takes the leftover space on its side, and
-  a TOP/BOTTOM label makes the widget taller instead of wider. A RIGHT label can carry a muted
-  `description` line under it.
-* For lists: `linkTo` draws a guide line from the previous icon down to this one, `dimmed` greys the
-  icon and fades its text (an entry that is switched off), and `onClick(button)` fires on a click.
-* `borderColor` tints the border, e.g. the accent on a picked toggle.
-* `row = true` makes it a full-width button row: Button's chrome flush with the widget (fill, border,
-  accent border and glow on hover, pressed fill), the icon centred with an even margin, label and
-  description centred beside it. `rowHeight` makes the row taller than the icon.
-* `tile = true` is the same button stood upright: the icon centred at the top, label and description
-  centred under it, `tileHeight` tall. `disabled = true` greys it and keeps it unclickable, even when
-  the page's state manager enables everything else.
-* `button = true` frames the whole widget as a button (Button's fill, accent border and glow on hover,
-  pressed fill), for a list of actions rather than a list of things.
-
-## Examples
-
-    row:Icon({ width = 0.2, size = 24, align = 'RIGHT', itemID = 211878 })
-    row:Icon({ width = 0.5, align = 'FILL' })
-    GUI:CreateIcon(parent, { size = 32, texture = 'Interface\\Icons\\INV_Misc_QuestionMark' })
-
-    -- A tooltip filler hands the tooltip to the game, for a real spell or item tooltip.
-    row:Icon({ size = 24, texture = icon, tooltip = function(t) t:SetSpellByID(spellID) end })
-
-    -- Icon with its caption to the right; hovering either shows the tooltip.
-    row:Icon({
-        width = 1,
-        size = 24,
-        texture = icon,
-        tooltip = function(t) t:SetSpellByID(spellID) end,
-        text = { text = spellName, position = 'RIGHT', size = 'small' },
-    })
-
---]]
-
 ---@class NorskenCore
 local Core = select(2, ...)
 ---@class Kaji
 local Kaji = Core.Kaji
 ---@class KajiGUIInstanceMixin
 local InstanceMixin = Kaji.InstanceMixin
+local QUESTION_MARK = Core.QuestionMarkTexture
+local CenterOffset = Core.Pixel.CenterOffset
 local L = Core.L
 
-local CreateFrame = CreateFrame
-local Mixin = Mixin
-local ipairs = ipairs
-local C_Item = C_Item
+--[[
+# Icon
 
-local WIDGET_TYPE = "Icon"
-local QUALITY_ATLAS_PATTERN = "|A:(Professions%-ChatIcon%-Quality%-Tier%d):%d+:%d+"
-local QUESTION_MARK = Core.QuestionMarkTexture
+A square icon with an optional border, item quality, label and button frame
+
+## Example
+
+row:Icon({
+    size = 24,
+    align = 'LEFT', -- 'LEFT', 'CENTER', 'RIGHT' or 'FILL'
+    texture = icon,
+    draw = function(canvas, size, width) end, -- Its own picture, return false to show texture
+    itemID = itemID, -- The item's icon and quality
+    showBorder = true,
+    tooltip = L['Shown on hover'], -- Or { text = ..., default = ... } or function(tooltip, frame)
+    tooltipTitle = L['Title'],
+    text = {
+        text = L['Label'],
+        enabled = true,
+        position = 'RIGHT', -- 'LEFT', 'RIGHT', 'TOP' or 'BOTTOM'
+        size = 'normal',
+        justify = 'LEFT', -- Reads away from the icon by default
+        color = theme.textSecondary,
+        spacing = 6,
+        description = L['A muted second line under a RIGHT label'],
+    },
+    linkTo = previous, -- The icon above, joined to this one by a guide line
+    dimmed = false,
+    dimmedAlpha = 0.4,
+    mixed = { { name = 'Display 1', value = true }, { name = 'Display 2', value = false } },
+    hover = false, -- Full color and an accent border under the mouse
+    onClick = function(button) end,
+    button = false, -- Framed as a button
+    row = false, -- A full-width button row
+    tile = false, -- An upright tile, icon on top and the label under it
+    tileHeight = 80, -- Fits the picture and text by default
+    previewWidth = 48, -- A tile picture wider than size
+    disabled = false,
+    rowHeight = 32, -- A row taller than its icon, its own size by default
+})
+]]
+
+local CreateFrame = CreateFrame
+local floor = math.floor
+local ipairs = ipairs
+local Mixin = Mixin
+
+local GetItemIconByID = C_Item.GetItemIconByID
+local GetItemInfo = C_Item.GetItemInfo
+
+local WIDGET_TYPE = 'Icon'
+local QUALITY_ATLAS_PATTERN = '|A:(Professions%-ChatIcon%-Quality%-Tier%d):%d+:%d+'
 local TEXT_SPACING = 6
 local DIMMED_ALPHA = 0.4
-local BLACK = { 0, 0, 0 } -- the border an icon rests on
-local BUTTON_PAD = 4 -- the frame around a button icon, outside its share so the icon keeps its place
-local BUTTON_GLOW_REACH = 8
-local TILE_PAD = 10 -- a tile's icon below its top edge
+local BLACK = { 0, 0, 0 }
+-- The frame around a button icon, outside its share so the icon keeps its place
+local BUTTON_PAD = 4
+local TILE_PAD = 10
 
--- Which side of the icon the label sits on, and how it reads there by default.
+-- Which side of the icon the label sits on and how it reads there by default
 local TEXT_POSITIONS = {
-    RIGHT = { justify = "LEFT" },
-    LEFT = { justify = "RIGHT" },
-    TOP = { justify = "CENTER", stacked = true },
-    BOTTOM = { justify = "CENTER", stacked = true },
+    RIGHT = { justify = 'LEFT' },
+    LEFT = { justify = 'RIGHT' },
+    TOP = { justify = 'CENTER', stacked = true },
+    BOTTOM = { justify = 'CENTER', stacked = true },
 }
 
-local floor = math.floor
-local safecall = Kaji.safecall
-
-local GetItemInfo = C_Item.GetItemInfo
-local GetItemIconByID = C_Item.GetItemIconByID
-
----A toggled icon's value, for the mixed tooltip.
+-- A toggled icon's value, for the mixed tooltip
 ---@param value any
 ---@return string
 local function DescribeValue(value)
-    return value and L["On"] or L["Off"]
+    return value and L['On'] or L['Off']
 end
 
----@class KajiGUIIconMixin : Frame
----@field gui KajiGUIInstance
----@field iconFrame Frame the square the icon actually occupies, placed inside the widget
----@field icon Texture
----@field border Frame|BackdropTemplate
----@field qualityFrame Frame
----@field qualityTexture Texture
----@field label FontString
----@field description FontString muted line under a RIGHT label
----@field guide Texture line up to the linked icon
----@field _size number
----@field _dimmed boolean
----@field _dimmedAlpha? number
----@field _hover boolean
----@field _hoverProgress number 0 at rest, 1 under the mouse
----@field _animateHover fun(r: number, g: number, b: number, progress: number)
----@field _syncHover fun(r: number, g: number, b: number, progress: number)
----@field _onClick? fun(button: string)
----@field _button boolean framed as a button
----@field chromeFill Texture the button frame's fill
----@field chromeEdges Texture[] its border, top/bottom/left/right
----@field _glow Texture
----@field _animateBorder fun(isHover: boolean)
----@field _syncBorder fun(r: number, g: number, b: number, a?: number)
----@field _disabled boolean? a page's state manager switched it off: faded, and clicks do nothing
----@field _align string
----@field _textPosition? string
----@field _textSpacing number
----@field _textColor? number[]
----@field _row boolean a full-width button row
----@field _tile boolean an upright button tile
----@field _locked boolean? configured disabled, which no SetEnabled undoes
+---@class KajiGUIIconMixin
 local IconMixin = {}
 
----Shows the crafting-quality pip an item link carries, if any.
+-- Content --
+
+---Shows the crafting-quality pip an item link carries, if any
 ---@param itemID? number
 function IconMixin:UpdateQuality(itemID)
     self.qualityTexture:Hide()
@@ -139,7 +107,7 @@ function IconMixin:SetTexture(tex)
     self.icon:SetTexture(tex)
 end
 
----Replaces the caption's text, for a caption configured through `text`.
+---Replaces the caption's text, for a caption set up through the text config
 ---@param text string
 function IconMixin:SetLabel(text)
     self.label:SetText(text)
@@ -152,25 +120,53 @@ function IconMixin:SetItemID(id)
     self:UpdateQuality(id)
 end
 
----@param enabled boolean
-function IconMixin:SetEnabled(enabled)
-    self._disabled = not enabled or self._locked
-    self:SetAlpha(enabled and 1 or 0.5)
+---The icon square drawn by a callback in place of the texture, the last drawing hidden
+---@param draw? fun(canvas: Frame, size: number, width: number): boolean? false keeps the texture
+---@param size number
+function IconMixin:DrawCanvas(draw, size)
+    local canvas = self.canvas
+    if canvas then
+        for _, region in ipairs({ canvas:GetRegions() }) do
+            region:Hide()
+        end
+        for _, child in ipairs({ canvas:GetChildren() }) do
+            child:Hide()
+        end
+        canvas:Hide()
+    end
+    local drawn = false
+    if draw then
+        if not canvas then
+            -- Inside and under the border like the icon texture, so pictures line up with plain icons
+            canvas = CreateFrame('Frame', nil, self.iconFrame)
+            canvas:NCSetPoint('TOPLEFT', self.iconFrame, 'TOPLEFT', 1, -1)
+            canvas:NCSetPoint('BOTTOMRIGHT', self.iconFrame, 'BOTTOMRIGHT', -1, 1)
+            self.canvas = canvas
+        end
+        -- On every draw, as reparenting the pooled widget resets child levels
+        canvas:SetFrameLevel(self.iconFrame:GetFrameLevel())
+        self.border:SetFrameLevel(self.iconFrame:GetFrameLevel() + 1)
+        canvas:Show()
+        drawn = draw(canvas, size - 2, (self._previewWidth or size) - 2) ~= false
+        canvas:SetShown(drawn)
+    end
+    self.icon:SetShown(not drawn)
 end
 
----A tile's picture, centred from its left edge: anchored on the tile's TOP its centre lands on a half pixel
----whenever the two widths differ by an odd count, which smears every texture drawn in it. The row calls this
----with each new width.
+-- Layout --
+
+---Centers a tile's picture from its left edge, as anchoring on TOP lands it on a half
+---pixel when the widths differ by an odd count. The row calls this with each new width
 ---@param width number
 function IconMixin:OnLayout(width)
     if not self._tile or not width or width <= 0 then return end
 
     local frame = self.iconFrame
     frame:ClearAllPoints()
-    frame:NCSetPoint("TOPLEFT", self, "TOPLEFT", (width - (self._previewWidth or self._size)) / 2, -TILE_PAD)
+    frame:NCSetPoint('TOPLEFT', self, 'TOPLEFT', CenterOffset(width, self._previewWidth or self._size), -TILE_PAD)
 end
 
----Places the icon square inside the widget, and the label beside or above it.
+---Places the icon square inside the widget and the label beside or above it
 function IconMixin:LayoutIcon()
     local frame, label = self.iconFrame, self.label
 
@@ -178,7 +174,7 @@ function IconMixin:LayoutIcon()
     label:ClearAllPoints()
     self.description:ClearAllPoints()
 
-    if self._align == "FILL" then
+    if self._align == 'FILL' then
         frame:NCSetInside(self, 0, 0)
         return
     end
@@ -189,15 +185,15 @@ function IconMixin:LayoutIcon()
     local position = self._textPosition
     local spec = position and TEXT_POSITIONS[position]
 
-    -- A stacked label owns the full width, so the icon gives up its own side for a corner anchor.
+    -- A stacked label owns the full width, so the icon gives up its own side for a corner anchor
     if spec and spec.stacked then
-        local edge = position == "TOP" and "BOTTOM" or "TOP"
-        local corner = align == "CENTER" and edge or edge .. align
-        local labelEdge = position == "TOP" and "TOP" or "BOTTOM"
+        local edge = position == 'TOP' and 'BOTTOM' or 'TOP'
+        local corner = align == 'CENTER' and edge or edge .. align
+        local labelEdge = position == 'TOP' and 'TOP' or 'BOTTOM'
 
         frame:NCSetPoint(corner, self, corner, 0, 0)
-        label:NCSetPoint(labelEdge .. "LEFT", self, labelEdge .. "LEFT", 0, 0)
-        label:NCSetPoint(labelEdge .. "RIGHT", self, labelEdge .. "RIGHT", 0, 0)
+        label:NCSetPoint(labelEdge .. 'LEFT', self, labelEdge .. 'LEFT', 0, 0)
+        label:NCSetPoint(labelEdge .. 'RIGHT', self, labelEdge .. 'RIGHT', 0, 0)
 
         return
     end
@@ -205,57 +201,70 @@ function IconMixin:LayoutIcon()
     if self._tile then
         frame:NCSetSize(self._previewWidth or self._size, self._size)
         self:OnLayout(self:GetWidth())
-        label:NCSetPoint("TOP", frame, "BOTTOM", 0, -self._textSpacing)
-        label:NCSetPoint("LEFT", self, "LEFT", 2, 0)
-        label:NCSetPoint("RIGHT", self, "RIGHT", -2, 0)
-        self.description:NCSetPoint("TOP", label, "BOTTOM", 0, -2)
-        self.description:NCSetPoint("LEFT", self, "LEFT", 2, 0)
-        self.description:NCSetPoint("RIGHT", self, "RIGHT", -2, 0)
+        label:NCSetPoint('TOP', frame, 'BOTTOM', 0, -self._textSpacing)
+        label:NCSetPoint('LEFT', self, 'LEFT', 2, 0)
+        label:NCSetPoint('RIGHT', self, 'RIGHT', -2, 0)
+        self.description:NCSetPoint('TOP', label, 'BOTTOM', 0, -2)
+        self.description:NCSetPoint('LEFT', self, 'LEFT', 2, 0)
+        self.description:NCSetPoint('RIGHT', self, 'RIGHT', -2, 0)
         return
     elseif self._row then
-        -- The icon keeps the same margin on its left as above and below it; label and description centre on it together.
-        frame:NCSetPoint("LEFT", self, "LEFT", floor((self:GetHeight() - self._size) / 2), 0)
+        -- The icon keeps the same margin on its left as above it, the texts center on it together
+        local margin = CenterOffset(self:GetHeight(), self._size)
+        frame:NCSetPoint('TOPLEFT', self, 'TOPLEFT', margin, -margin)
         if self.description:IsShown() then
-            label:NCSetPoint("BOTTOMLEFT", frame, "RIGHT", self._textSpacing, 1)
-            self.description:NCSetPoint("TOPLEFT", frame, "RIGHT", self._textSpacing, -2)
-            self.description:NCSetPoint("RIGHT", self, "RIGHT", 0, 0)
+            label:NCSetPoint('BOTTOMLEFT', frame, 'RIGHT', self._textSpacing, 1)
+            self.description:NCSetPoint('TOPLEFT', frame, 'RIGHT', self._textSpacing, -2)
+            self.description:NCSetPoint('RIGHT', self, 'RIGHT', 0, 0)
         else
-            label:NCSetPoint("LEFT", frame, "RIGHT", self._textSpacing, 0)
+            label:NCSetPoint('LEFT', frame, 'RIGHT', self._textSpacing, 0)
         end
-        label:NCSetPoint("RIGHT", self, "RIGHT", 0, 0)
+        label:NCSetPoint('RIGHT', self, 'RIGHT', 0, 0)
         return
-    elseif align == "RIGHT" then
-        frame:NCSetPoint("RIGHT", self, "RIGHT", 0, 0)
-    elseif align == "CENTER" then
-        frame:NCSetPoint("CENTER", self, "CENTER", 0, 0)
+    elseif align == 'RIGHT' then
+        frame:NCSetPoint('RIGHT', self, 'RIGHT', 0, 0)
+    elseif align == 'CENTER' then
+        frame:NCSetPoint('CENTER', self, 'CENTER', 0, 0)
     else
-        frame:NCSetPoint("LEFT", self, "LEFT", 0, 0)
+        frame:NCSetPoint('LEFT', self, 'LEFT', 0, 0)
     end
 
-    if position == "RIGHT" and self.description:IsShown() then
-        -- Split around the icon's middle, so the two lines sit centred on it together.
-        label:NCSetPoint("BOTTOMLEFT", frame, "RIGHT", self._textSpacing, 1)
-        label:NCSetPoint("RIGHT", self, "RIGHT", 0, 0)
-        self.description:NCSetPoint("TOPLEFT", frame, "RIGHT", self._textSpacing, -1)
-        self.description:NCSetPoint("RIGHT", self, "RIGHT", 0, 0)
-    elseif position == "RIGHT" then
-        label:NCSetPoint("LEFT", frame, "RIGHT", self._textSpacing, 0)
-        label:NCSetPoint("RIGHT", self, "RIGHT", 0, 0)
-    elseif position == "LEFT" then
-        label:NCSetPoint("RIGHT", frame, "LEFT", -self._textSpacing, 0)
-        label:NCSetPoint("LEFT", self, "LEFT", 0, 0)
+    if position == 'RIGHT' and self.description:IsShown() then
+        -- Split around the icon's middle, so the two lines sit centered on it together
+        label:NCSetPoint('BOTTOMLEFT', frame, 'RIGHT', self._textSpacing, 1)
+        label:NCSetPoint('RIGHT', self, 'RIGHT', 0, 0)
+        self.description:NCSetPoint('TOPLEFT', frame, 'RIGHT', self._textSpacing, -1)
+        self.description:NCSetPoint('RIGHT', self, 'RIGHT', 0, 0)
+    elseif position == 'RIGHT' then
+        label:NCSetPoint('LEFT', frame, 'RIGHT', self._textSpacing, 0)
+        label:NCSetPoint('RIGHT', self, 'RIGHT', 0, 0)
+    elseif position == 'LEFT' then
+        label:NCSetPoint('RIGHT', frame, 'LEFT', -self._textSpacing, 0)
+        label:NCSetPoint('LEFT', self, 'LEFT', 0, 0)
     end
+end
+
+-- Look --
+
+---@param enabled boolean
+function IconMixin:SetEnabled(enabled)
+    self._disabled = not enabled or self._locked
+    self:SetAlpha(enabled and 1 or self.gui.theme.disabledAlpha)
 end
 
 function IconMixin:UpdateColors()
     Kaji.RefreshBackdrop(self.border)
     self:PaintChrome(false)
     local edge = self.gui.theme.widgetBorder
-    -- The hover animator only paints while it runs, so the resting border is painted here too.
+    -- The hover animator only paints while it runs, so the resting border is painted here too
     self._syncBorder(edge[1], edge[2], edge[3], edge[4] or 1)
-    for _, chrome in ipairs(self.chromeEdges) do chrome:SetColorTexture(edge[1], edge[2], edge[3], edge[4] or 1) end
+    for _, chrome in ipairs(self.chromeEdges) do
+        chrome:SetColorTexture(edge[1], edge[2], edge[3], edge[4] or 1)
+    end
     local border = self._borderColor
-    if border then self.border:SetBackdropBorderColor(border[1], border[2], border[3], border[4] or 1) end
+    if border then
+        self.border:SetBackdropBorderColor(border[1], border[2], border[3], border[4] or 1)
+    end
 
     local theme = self.gui.theme
     local color = self._textColor or theme.textSecondary
@@ -266,14 +275,16 @@ function IconMixin:UpdateColors()
     self.guide:SetColorTexture(theme.widgetBorder[1], theme.widgetBorder[2], theme.widgetBorder[3], 1)
     self.icon:SetDesaturated(self._dimmed)
     self.icon:SetAlpha(alpha)
-    if self.canvas then self.canvas:SetAlpha(alpha) end
+    if self.canvas then
+        self.canvas:SetAlpha(alpha)
+    end
     Kaji.PaintMixed(self, self.label)
     if self._hover then
         self:PaintHover()
     end
 end
 
----Eases a `hover` icon from how it rests to full colour on an accent border.
+---Eases a hover icon from how it rests to full color on an accent border
 function IconMixin:PaintHover()
     local p = self._hoverProgress
     local rest = self._borderColor or BLACK
@@ -289,7 +300,7 @@ function IconMixin:PaintHover()
     self.icon:SetDesaturation(self._dimmed and 1 - p or 0)
 end
 
----Repaints an icon used as a toggle in place, so a click needn't rebuild its row.
+---Repaints an icon used as a toggle in place, so a click needn't rebuild its row
 ---@param dimmed boolean
 ---@param borderColor? number[]
 function IconMixin:SetToggleState(dimmed, borderColor)
@@ -298,13 +309,15 @@ function IconMixin:SetToggleState(dimmed, borderColor)
     self:UpdateColors()
 end
 
----The button frame's fill, Button's resting and pressed colours.
+---The button frame's fill, Button's resting and pressed colors
 ---@param pressed boolean
 function IconMixin:PaintChrome(pressed)
     local theme = self.gui.theme
     local color = pressed and theme.selectedBg or theme.bgMedium
     self.chromeFill:SetColorTexture(color[1], color[2], color[3], pressed and (color[4] or 1) or 0.9)
 end
+
+-- Pool --
 
 ---@param parent Frame
 ---@param _ any unused; Icon takes (parent, config)
@@ -313,14 +326,14 @@ function IconMixin:OnAcquire(parent, _, config)
     local size = config.size or 24
     local itemID = config.itemID
     local text = config.text
-    local spec = text and text.enabled ~= false and TEXT_POSITIONS[text.position or "RIGHT"]
+    local spec = text and text.enabled ~= false and TEXT_POSITIONS[text.position or 'RIGHT']
 
     self:SetParent(parent)
     self:ClearAllPoints()
 
     self._size = size
-    self._align = config.align or "LEFT"
-    self._textPosition = spec and (text.position or "RIGHT") or nil
+    self._align = config.align or 'LEFT'
+    self._textPosition = spec and (text.position or 'RIGHT') or nil
     self._textSpacing = (text and text.spacing) or TEXT_SPACING
     self._textColor = text and text.color or nil
 
@@ -329,15 +342,15 @@ function IconMixin:OnAcquire(parent, _, config)
     self._previewWidth = self._tile and config.previewWidth or nil
 
     local description = spec and (self._tile or not spec.stacked) and text.description or nil
-    self.gui:ApplyFont(self.description, "small")
-    self.description:SetText(description or "")
-    self.description:SetJustifyH(self._tile and "CENTER" or "LEFT")
-    self.description:SetShown(description ~= nil and description ~= "")
+    self.gui:ApplyFont(self.description, 'small')
+    self.description:SetText(description or '')
+    self.description:SetJustifyH(self._tile and 'CENTER' or 'LEFT')
+    self.description:SetShown(description ~= nil and description ~= '')
 
     if spec then
-        self.gui:ApplyFont(self.label, text.size or "normal")
-        self.label:SetText(text.text or "")
-        self.label:SetJustifyH(self._tile and "CENTER" or text.justify or spec.justify)
+        self.gui:ApplyFont(self.label, text.size or 'normal')
+        self.label:SetText(text.text or '')
+        self.label:SetJustifyH(self._tile and 'CENTER' or text.justify or spec.justify)
         self.label:SetWordWrap(false)
         self.label:Show()
 
@@ -345,42 +358,49 @@ function IconMixin:OnAcquire(parent, _, config)
             height = size + self._textSpacing + self.label:GetStringHeight()
         end
     else
-        self.label:SetText("")
+        self.label:SetText('')
         self.label:Hide()
     end
 
     self._row = config.row == true
-    if self._row then height = config.rowHeight or height end
-    if self._tile then height = config.tileHeight or height end
+    if self._row then
+        height = config.rowHeight or height
+    end
+    if self._tile then
+        height = config.tileHeight or height
+    end
     self:NCSetSize(size, height)
-    self.explicitHeight = self._align ~= "FILL" or nil
+    self.explicitHeight = self._align ~= 'FILL' or nil
     self:LayoutIcon()
-    -- A row's or tile's chrome is the widget's own edge; an icon button's frame sits outside its share.
+    -- A row's or tile's chrome is the widget's own edge
+    -- but an icon button's frame sits outside its share
     local pad = (self._row or self._tile) and 0 or BUTTON_PAD
     self.chromeFill:ClearAllPoints()
-    self.chromeFill:NCSetPoint("TOPLEFT", self, "TOPLEFT", -pad, pad)
-    self.chromeFill:NCSetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", pad, -pad)
+    self.chromeFill:NCSetPoint('TOPLEFT', self, 'TOPLEFT', -pad, pad)
+    self.chromeFill:NCSetPoint('BOTTOMRIGHT', self, 'BOTTOMRIGHT', pad, -pad)
 
-    Kaji.SetTooltip(self, self.gui, config.tooltipTitle, config.tooltip)
+    self.gui:SetTooltip(self, config.tooltipTitle, config.tooltip)
     Kaji.SetMixed(self, config.mixed, DescribeValue)
     self._onClick = config.onClick
     self._button = config.button == true or self._row or self._tile
     self.chromeFill:SetShown(self._button)
-    for _, edge in ipairs(self.chromeEdges) do edge:SetShown(self._button) end
-    Kaji.SetFrameGlow(self._glow, self.gui, 0)
+    for _, edge in ipairs(self.chromeEdges) do
+        edge:SetShown(self._button)
+    end
+    self.gui:SetFrameGlow(self._glow, 0)
     local interactive = config.tooltip ~= nil or config.onClick ~= nil
-    -- A button is one target: the icon handing the hover over to its own frame would flicker the frame's state.
+    -- A button is one target, as the icon taking the hover from its frame would flicker it
     self.iconFrame:EnableMouse(interactive and not self._button)
 
-    -- With a label the icon is only part of what the reader sees, so the whole widget is the target.
+    -- With a label the icon is only part of what's seen, so the whole widget is the target
     self:EnableMouse((spec ~= nil or self._button) and interactive)
 
-    -- Floored to the pixel left of centre: a 1px line on an even icon's exact middle straddles two.
+    -- Floored left of center, a 1px line on an even icon's middle would straddle two
     local linked = config.linkTo
     self.guide:ClearAllPoints()
     if linked then
-        self.guide:NCSetPoint("TOPLEFT", linked.iconFrame, "BOTTOMLEFT", floor(linked._size / 2), 0)
-        self.guide:NCSetPoint("BOTTOMLEFT", self.iconFrame, "TOPLEFT", floor(size / 2), 0)
+        self.guide:NCSetPoint('TOPLEFT', linked.iconFrame, 'BOTTOMLEFT', floor(linked._size / 2), 0)
+        self.guide:NCSetPoint('BOTTOMLEFT', self.iconFrame, 'TOPLEFT', floor(size / 2), 0)
     end
     self.guide:SetShown(linked ~= nil)
     self._locked = config.disabled == true or nil
@@ -393,7 +413,7 @@ function IconMixin:OnAcquire(parent, _, config)
     self._borderColor = config.borderColor
 
     self.border:SetShown(config.showBorder ~= false)
-    self.qualityFrame:SetShown(config.showQuality ~= false and itemID ~= nil)
+    self.qualityFrame:SetShown(itemID ~= nil)
 
     self._itemID = itemID
     if itemID then
@@ -409,35 +429,6 @@ function IconMixin:OnAcquire(parent, _, config)
     self:Show()
 end
 
----Hand the icon square to a draw callback instead of the texture; whatever an earlier one drew is hidden first.
----@param draw? fun(canvas: Frame, size: number, width: number): boolean? returns false to keep the texture after all
----@param size number
-function IconMixin:DrawCanvas(draw, size)
-    local canvas = self.canvas
-    if canvas then
-        for _, region in ipairs({ canvas:GetRegions() }) do region:Hide() end
-        for _, child in ipairs({ canvas:GetChildren() }) do child:Hide() end
-        canvas:Hide()
-    end
-    local drawn = false
-    if draw then
-        if not canvas then
-            -- Inside the border like the icon texture, and under it, so a picture lines up with plain icons.
-            canvas = CreateFrame("Frame", nil, self.iconFrame)
-            canvas:NCSetPoint("TOPLEFT", self.iconFrame, "TOPLEFT", 1, -1)
-            canvas:NCSetPoint("BOTTOMRIGHT", self.iconFrame, "BOTTOMRIGHT", -1, 1)
-            self.canvas = canvas
-        end
-        -- Every draw: reparenting the pooled widget resets child levels.
-        canvas:SetFrameLevel(self.iconFrame:GetFrameLevel())
-        self.border:SetFrameLevel(self.iconFrame:GetFrameLevel() + 1)
-        canvas:Show()
-        drawn = draw(canvas, size - 2, (self._previewWidth or size) - 2) ~= false
-        canvas:SetShown(drawn)
-    end
-    self.icon:SetShown(not drawn)
-end
-
 function IconMixin:OnRelease()
     self:DrawCanvas(nil, 0)
     self._row = false
@@ -451,8 +442,9 @@ function IconMixin:OnRelease()
     self._hover = false
     self._borderColor = nil
     self.guide:Hide()
-    self.guide:ClearAllPoints() -- never left anchored to an icon that is reused elsewhere
-    self.description:SetText("")
+    -- Never left anchored to an icon that is reused elsewhere
+    self.guide:ClearAllPoints()
+    self.description:SetText('')
     self.description:Hide()
     self.icon:SetDesaturated(false)
     self.icon:SetAlpha(1)
@@ -462,127 +454,98 @@ function IconMixin:OnRelease()
     self.explicitHeight = nil
     self.icon:SetTexture(QUESTION_MARK)
     self.qualityTexture:Hide()
-    self.label:SetText("")
+    self.label:SetText('')
     self.label:Hide()
     self.iconFrame:EnableMouse(false)
     self:EnableMouse(false)
     Kaji.ClearTooltip(self)
 end
 
----@class KajiGUIIcon : KajiGUIIconMixin
-
----@class KajiGUIIconConfig
----@field size? number Icon size in pixels, independent of the widget's row width. Defaults to 24.
----@field align? 'LEFT'|'CENTER'|'RIGHT'|'FILL' Where the icon sits in the widget's width. FILL stretches it. Defaults to 'LEFT'.
----@field texture? string|number
----@field draw? fun(canvas: Frame, size: number): boolean? Draws its own picture over the icon square (a live thumbnail); return false to show `texture` instead.
----@field itemID? number
----@field showQuality? boolean
----@field showBorder? boolean
----@field tooltip? string|{ text?: string, default?: any }|fun(tooltip: GameTooltip, frame: Frame) Hovering the icon shows this. A function fills the tooltip itself, e.g. `function(t) t:SetSpellByID(id) end`.
----@field tooltipTitle? string Accent-colored title above a text tooltip. Ignored when `tooltip` is a filler function.
----@field text? KajiGUIIconTextConfig A label attached to one side of the icon.
----@field linkTo? KajiGUIIcon The previous icon in a list, joined to this one by a guide line.
----@field dimmed? boolean Greys the icon and fades its text, for a list entry that is switched off.
----@field dimmedAlpha? number How far `dimmed` fades, for icons that must stay readable while off.
----@field mixed? KajiGUIMixedEntry[] A toggle that differs between the things edited together, listed in the tooltip.
----@field hover? boolean Full colour and an accent border under the mouse, for an icon that's clicked without a button's frame.
----@field onClick? fun(button: string) Fires on a click anywhere on the widget, with the mouse button.
----@field button? boolean Frames the widget as a button: fill, accent border and glow on hover, pressed fill.
----@field row? boolean A full-width button row: Button's chrome flush with the widget, icon and text centred in it.
----@field tile? boolean An upright button tile: icon at the top, label and description centred under it.
----@field tileHeight? number A tile's height.
----@field previewWidth? number A tile's picture wider than it is tall (`size`); `draw` is handed the width as its third argument.
----@field disabled? boolean Greyed and unclickable, whatever the page's state manager says.
----@field rowHeight? number A row's height when taller than the icon; the icon sits centred with an even margin.
-
----@class KajiGUIIconTextConfig
----@field text? string The label itself; colour escapes work as anywhere else.
----@field enabled? boolean Set false to keep the config but hide the label. Defaults to true.
----@field position? 'LEFT'|'RIGHT'|'TOP'|'BOTTOM' Which side of the icon it sits on. Defaults to 'RIGHT'.
----@field size? 'small'|'normal'|'large'|number Theme font size. Defaults to 'normal'.
----@field justify? 'LEFT'|'CENTER'|'RIGHT' Defaults to reading away from the icon.
----@field color? number[] Defaults to the theme's secondary text colour.
----@field spacing? number Gap between icon and label. Defaults to 6.
----@field description? string A muted second line under a RIGHT label.
-
 Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
-    local container = CreateFrame("Frame", nil, gui._poolHost) --[[@as KajiGUIIcon]]
+    ---@type KajiGUIIcon
+    local container = CreateFrame('Frame', nil, gui._poolHost)
     container.gui = gui
 
-    local iconFrame = CreateFrame("Frame", nil, container)
+    local iconFrame = CreateFrame('Frame', nil, container)
     container.iconFrame = iconFrame
 
-    local iconTexture = iconFrame:CreateTexture(nil, "ARTWORK")
-    iconTexture:NCSetPoint("TOPLEFT", 1, -1)
-    iconTexture:NCSetPoint("BOTTOMRIGHT", -1, 1)
+    local iconTexture = iconFrame:CreateTexture(nil, 'ARTWORK')
+    iconTexture:NCSetPoint('TOPLEFT', 1, -1)
+    iconTexture:NCSetPoint('BOTTOMRIGHT', -1, 1)
     iconTexture:NCDisablePixelSnap()
-    Kaji.SetTextureZoom(iconTexture)
+    iconTexture:NCSetZoom()
     container.icon = iconTexture
 
     -- The border and quality pip are always built and simply hidden when unwanted, so a
-    -- recycled icon can never come back missing one.
-    local border = CreateFrame("Frame", nil, iconFrame, "BackdropTemplate")
+    -- recycled icon can never come back missing one
+    local border = CreateFrame('Frame', nil, iconFrame, 'BackdropTemplate')
     border:NCSetInside(iconFrame, 0, 0)
-    Kaji.SetBackdrop(border, gui, { border = { 0, 0, 0 }, borderAlpha = 1 })
+    gui:SetBackdrop(border, { border = { 0, 0, 0 }, borderAlpha = 1 })
     container.border = border
 
-    local qualityFrame = CreateFrame("Frame", nil, iconFrame)
+    local qualityFrame = CreateFrame('Frame', nil, iconFrame)
     qualityFrame:SetFrameLevel(iconFrame:GetFrameLevel() + 10)
     qualityFrame:NCSetSize(14, 14)
-    qualityFrame:NCSetPoint("TOPLEFT", iconFrame, "TOPLEFT", -4, 4)
+    qualityFrame:NCSetPoint('TOPLEFT', iconFrame, 'TOPLEFT', -4, 4)
     container.qualityFrame = qualityFrame
 
-    local qualityTexture = qualityFrame:CreateTexture(nil, "OVERLAY")
+    local qualityTexture = qualityFrame:CreateTexture(nil, 'OVERLAY')
     qualityTexture:NCSetInside(qualityFrame, 0, 0)
     container.qualityTexture = qualityTexture
 
-    -- Given the theme font up front: an icon built without a label still has SetText called on it.
-    local label = container:CreateFontString(nil, "OVERLAY")
-    gui:ApplyFont(label, "normal")
+    -- Given the theme font up front, as an icon without a label still gets SetText
+    local label = container:CreateFontString(nil, 'OVERLAY')
+    gui:ApplyFont(label, 'normal')
     label:Hide()
     container.label = label
 
-    local description = container:CreateFontString(nil, "OVERLAY")
-    description:SetJustifyH("LEFT")
+    local description = container:CreateFontString(nil, 'OVERLAY')
+    description:SetJustifyH('LEFT')
     description:SetWordWrap(false)
-    gui:ApplyFont(description, "small")
+    gui:ApplyFont(description, 'small')
     description:Hide()
     container.description = description
 
-    -- Behind the icons, so it runs from one icon's bottom edge to the next one's top.
-    local guide = container:CreateTexture(nil, "BACKGROUND")
+    -- Behind the icons, so it runs from one icon's bottom edge to the next one's top
+    local guide = container:CreateTexture(nil, 'BACKGROUND')
     guide:NCSetWidth(gui.theme.borderSize)
     guide:NCDisablePixelSnap()
     guide:Hide()
     container.guide = guide
 
-    -- Textures on the container itself, so the label (OVERLAY) always draws over the fill; the glow goes under it.
-    local fill = container:CreateTexture(nil, "BACKGROUND")
-    fill:NCSetPoint("TOPLEFT", container, "TOPLEFT", -BUTTON_PAD, BUTTON_PAD)
-    fill:NCSetPoint("BOTTOMRIGHT", container, "BOTTOMRIGHT", BUTTON_PAD, -BUTTON_PAD)
+    -- Textures on the container itself, so the label always draws over the fill
+    -- and the glow under it
+    local fill = container:CreateTexture(nil, 'BACKGROUND')
+    fill:NCSetPoint('TOPLEFT', container, 'TOPLEFT', -BUTTON_PAD, BUTTON_PAD)
+    fill:NCSetPoint('BOTTOMRIGHT', container, 'BOTTOMRIGHT', BUTTON_PAD, -BUTTON_PAD)
     fill:NCDisablePixelSnap()
     fill:Hide()
     container.chromeFill = fill
     local edges = {}
-    for i, sides in ipairs({ { "TOPLEFT", "TOPRIGHT" }, { "BOTTOMLEFT", "BOTTOMRIGHT" }, { "TOPLEFT", "BOTTOMLEFT" }, { "TOPRIGHT", "BOTTOMRIGHT" } }) do
-        local edge = container:CreateTexture(nil, "BORDER")
+    for i, sides in ipairs({ { 'TOPLEFT', 'TOPRIGHT' }, { 'BOTTOMLEFT', 'BOTTOMRIGHT' }, { 'TOPLEFT', 'BOTTOMLEFT' }, { 'TOPRIGHT', 'BOTTOMRIGHT' } }) do
+        local edge = container:CreateTexture(nil, 'BORDER')
         edge:NCSetPoint(sides[1], fill, sides[1], 0, 0)
         edge:NCSetPoint(sides[2], fill, sides[2], 0, 0)
-        if i <= 2 then edge:NCSetHeight(1) else edge:NCSetWidth(1) end
+        if i <= 2 then
+            edge:NCSetHeight(1)
+        else
+            edge:NCSetWidth(1)
+        end
         edge:NCDisablePixelSnap()
         edge:Hide()
         edges[i] = edge
     end
     container.chromeEdges = edges
-    container._glow = Kaji.CreateFrameGlow(fill, gui, BUTTON_GLOW_REACH, container)
+    container._glow = gui:CreateFrameGlow(fill, gui.theme.glowReach, container)
     container._animateBorder, container._syncBorder = Core.Animations:CreateHoverColorAnimator(container,
         function(r, g, b, a)
-            for _, edge in ipairs(edges) do edge:SetColorTexture(r, g, b, a or 1) end
+            for _, edge in ipairs(edges) do
+                edge:SetColorTexture(r, g, b, a or 1)
+            end
         end,
         gui.theme.widgetBorder, gui.theme.accent, gui.theme.animDuration)
 
-    -- One tween drives border, alpha and colour together; only its alpha channel is used.
+    -- One tween drives border, alpha and color together, using only its alpha channel
     container._animateHover, container._syncHover = Core.Animations:CreateColorAnimator(container, function(_, _, _, progress)
         container._hoverProgress = progress
         if container._hover then
@@ -591,51 +554,60 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
     end, { 0, 0, 0, 0 }, gui.theme.animDuration)
 
     -- Set once, reading the tooltip off the container, so a recycled icon can never show the
-    -- previous occupant's content (see Kaji.SetTooltip).
-    iconFrame:SetScript("OnEnter", function()
+    -- previous occupant's content (see gui:SetTooltip)
+    iconFrame:SetScript('OnEnter', function()
         if container._hover then
             container._animateHover(0, 0, 0, 1)
         end
         Kaji.ShowTooltip(container)
     end)
-    iconFrame:SetScript("OnLeave", function()
+    iconFrame:SetScript('OnLeave', function()
         if container._hover then
             container._animateHover(0, 0, 0, 0)
         end
         Kaji.HideTooltip()
     end)
-    container:SetScript("OnEnter", function(self)
+    container:SetScript('OnEnter', function(self)
         if self._button and not self._disabled then
-            Kaji.SetFrameGlow(self._glow, self.gui, Kaji.GLOW_HOVER)
+            self.gui:SetFrameGlow(self._glow, Kaji.GLOW_HOVER)
             self._animateBorder(true)
         end
         Kaji.ShowTooltip(self)
     end)
-    container:SetScript("OnLeave", function(self)
+    container:SetScript('OnLeave', function(self)
         if self._button then
-            Kaji.SetFrameGlow(self._glow, self.gui, 0)
+            self.gui:SetFrameGlow(self._glow, 0)
             self._animateBorder(false)
             self:PaintChrome(false)
         end
         Kaji.HideTooltip()
     end)
-    container:SetScript("OnMouseDown", function(self)
-        if self._button and not self._disabled then self:PaintChrome(true) end
+    container:SetScript('OnMouseDown', function(self)
+        if self._button and not self._disabled then
+            self:PaintChrome(true)
+        end
     end)
 
     local function Click(self, button)
-        if container._button then container:PaintChrome(false) end
-        if container._onClick and not container._disabled and self:IsMouseOver() then safecall(container._onClick, button) end
+        if container._button then
+            container:PaintChrome(false)
+        end
+        if container._onClick and not container._disabled and self:IsMouseOver() then
+            Core:SafeCall(container._onClick, button)
+        end
     end
-    iconFrame:SetScript("OnMouseUp", Click)
-    container:SetScript("OnMouseUp", Click)
+    iconFrame:SetScript('OnMouseUp', Click)
+    container:SetScript('OnMouseUp', Click)
 
     return Mixin(container, IconMixin)
 end)
 
+-- Create --
+
 ---@param parent Frame
+---@param label? string
 ---@param config? KajiGUIIconConfig
 ---@return KajiGUIIcon
-function InstanceMixin:CreateIcon(parent, config)
-    return self:BuildWidget(WIDGET_TYPE, parent, nil, config)
+function InstanceMixin:CreateIcon(parent, label, config)
+    return self:BuildWidget(WIDGET_TYPE, parent, label, config)
 end

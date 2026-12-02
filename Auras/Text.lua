@@ -70,7 +70,7 @@ local function FormatName(addon, element, name)
     if element.NameColor == 'class' then
         return Core:ColorTextByClass(name, Core.MyClass)
     elseif element.NameColor == 'theme' then
-        return addon.GUI:ColorText(name)
+        return addon.GUI:AccentText(name)
     end
 
     return name

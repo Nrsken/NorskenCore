@@ -4,8 +4,8 @@ local Core = _G.NorskenCore
 local AuraLook = {}
 Core.GUIAuraLook = AuraLook
 local L = Core.L
-local Theme = Core.Kaji.DEFAULT_THEME
-local rowH = Theme.rowHeight
+local ROW_HEIGHT_LAST = Core.Kaji.ROW_HEIGHT_LAST
+local ROW_HEIGHT = Core.Kaji.ROW_HEIGHT
 local Apply = Core.Enum.Apply
 local SharedPages = Core.GUISharedPages
 local ANCHOR_POINTS = Core.AnchorOptions
@@ -246,7 +246,7 @@ end
 ---@type AuraLookRows
 function AuraLook.DispelIconRows(card, page, style, set, mixed)
     page:SetCondition('cdm:dispelIcon', function() return style.DispelIcon == true or mixed({ 'DispelIcon' }) end)
-    local dispelRow = card:Row(rowH)
+    local dispelRow = card:Row(ROW_HEIGHT)
     dispelRow:Checkbox(L['Show Dispel Icon'], {
         width = 0.5,
         value = style.DispelIcon,
@@ -277,7 +277,7 @@ end
 function AuraLook.IconSettings(card, page, style, set, mixed, sourceRows)
     page:SetCondition('cdm:icon', function() return style.IconShow or mixed({ 'IconShow' }) end)
 
-    local showRow = card:Row(rowH)
+    local showRow = card:Row(ROW_HEIGHT)
     showRow:Checkbox(L['Show Icon'], {
         width = 0.5,
         tooltip = L['Off leaves only the texts, borders and glows, such as an aura shown as just its stacks.'],
@@ -298,7 +298,7 @@ function AuraLook.IconSettings(card, page, style, set, mixed, sourceRows)
 
     sourceRows(card, page, style, set, mixed)
 
-    local lookRow = card:Row(rowH)
+    local lookRow = card:Row(ROW_HEIGHT)
     lookRow:Checkbox(L['Desaturate'], {
         width = 0.5,
         conditions = { 'cdm:icon' },
@@ -316,7 +316,7 @@ function AuraLook.IconSettings(card, page, style, set, mixed, sourceRows)
         mixed = mixed({ 'Zoom' }, Core.GlobalZoom),
         callback = function(value) set({ 'Zoom' }, value, Apply.Look) end,
     })
-    card:Row(rowH):Checkbox(L['Keep Aspect Ratio'], {
+    card:Row(ROW_HEIGHT):Checkbox(L['Keep Aspect Ratio'], {
         width = 0.5,
         conditions = { 'cdm:icon' },
         tooltip = L['Crop the icon to the frame shape instead of stretching it.'],
@@ -334,7 +334,7 @@ end
 ---@param auraGroup boolean? an aura's swipe has no global cooldown to show
 function AuraLook.SwipeSettings(card, page, style, set, mixed, auraGroup)
     page:SetCondition('cdm:swipe', function() return style.DrawSwipe == true or mixed({ 'DrawSwipe' }) end)
-    local row1 = card:Row(rowH)
+    local row1 = card:Row(ROW_HEIGHT)
     row1:Checkbox(L['Enable Swipe'], {
         width = 0.5,
         value = style.DrawSwipe,
@@ -352,7 +352,7 @@ function AuraLook.SwipeSettings(card, page, style, set, mixed, auraGroup)
         callback = function(checked) set({ 'Reverse' }, checked, Apply.Look) end,
     })
 
-    local row2 = card:Row(rowH)
+    local row2 = card:Row(ROW_HEIGHT)
     row2:Checkbox(L['Show Edge'], {
         width = 0.5,
         conditions = { 'cdm:swipe' },
@@ -371,7 +371,7 @@ function AuraLook.SwipeSettings(card, page, style, set, mixed, auraGroup)
         })
     end
 
-    card:Row(rowH):ColorPicker(L['Swipe Color'], {
+    card:Row(ROW_HEIGHT):ColorPicker(L['Swipe Color'], {
         width = 0.5,
         conditions = { 'cdm:swipe' },
         value = style.SwipeColor,
@@ -399,7 +399,7 @@ function AuraLook.TimerTextSettings(card, page, style, set, mixed, triggers)
     end
     local timer = style.TimerText
 
-    local fontRow = card:Row(rowH)
+    local fontRow = card:Row(ROW_HEIGHT)
     fontRow:Checkbox(L['Show Timer Text'], {
         width = 0.5,
         tooltip = L["The cooldown's own countdown, as the action bar shows it; unlike %p it speeds up with recovery-rate buffs."],
@@ -421,7 +421,7 @@ function AuraLook.TimerTextSettings(card, page, style, set, mixed, triggers)
         end,
     })
 
-    local sizeRow = card:Row(rowH)
+    local sizeRow = card:Row(ROW_HEIGHT)
     sizeRow:Dropdown(L['Font'], {
         width = 0.5,
         media = 'font',
@@ -441,7 +441,7 @@ function AuraLook.TimerTextSettings(card, page, style, set, mixed, triggers)
         callback = function(value) setTimer('FontSize', value, Apply.Text) end,
     })
 
-    local outlineRow = card:Row(rowH)
+    local outlineRow = card:Row(ROW_HEIGHT)
     outlineRow:Dropdown(L['Outline'], {
         width = 0.5,
         conditions = { 'cdm:timerText' },
@@ -462,7 +462,7 @@ function AuraLook.TimerTextSettings(card, page, style, set, mixed, triggers)
     for i in ipairs(triggers) do
         sources[#sources + 1] = { value = i, text = format(L['Trigger %d'], i) }
     end
-    local sourceRow = card:Row(rowH)
+    local sourceRow = card:Row(ROW_HEIGHT)
     sourceRow:Dropdown(L['Trigger'], {
         width = 0.5,
         conditions = { 'cdm:timerText' },
@@ -480,7 +480,7 @@ function AuraLook.TimerTextSettings(card, page, style, set, mixed, triggers)
         mixed = mixed({ 'TimerText', 'AnchorTo' }),
         callback = function(point) setTimer('AnchorTo', point, Apply.Position) end,
     })
-    local offsetRow = card:Row(rowH)
+    local offsetRow = card:Row(ROW_HEIGHT)
     offsetRow:Slider(L['X Offset'], {
         width = 0.5,
         conditions = { 'cdm:timerText' },
@@ -513,7 +513,7 @@ end
 ---@param isBar boolean? a bar's tooltip is its spell or item
 ---@param auraGroup boolean? an aura group's buttons can hide their tooltips in combat
 function AuraLook.GeneralSettings(card, page, style, set, mixed, isBar, auraGroup)
-    local row = card:Row(rowH)
+    local row = card:Row(ROW_HEIGHT)
     row:Slider(L['Alpha'], {
         width = 0.5,
         min = 0,
@@ -535,7 +535,7 @@ function AuraLook.GeneralSettings(card, page, style, set, mixed, isBar, auraGrou
     })
     if auraGroup then
         page:SetCondition('cdm:tooltip', function() return style.Tooltip == true or mixed({ 'Tooltip' }) end)
-        card:Row(rowH):Checkbox(L['Hide Tooltip In Combat'], {
+        card:Row(ROW_HEIGHT):Checkbox(L['Hide Tooltip In Combat'], {
             width = 0.5,
             conditions = { 'cdm:tooltip' },
             value = style.TooltipHideInCombat,
@@ -552,7 +552,7 @@ end
 ---@param maxSize number
 ---@param widthConditions string[]? a matched bar takes its group's width
 function AuraLook.SizeRows(card, style, set, mixed, maxSize, widthConditions)
-    local sizeRow = card:Row(rowH)
+    local sizeRow = card:Row(ROW_HEIGHT)
     sizeRow:Slider(L['Width'], {
         width = 0.5,
         conditions = widthConditions,
@@ -770,7 +770,7 @@ function AuraLook.TextRows(card, page, element, set, mixed, key, ctx)
         level = 'warning'
     end
 
-    local textRow = card:Row(rowH)
+    local textRow = card:Row(ROW_HEIGHT)
     if not main then
         textRow:Checkbox(L['Show Text'], {
             width = 0.5,
@@ -795,7 +795,7 @@ function AuraLook.TextRows(card, page, element, set, mixed, key, ctx)
         end,
     })
     if pipName then
-        card:Row(rowH):Checkbox(format(L['Each %s'], pipName), {
+        card:Row(ROW_HEIGHT):Checkbox(format(L['Each %s'], pipName), {
             width = 0.5,
             conditions = { shown },
             tooltip = format(L['Repeat the text on every %s.'], pipName),
@@ -805,7 +805,7 @@ function AuraLook.TextRows(card, page, element, set, mixed, key, ctx)
         })
     end
 
-    local fontRow = card:Row(rowH)
+    local fontRow = card:Row(ROW_HEIGHT)
     fontRow:Checkbox(L['Use Global Font'], {
         width = 0.5,
         conditions = { shown },
@@ -825,7 +825,7 @@ function AuraLook.TextRows(card, page, element, set, mixed, key, ctx)
         callback = function(value) set({ 'FontFace' }, value, Apply.Text) end,
     })
 
-    local sizeRow = card:Row(rowH)
+    local sizeRow = card:Row(ROW_HEIGHT)
     sizeRow:Slider(L['Size'], {
         width = 0.5,
         conditions = { shown },
@@ -866,7 +866,7 @@ function AuraLook.TextRows(card, page, element, set, mixed, key, ctx)
         page:SetCondition(ownColor, function()
             return not (readsTime and element.GlobalTimeColor) or mixed({ 'GlobalTimeColor' }) ~= nil
         end)
-        local colorRow = card:Row(rowH)
+        local colorRow = card:Row(ROW_HEIGHT)
         colorRow:ColorPicker(L['Color'], {
             width = 0.5,
             conditions = { shown, ownColor },
@@ -891,7 +891,7 @@ function AuraLook.TextRows(card, page, element, set, mixed, key, ctx)
     end
     local formatOpen = (readsTime or readsValue or readsCount or readsName or readsCaster) and SubSection(card, key .. ':format', L['Format Options'])
     if formatOpen and readsCaster then
-        local casterRow = card:Row(rowH)
+        local casterRow = card:Row(ROW_HEIGHT)
         casterRow:Checkbox(L['Class Color'], {
             width = 0.5,
             conditions = { shown },
@@ -909,13 +909,13 @@ function AuraLook.TextRows(card, page, element, set, mixed, key, ctx)
         })
     end
     if formatOpen and readsName then
-        local nameRow = card:Row(rowH)
+        local nameRow = card:Row(ROW_HEIGHT)
         nameRow:Dropdown(L['Name Format'], {
             width = 0.5,
             conditions = { shown },
             tooltip = L['How %n reads. First Letter turns Mastery into M, Uppercase into MASTERY.'],
             options = NAME_FORMATS,
-            value = element.NameFormat or 'full',
+            value = element.NameFormat,
             mixed = mixed({ 'NameFormat' }, 'full'),
             callback = function(value) set({ 'NameFormat' }, value, Apply.Text) end,
         })
@@ -924,20 +924,20 @@ function AuraLook.TextRows(card, page, element, set, mixed, key, ctx)
             conditions = { shown },
             tooltip = L["The colour of %n. Custom uses the text's Color."],
             options = Core.ColorModeOptions,
-            value = element.NameColor or 'custom',
+            value = element.NameColor,
             mixed = mixed({ 'NameColor' }, 'custom'),
             callback = function(value) set({ 'NameColor' }, value, Apply.Color) end,
         })
     end
     if formatOpen and readsValue then
-        local numberRow = card:Row(rowH)
+        local numberRow = card:Row(ROW_HEIGHT)
         numberRow:Dropdown(L['Number Format'], {
             width = 0.5,
             conditions = { shown },
             tooltip = readsPower and L['How a Power value reads. Automatic: whole numbers. Percent: %p as a share of the max, like Stagger against your health.']
                 or L['How a Power or Stat value reads. Automatic: whole numbers, as the character sheet shows them.'],
             options = readsPower and POWER_NUMBER_FORMATS or NUMBER_FORMATS,
-            value = element.NumberFormat or 'auto',
+            value = element.NumberFormat,
             mixed = mixed({ 'NumberFormat' }, 'auto'),
             callback = function(value)
                 set({ 'NumberFormat' }, value, Apply.Text)
@@ -950,13 +950,13 @@ function AuraLook.TextRows(card, page, element, set, mixed, key, ctx)
             min = 0,
             max = 3,
             step = 1,
-            value = element.Decimals or 1,
+            value = element.Decimals,
             mixed = mixed({ 'Decimals' }, 1),
             callback = function(value) set({ 'Decimals' }, value, Apply.Text) end,
         })
     end
     if formatOpen and readsCount then
-        card:Row(rowH):Checkbox(L['Hide Zero'], {
+        card:Row(ROW_HEIGHT):Checkbox(L['Hide Zero'], {
             width = 0.5,
             conditions = { shown },
             tooltip = L['%s shows nothing instead of 0.'],
@@ -966,7 +966,7 @@ function AuraLook.TextRows(card, page, element, set, mixed, key, ctx)
         })
     end
     if formatOpen and readsTime then
-        card:Row(rowH):Dropdown(L['Time Format'], {
+        card:Row(ROW_HEIGHT):Dropdown(L['Time Format'], {
             width = 0.5,
             conditions = { shown },
             tooltip = L['Global uses the duration breakpoints from the global settings.'],
@@ -979,7 +979,7 @@ function AuraLook.TextRows(card, page, element, set, mixed, key, ctx)
             end,
         })
 
-        local precisionRow = card:Row(rowH)
+        local precisionRow = card:Row(ROW_HEIGHT)
         precisionRow:Slider(L['Increase Precision Below'], {
             width = 0.5,
             conditions = { shown, customTime },
@@ -1019,7 +1019,7 @@ function AuraLook.TextRows(card, page, element, set, mixed, key, ctx)
         flagsHeader:SetSummary(FlagsSummary())
     end
     if flagsOpen then
-        local toggleRow = card:Row(rowH)
+        local toggleRow = card:Row(ROW_HEIGHT)
         toggleRow:Checkbox(L['Shadow'], {
             width = 0.5,
             conditions = { shown },
@@ -1038,7 +1038,7 @@ function AuraLook.TextRows(card, page, element, set, mixed, key, ctx)
             callback = function(r, g, b, a) setShadow({ 'FontShadow', 'Color' }, { r, g, b, a }) end,
         })
 
-        local offsetRow = card:Row(rowH)
+        local offsetRow = card:Row(ROW_HEIGHT)
         offsetRow:Slider(L['Shadow X'], {
             width = 0.5,
             conditions = { shown, shadow },
@@ -1060,7 +1060,7 @@ function AuraLook.TextRows(card, page, element, set, mixed, key, ctx)
             callback = function(value) setShadow({ 'FontShadow', 'OffsetY' }, value) end,
         })
 
-        local alignRow = card:Row(rowH)
+        local alignRow = card:Row(ROW_HEIGHT)
         if not main then
             alignRow:Dropdown(L['Rotate Text'], {
                 width = 0.5,
@@ -1081,7 +1081,7 @@ function AuraLook.TextRows(card, page, element, set, mixed, key, ctx)
             callback = function(value) set({ 'Justify' }, value, Apply.Text) end,
         })
 
-        local widthRow = card:Row(rowH)
+        local widthRow = card:Row(ROW_HEIGHT)
         widthRow:Dropdown(L['Width'], {
             width = 0.5,
             conditions = { shown },
@@ -1103,7 +1103,7 @@ function AuraLook.TextRows(card, page, element, set, mixed, key, ctx)
             mixed = mixed({ 'FixedWidth' }),
             callback = function(value) set({ 'FixedWidth' }, value, Apply.Layout) end,
         })
-        card:Row(rowH):Checkbox(L['Word Wrap'], {
+        card:Row(ROW_HEIGHT):Checkbox(L['Word Wrap'], {
             width = 0.5,
             conditions = { shown, fixedWidth },
             tooltip = L['Off cuts a text longer than the width short instead of wrapping it.'],
@@ -1134,7 +1134,7 @@ function AuraLook.TextRows(card, page, element, set, mixed, key, ctx)
         anchorHeader:SetSummary(AnchorSummary())
     end
     if anchorOpen then
-        local pointRow = card:Row(rowH)
+        local pointRow = card:Row(ROW_HEIGHT)
         pointRow:Dropdown(L['Anchor'], {
             width = 0.5,
             conditions = { shown },
@@ -1153,7 +1153,7 @@ function AuraLook.TextRows(card, page, element, set, mixed, key, ctx)
             callback = function(point) setPosition({ 'Position', 'AnchorTo' }, point) end,
         })
 
-        local offsetRow = card:Row(rowH)
+        local offsetRow = card:Row(ROW_HEIGHT)
         offsetRow:Slider(L['X Offset'], {
             width = 0.5,
             conditions = { shown },
@@ -1190,7 +1190,7 @@ local function BorderRows(card, page, element, set, mixed, key, pipName)
     local shown = key .. ':shown'
     page:SetCondition(shown, function() return element.Enabled == true or mixed({ 'Enabled' }) end)
 
-    local showRow = card:Row(rowH)
+    local showRow = card:Row(ROW_HEIGHT)
     showRow:Checkbox(L['Show Border'], {
         width = pipName and 0.5 or 1,
         value = element.Enabled,
@@ -1211,7 +1211,7 @@ local function BorderRows(card, page, element, set, mixed, key, pipName)
         })
     end
 
-    card:Row(rowH):ColorPicker(L['Border Color'], {
+    card:Row(ROW_HEIGHT):ColorPicker(L['Border Color'], {
         width = 1,
         conditions = { shown },
         value = element.Color,
@@ -1219,7 +1219,7 @@ local function BorderRows(card, page, element, set, mixed, key, pipName)
         callback = function(r, g, b, a) set({ 'Color' }, { r, g, b, a }, Apply.Color) end,
     })
 
-    local sizeRow = card:Row(rowH)
+    local sizeRow = card:Row(ROW_HEIGHT)
     sizeRow:Slider(L['Border Size'], {
         width = 0.5,
         conditions = { shown },
@@ -1268,7 +1268,7 @@ local function AuraTypeRows(card, page, element, set, mixed, key, enchants)
         return element.ShowHelpful or element.ShowHarmful or mixed({ 'ShowHelpful' }) or mixed({ 'ShowHarmful' })
     end)
 
-    local first = card:Row(rowH)
+    local first = card:Row(ROW_HEIGHT)
     first:Checkbox(L['Show Aura Type Texture'], {
         width = 0.5,
         tooltip = L['The aura border art in the color of the aura\'s dispel type, or the enchant color on a weapon enchant.'],
@@ -1295,7 +1295,7 @@ local function AuraTypeRows(card, page, element, set, mixed, key, enchants)
     local options = enchants and SHOW_ON_ENCHANTS or SHOW_ON
     local helpful, harmful = element.ShowHelpful, element.ShowHarmful
     local showOn = helpful and harmful and 'both' or helpful and 'helpful' or harmful and 'harmful' or 'enchants'
-    local kinds = card:Row(rowH)
+    local kinds = card:Row(ROW_HEIGHT)
     kinds:Dropdown(L['Show On'], {
         width = 0.5,
         conditions = { shown },
@@ -1333,7 +1333,7 @@ function AuraLook.TintRows(card, page, element, set, mixed, key, modes)
     page:SetCondition(custom, function() return element.ColorMode == 'custom' or mixed({ 'ColorMode' }) end)
     page:SetCondition(typed, function() return element.ColorMode == 'dispel' or mixed({ 'ColorMode' }) end)
 
-    local first = card:Row(rowH)
+    local first = card:Row(ROW_HEIGHT)
     first:Checkbox(L['Show Tint'], {
         width = 0.5,
         value = element.Enabled,
@@ -1355,7 +1355,7 @@ function AuraLook.TintRows(card, page, element, set, mixed, key, modes)
         end,
     })
 
-    local look = card:Row(rowH)
+    local look = card:Row(ROW_HEIGHT)
     look:Dropdown(L['Texture'], {
         width = 0.5,
         conditions = { shown },
@@ -1375,7 +1375,7 @@ function AuraLook.TintRows(card, page, element, set, mixed, key, modes)
         callback = function(checked) set({ 'Solid' }, checked, Apply.Look) end,
     })
 
-    card:Row(rowH):ColorPicker(L['Tint Color'], {
+    card:Row(ROW_HEIGHT):ColorPicker(L['Tint Color'], {
         width = 1,
         conditions = { shown, custom },
         value = element.Color,
@@ -1383,14 +1383,14 @@ function AuraLook.TintRows(card, page, element, set, mixed, key, modes)
         callback = function(r, g, b, a) set({ 'Color' }, { r, g, b, a }, Apply.Color) end,
     })
     -- the game's dispel palette has no alpha, so the tint's own goes on top
-    local dispelRow = card:Row(rowH)
+    local dispelRow = card:Row(ROW_HEIGHT)
     dispelRow:Slider(L['Opacity'], {
         width = 0.5,
         conditions = { shown, typed },
         min = 0,
         max = 1,
         step = 0.05,
-        value = element.Color[4] or 1,
+        value = element.Color[4],
         mixed = mixed({ 'Color', 4 }),
         callback = function(value) set({ 'Color', 4 }, value, Apply.Color) end,
     })
@@ -1442,7 +1442,7 @@ function AuraLook.SubElements(card, page, displays, apply, opts)
             differs = differs or not other[index] or other[index].type ~= element.type
         end
         if differs then
-            card:Row(rowH):Text(nil, { width = 1, text = L['These icons have different sub elements; edit them per icon.'], bgMode = 'hide' })
+            card:Row(ROW_HEIGHT):Text(nil, { width = 1, text = L['These icons have different sub elements; edit them per icon.'], bgMode = 'hide' })
             return
         end
     end
@@ -1581,11 +1581,11 @@ function AuraLook.AuraGroupCountRows(card, db, apply)
         end
     end
 
-    local sortRow = card:Row(rowH)
+    local sortRow = card:Row(ROW_HEIGHT)
     sortRow:Dropdown(L['Sort Method'], { width = 0.5, options = Core.GUIAuraCards.SortMethods, value = db.sortMethod, callback = Set('sortMethod') })
     sortRow:Dropdown(L['Sort Direction'], { width = 0.5, options = Core.GUIAuraCards.SortDirections, value = db.sortDirection, callback = Set('sortDirection') })
 
-    local countRow = card:Row(Theme.rowHeightLast, 0)
+    local countRow = card:Row(ROW_HEIGHT_LAST, 0)
     countRow:Slider(L['Auras Per Trigger'], {
         width = 0.5,
         tooltip = L['Each trigger shows up to this many, so several triggers can show more in total.'],

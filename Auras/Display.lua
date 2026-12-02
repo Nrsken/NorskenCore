@@ -136,7 +136,7 @@ end
 worker:SetScript('OnUpdate', function(self)
     if Core:AreAurasSecret() then
         -- Secret without a restriction to wait on, the queue tries again next frame
-        if Core:IsRestricted() then
+        if Core:AreSecretsActive() then
             -- Collected first, as a wait that ends at once queues the display again
             local waiting = {}
             for display in pairs(queue) do

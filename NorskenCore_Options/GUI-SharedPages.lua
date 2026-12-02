@@ -5,9 +5,8 @@ local Shared = {}
 Core.GUISharedPages = Shared
 local L = Core.L
 local Kaji = Core.Kaji
-local Theme = Kaji.DEFAULT_THEME
-local rowH = Theme.rowHeight
-local rowHL = Theme.rowHeightLast
+local ROW_HEIGHT_LAST = Kaji.ROW_HEIGHT_LAST
+local ROW_HEIGHT = Kaji.ROW_HEIGHT
 
 local min = math.min
 local format = string.format
@@ -46,7 +45,7 @@ local QUICK_ACTION_HEIGHT = 32
 ---@param lines string[]? shown under the version
 ---@return table card for the addon's own rows, QuickActions closes it
 function Shared:WelcomeCard(page, addon, title, lines)
-    local text = { L['Version: '] .. addon.GUI:ColorText(addon:GetVersionText()) }
+    local text = { L['Version: '] .. addon.GUI:AccentText(addon:GetVersionText()) }
     for _, line in ipairs(lines or {}) do
         text[#text + 1] = line
     end
@@ -60,7 +59,7 @@ function Shared:WelcomeCard(page, addon, title, lines)
         bgMode = 'hide',
     })
     card:Separator()
-    card:Row(rowH):Checkbox(L['Hide Minimap Icon'], {
+    card:Row(ROW_HEIGHT):Checkbox(L['Hide Minimap Icon'], {
         width = 1,
         value = addon.launcherDB.hide,
         msgPopup = true,
@@ -148,10 +147,10 @@ end
 ---@param page table
 ---@param addon table
 function Shared:SupportCard(page, addon)
-    local discord, github = addon.GUI:ColorText(L['Discord']), addon.GUI:ColorText(L['GitHub'])
-    page:Card(L['Support']):Row(SUPPORT_HEIGHT):Text(addon.GUI:ColorText(L['Found a bug or have a suggestion?']), {
+    local discord, github = addon.GUI:AccentText(L['Discord']), addon.GUI:AccentText(L['GitHub'])
+    page:Card(L['Support']):Row(SUPPORT_HEIGHT):Text(addon.GUI:AccentText(L['Found a bug or have a suggestion?']), {
         width = 1,
-        text = addon.GUI:ColorText('• ') .. L['Join the '] .. discord .. L[' or open an issue on '] .. github .. '.',
+        text = addon.GUI:AccentText('• ') .. L['Join the '] .. discord .. L[' or open an issue on '] .. github .. '.',
         height = SUPPORT_HEIGHT,
         bgMode = 'hide',
     })
@@ -171,7 +170,7 @@ function Core:PromptPendingReload()
 
     local reason = pendingReload
     pendingReload = nil
-    self:CreateReloadPrompt(reason)
+    self.GUI:ReloadPrompt(reason)
 end
 
 -- { key, label } specs drive the color-picker grids below. key indexes the shared Colors.<category>.
@@ -280,7 +279,7 @@ local function BuildColorsPage(page, db, category)
 
     card:Rebuild(function(c)
         for i = 1, #specs, 3 do
-            local row = c:Row(rowH)
+            local row = c:Row(ROW_HEIGHT)
 
             for j = i, min(i + 2, #specs) do
                 local spec = specs[j]
@@ -296,7 +295,7 @@ local function BuildColorsPage(page, db, category)
             end
         end
 
-        c:Row(rowHL - 9, 0):Button(L['Reset to Default'], {
+        c:Row(ROW_HEIGHT_LAST - 9, 0):Button(L['Reset to Default'], {
             width = 1,
             height = 30,
             yOffset = -2,
@@ -410,10 +409,10 @@ local function BuildTexturesPage(page, db)
         -- Only the solid spark takes a width, art sparks keep their own proportions.
         local isSolid = spark.sparkTexture == 'Solid'
 
-        preview = c:Row(rowHL):Widget(PREVIEW_TYPE, nil, { width = 1 })
+        preview = c:Row(ROW_HEIGHT_LAST):Widget(PREVIEW_TYPE, nil, { width = 1 })
 
         c:Separator(L['Bar'], { useLabel = true })
-        local barRow = c:Row(rowH)
+        local barRow = c:Row(ROW_HEIGHT)
         barRow:Dropdown(L['Texture'], {
             width = 0.5,
             media = 'statusbar',
@@ -439,7 +438,7 @@ local function BuildTexturesPage(page, db)
         })
 
         c:Separator(L['Castbar Spark'], { useLabel = true })
-        local sparkRow = c:Row(rowH)
+        local sparkRow = c:Row(ROW_HEIGHT)
         sparkRow:Dropdown(L['Texture'], {
             width = 0.5,
             media = 'spark',
@@ -461,7 +460,7 @@ local function BuildTexturesPage(page, db)
             end,
         })
 
-        local sizeRow = c:Row(rowH)
+        local sizeRow = c:Row(ROW_HEIGHT)
         sizeRow:Slider(L['Scale'], {
             width = 0.5,
             min = 0.5,
@@ -490,7 +489,7 @@ local function BuildTexturesPage(page, db)
         end
 
         c:Separator(L['Borders & Backdrops'], { useLabel = true })
-        local colorRow = c:Row(rowHL, 0)
+        local colorRow = c:Row(ROW_HEIGHT_LAST, 0)
         colorRow:ColorPicker(L['Border Color'], {
             width = 0.5,
             value = borders.BorderColor,
@@ -624,7 +623,7 @@ local function BuildDurationTextPage(page, db)
         wipe(examples)
 
         if not showColors then
-            c:Row(rowH):ColorPicker(L['Color'], {
+            c:Row(ROW_HEIGHT):ColorPicker(L['Color'], {
                 width = 0.5,
                 value = db.durationSingleColorValue,
                 callback = function(r, g, b, a)

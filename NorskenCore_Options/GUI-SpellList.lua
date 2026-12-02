@@ -4,7 +4,7 @@ local Core = _G.NorskenCore
 local SpellList = {}
 Core.GUISpellList = SpellList
 local L = Core.L
-local rowH = Core.Kaji.DEFAULT_THEME.rowHeight
+local ROW_HEIGHT = Core.Kaji.ROW_HEIGHT
 local Premade = Core.AuraFiltersPremade
 
 local ipairs, pairs, tonumber, tostring, next = ipairs, pairs, tonumber, tostring, next
@@ -16,7 +16,7 @@ local strtrim = strtrim
 local rad = math.rad
 local GetSpellInfo = C_Spell.GetSpellInfo
 
-local ROW_HEIGHT = 32
+local LIST_ROW_HEIGHT = 32
 local ICON_SIZE = 24
 local BUTTON_ROW_HEIGHT = 30
 local CROSS_WIDTH = 0.06
@@ -123,7 +123,7 @@ function SpellList:BuildAdd(card, source)
         source.onChange()
     end
 
-    local inputRow = card:Row(rowH)
+    local inputRow = card:Row(ROW_HEIGHT)
     inputRow:EditBox(L['Add Spell'], {
         width = 0.5,
         tooltip = L['A spell ID, or the name of a spell you know.'],
@@ -173,13 +173,13 @@ end
 ---@param listed table<number, true>
 local function EditRow(card, source, entry, striped, listed)
     local state = State(source)
-    local row = card:Row(ROW_HEIGHT, 0):Stripe(striped)
-    row:Icon({ width = 0.08, size = ICON_SIZE, yOffset = -(ROW_HEIGHT - ICON_SIZE) / 2, texture = entry.icon })
+    local row = card:Row(LIST_ROW_HEIGHT, 0):Stripe(striped)
+    row:Icon({ width = 0.08, size = ICON_SIZE, yOffset = -(LIST_ROW_HEIGHT - ICON_SIZE) / 2, texture = entry.icon })
     row:EditBox(nil, {
         width = 1 - 0.08 - CROSS_WIDTH,
         inlineLabel = true,
         labelWidth = 0,
-        yOffset = -(ROW_HEIGHT - 24) / 2,
+        yOffset = -(LIST_ROW_HEIGHT - 24) / 2,
         tooltip = L['A spell ID, or the name of a spell you know.'],
         value = tostring(entry.id),
         autoFocus = true,
@@ -210,12 +210,12 @@ end
 ---@return KajiGUIIcon
 local function SpellRow(card, source, entry, striped, linkTo)
     local theme = card.page.gui.theme
-    local row = card:Row(ROW_HEIGHT, 0):Stripe(striped)
+    local row = card:Row(LIST_ROW_HEIGHT, 0):Stripe(striped)
 
     local icon = row:Icon({
         width = 1 - CROSS_WIDTH,
         size = ICON_SIZE,
-        yOffset = -(ROW_HEIGHT - ICON_SIZE) / 2,
+        yOffset = -(LIST_ROW_HEIGHT - ICON_SIZE) / 2,
         texture = entry.icon,
         linkTo = linkTo,
         dimmed = not entry.on,
@@ -241,7 +241,7 @@ local function SpellRow(card, source, entry, striped, linkTo)
     })
     row:Button('', {
         width = CROSS_WIDTH,
-        height = ROW_HEIGHT,
+        height = LIST_ROW_HEIGHT,
         bare = true,
         image = CROSS, -- the skinning module's close cross
         imageSize = 12,

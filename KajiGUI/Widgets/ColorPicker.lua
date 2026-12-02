@@ -1,20 +1,3 @@
---[[
-# ColorPicker
-
-* A color swatch with a hex readout that opens Blizzard's color picker on click.
-
-## Examples
-
-    row:ColorPicker('Custom Color', {
-        width = 0.5,
-        value = db.Color,
-        callback = function(r, g, b, a)
-            db.Color = { r, g, b, a }
-        end,
-    })
-
---]]
-
 ---@class NorskenCore
 local Core = select(2, ...)
 ---@class Kaji
@@ -22,92 +5,93 @@ local Kaji = Core.Kaji
 ---@class KajiGUIInstanceMixin
 local InstanceMixin = Kaji.InstanceMixin
 local Animations = Core.Animations
-local safecall = Kaji.safecall
 
+--[[
+# ColorPicker
+
+A color swatch with a hex readout, opening Blizzard's color picker on click
+
+## Example
+
+row:ColorPicker(L['Custom Color'], {
+    value = db.Color,
+    callback = function(r, g, b, a)
+        db.Color = { r, g, b, a }
+    end,
+    hideHex = false, -- The swatch alone, for a narrow table column
+    notice = { level = 'info', text = L['Only used in Custom mode'] },
+    mixed = { { name = 'Display 1', value = { 1, 0, 0, 1 } }, { name = 'Display 2', value = { 0, 1, 0, 1 } } },
+})
+]]
+
+local ColorPickerFrame = ColorPickerFrame
 local CreateFrame = CreateFrame
 local Mixin = Mixin
-local ColorPickerFrame = ColorPickerFrame
-local C_Timer = C_Timer
 
-local WIDGET_TYPE = "ColorPicker"
-local THROTTLE_DELAY = 0.1 -- Blizzard's picker reports every mouse move, and consumers may rebuild on each
+local After = C_Timer.After
 
--- the mixed swatch waiting on the picker's Okay
+local WIDGET_TYPE = 'ColorPicker'
+-- Blizzard's picker reports every mouse move and a pick may rebuild the page each time
+local THROTTLE_DELAY = 0.1
+
+-- The mixed swatch waiting on the picker's Okay
 ---@type KajiGUIColorPicker?
 local mixedPick
 local okayHooked = false
 
----@alias KajiGUIColorChanged fun(r: number, g: number, b: number, a: number)
-
----@class KajiGUIColorSwatch : Button, BackdropTemplate
----@field r number
----@field g number
----@field b number
----@field a number
-
----@class KajiGUIColorPickerMixin : Frame
----@field gui KajiGUIInstance
----@field swatch KajiGUIColorSwatch
----@field swatchBg Texture
----@field label FontString
----@field hexText FontString
----@field _callback? KajiGUIColorChanged
----@field _pendingColor? number[] the latest pick the callback hasn't seen yet
----@field _flushScheduled? boolean
----@field _describeValue fun(value: any): string
----@field _animateBorder fun(isHover: boolean)
----@field _syncBorder fun(r: number, g: number, b: number, a?: number)
+---@class KajiGUIColorPickerMixin
 local ColorPickerMixin = {}
 
----Applies a color without notifying the consumer. Acquiring a recycled widget must not
----look like the user just picked a color.
----@param r number
----@param g number
----@param b number
----@param a? number
-function ColorPickerMixin:SetColorSilent(r, g, b, a)
-    a = a or 1
+-- Value --
+
+---@param color number[]
+function ColorPickerMixin:SetValue(color)
+    local r, g, b, a = color[1], color[2], color[3], color[4] or 1
     local swatch = self.swatch
     swatch.r, swatch.g, swatch.b, swatch.a = r, g, b, a
     -- The fill is the user's color, so it is stored on the backdrop spec rather than
-    -- resolved from the theme (see UpdateColors).
+    -- resolved from the theme as UpdateColors does
     swatch._kajiBackdrop.bg = { r, g, b, a }
     swatch:SetBackdropColor(r, g, b, a)
-    self.hexText:SetText("#" .. self.gui:RGBAToHex(r, g, b))
+    self.hexText:SetText('#' .. Core:RGBAToHex(r, g, b))
 end
 
+---A color picked in Blizzard's picker, handed to the callback once the throttle passes
 ---@param r number
 ---@param g number
 ---@param b number
 ---@param a? number
-function ColorPickerMixin:SetColor(r, g, b, a)
-    Kaji.ClearMixed(self) -- a pick gives them all this colour
-    self:SetColorSilent(r, g, b, a)
-    self._pendingColor = { r, g, b, a or 1 } --[[@as number[] ]]
+function ColorPickerMixin:Pick(r, g, b, a)
+    Kaji.ClearMixed(self) -- A pick gives them all this color
+    self._pendingColor = { r, g, b, a or 1 }
+    self:SetValue(self._pendingColor)
     if self._flushScheduled then return end
     self._flushScheduled = true
-    C_Timer.After(THROTTLE_DELAY, function()
+    After(THROTTLE_DELAY, function()
         self._flushScheduled = false
         self:FlushColor()
     end)
 end
 
----Hand the consumer the latest pick now instead of waiting for the throttle.
+---Hand over the latest pick now instead of waiting for the throttle
 function ColorPickerMixin:FlushColor()
     local color = self._pendingColor
     if not color then return end
     self._pendingColor = nil
-    safecall(self._callback, color[1], color[2], color[3], color[4])
+    Core:SafeCall(self._callback, color[1], color[2], color[3], color[4])
 end
 
----@return number, number, number, number
-function ColorPickerMixin:GetColor()
-    return self.swatch.r, self.swatch.g, self.swatch.b, self.swatch.a
+---@return number[]
+function ColorPickerMixin:GetValue()
+    local swatch = self.swatch
+    return { swatch.r, swatch.g, swatch.b, swatch.a }
 end
+
+-- State --
 
 ---@param enabled boolean
 function ColorPickerMixin:SetEnabled(enabled)
-    self:SetAlpha(enabled and 1 or 0.4)
+    self:SetAlpha(enabled and 1 or self.gui.theme.disabledAlpha)
     self.swatch:EnableMouse(enabled)
 end
 
@@ -121,28 +105,30 @@ function ColorPickerMixin:UpdateColors()
     Kaji.PaintMixed(self, self.label)
 end
 
+-- Pool --
+
 ---@param parent Frame
 ---@param labelText? string
 ---@param config table
 function ColorPickerMixin:OnAcquire(parent, labelText, config)
     local color = config.value or { 1, 1, 1, 1 }
     if config.mixed then
-        color = { 0, 0, 0, 1 } -- black with no hex, as WA's
+        color = { 0, 0, 0, 1 } -- Black with no hex, as WA's
     end
 
     self:SetParent(parent)
     self:ClearAllPoints()
     self:NCSetHeight(34)
 
-    self.label:SetText(labelText or "")
-    Kaji.SetTooltip(self, self.gui, labelText) -- only shown while mixed, for the list of colours
-    Kaji.SetNotice(self, self.gui, self.label, config.notice)
+    self.label:SetText(labelText or '')
+    self.gui:SetTooltip(self, labelText) -- Only shown while mixed, for the list of colors
+    self.gui:SetNotice(self, self.label, config.notice)
     Kaji.SetMixed(self, config.mixed, self._describeValue)
     self._pendingColor = nil
-    self._callback = nil -- set after the initial color, so seeding never notifies
-    self:SetColorSilent(color[1], color[2], color[3], color[4] or 1)
+    self._callback = nil -- Set after the initial color, so seeding never notifies
+    self:SetValue(color)
     if config.mixed then
-        self.hexText:SetText("")
+        self.hexText:SetText('')
     end
     self.hexText:SetShown(not config.hideHex)
     self._callback = config.callback
@@ -151,63 +137,54 @@ function ColorPickerMixin:OnAcquire(parent, labelText, config)
     self:SetAlpha(1)
     self:UpdateColors()
     self:Show()
-
-    self.gui:RegisterSearchableWidget(self, labelText)
 end
 
 function ColorPickerMixin:OnRelease()
     if mixedPick == self then
         mixedPick = nil
     end
-    self:FlushColor() -- a page rebuilt or closed mid-drag still keeps the last pick
+    self:FlushColor() -- A page rebuilt or closed mid-drag still keeps the last pick
     self._callback = nil
-    self.label:SetText("")
-    self.hexText:SetText("")
+    self.label:SetText('')
+    self.hexText:SetText('')
     Kaji.ClearTooltip(self)
 end
-
----@class KajiGUIColorPicker : KajiGUIColorPickerMixin
-
----@class KajiGUIColorPickerConfig
----@field value? number[]
----@field callback? KajiGUIColorChanged
----@field notice? KajiGUINotice a marker after the label, see Kaji.SetNotice
----@field mixed? KajiGUIMixedEntry[] the things it edits disagree: black with no hex, see Kaji.SetMixed
----@field hideHex? boolean the swatch alone, for a table column the hex would run out of
 
 Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
     local theme = gui.theme
 
-    local row = CreateFrame("Frame", nil, gui._poolHost) --[[@as KajiGUIColorPicker]]
+    ---@type KajiGUIColorPicker
+    local row = CreateFrame('Frame', nil, gui._poolHost)
     row.gui = gui
 
-    local label = row:CreateFontString(nil, "OVERLAY")
-    label:NCSetPoint("TOPLEFT", row, "TOPLEFT", 0, 1)
-    label:SetJustifyH("LEFT")
-    gui:ApplyFont(label, "small")
+    local label = row:CreateFontString(nil, 'OVERLAY')
+    label:NCSetPoint('TOPLEFT', row, 'TOPLEFT', 0, 1)
+    label:SetJustifyH('LEFT')
+    gui:ApplyFont(label, 'small')
     row.label = label
 
-    -- Checkerboard behind the swatch, so a translucent color reads as translucent.
-    local swatchBg = row:CreateTexture(nil, "BACKGROUND")
+    -- Checkerboard behind the swatch, so a translucent color reads as translucent
+    local swatchBg = row:CreateTexture(nil, 'BACKGROUND')
     swatchBg:NCSetSize(48, 24)
-    swatchBg:NCSetPoint("TOPLEFT", row, "TOPLEFT", 0, -14)
+    swatchBg:NCSetPoint('TOPLEFT', row, 'TOPLEFT', 0, -14)
     swatchBg:SetTexture(theme.colorSwatchTexture)
     swatchBg:SetAlpha(0.8)
     swatchBg:NCDisablePixelSnap()
     row.swatchBg = swatchBg
 
-    local swatch = CreateFrame("Button", nil, row, "BackdropTemplate") --[[@as KajiGUIColorSwatch]]
+    ---@type KajiGUIColorSwatch
+    local swatch = CreateFrame('Button', nil, row, 'BackdropTemplate')
     swatch:NCSetSize(48, 24)
-    swatch:NCSetPoint("TOPLEFT", row, "TOPLEFT", 0, -14)
-    Kaji.SetBackdrop(swatch, gui, { bg = { 1, 1, 1, 1 }, border = "widgetBorder", borderAlpha = 1 })
+    swatch:NCSetPoint('TOPLEFT', row, 'TOPLEFT', 0, -14)
+    gui:SetBackdrop(swatch, { bg = { 1, 1, 1, 1 }, border = 'widgetBorder', borderAlpha = 1 })
     swatch.r, swatch.g, swatch.b, swatch.a = 1, 1, 1, 1
     swatch.isKajiColorPicker = true
     swatch.colorPickerRow = row
     row.swatch = swatch
 
-    local hexText = row:CreateFontString(nil, "OVERLAY")
-    hexText:NCSetPoint("LEFT", swatch, "RIGHT", 8, 0)
-    gui:ApplyFont(hexText, "small")
+    local hexText = row:CreateFontString(nil, 'OVERLAY')
+    hexText:NCSetPoint('LEFT', swatch, 'RIGHT', 8, 0)
+    gui:ApplyFont(hexText, 'small')
     hexText:SetShadowColor(0, 0, 0, 0)
     row.hexText = hexText
 
@@ -217,24 +194,26 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
         function(r, g, b, a) swatch:SetBackdropBorderColor(r, g, b, a) end,
         theme.widgetBorder, theme.accent, theme.animDuration)
 
-    -- a colour has no tooltip of its own; a mixed one lists what each one has
+    -- A color has no tooltip of its own but a mixed one lists what each one has
     row._describeValue = function(value)
-        if not value then return "" end
-        local hex = row.gui:RGBAToHex(value[1], value[2], value[3])
-        return "|cff" .. hex .. "#" .. hex .. "|r"
+        if not value then
+            return ''
+        end
+        local hex = Core:RGBAToHex(value[1], value[2], value[3])
+        return '|cff' .. hex .. '#' .. hex .. '|r'
     end
 
-    swatch:SetScript("OnEnter", function()
+    swatch:SetScript('OnEnter', function()
         row._animateBorder(true)
         if row._mixed then
             Kaji.ShowTooltip(row)
         end
     end)
-    swatch:SetScript("OnLeave", function()
+    swatch:SetScript('OnLeave', function()
         row._animateBorder(false)
         Kaji.HideTooltip()
     end)
-    swatch:SetScript("OnClick", function()
+    swatch:SetScript('OnClick', function()
         local prevR, prevG, prevB, prevA = swatch.r, swatch.g, swatch.b, swatch.a
         local wasMixed = row._mixed ~= nil
         local info = { r = prevR, g = prevG, b = prevB, opacity = prevA, hasOpacity = true }
@@ -242,34 +221,34 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
             local r, g, b = ColorPickerFrame:GetColorRGB()
             local a = ColorPickerFrame:GetColorAlpha()
             if not wasMixed then
-                row:SetColor(r or 1, g or 1, b or 1, a or 1)
+                row:Pick(r or 1, g or 1, b or 1, a or 1)
             elseif mixedPick == row then
-                row:SetColorSilent(r or 1, g or 1, b or 1, a or 1)
+                row:SetValue({ r or 1, g or 1, b or 1, a or 1 })
             end
         end
         info.opacityFunc = info.swatchFunc
-        -- each one's own colour can't be put back from here, so a mixed swatch only previews until Okay
+        -- Each one's own color can't be put back from here, so a mixed swatch previews until Okay
         info.cancelFunc = function()
             if not wasMixed then
-                row:SetColor(prevR, prevG, prevB, prevA)
+                row:Pick(prevR, prevG, prevB, prevA)
                 return
             end
             if mixedPick ~= row then return end
 
             mixedPick = nil
-            row:SetColorSilent(prevR, prevG, prevB, prevA)
-            row.hexText:SetText("")
+            row:SetValue({ prevR, prevG, prevB, prevA })
+            row.hexText:SetText('')
         end
         mixedPick = wasMixed and row or nil
-        -- Okay is the only way out that skips cancelFunc, and it has no callback of its own
+        -- Okay is the only way out that skips cancelFunc and it has no callback of its own
         if wasMixed and not okayHooked then
             okayHooked = true
-            ColorPickerFrame.Footer.OkayButton:HookScript("OnClick", function()
+            ColorPickerFrame.Footer.OkayButton:HookScript('OnClick', function()
                 local picked = mixedPick
                 if not picked then return end
 
                 mixedPick = nil
-                picked:SetColor(picked:GetColor())
+                picked:Pick(picked.swatch.r, picked.swatch.g, picked.swatch.b, picked.swatch.a)
             end)
         end
         ColorPickerFrame:SetupColorPickerAndShow(info)
@@ -277,6 +256,8 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
 
     return row
 end)
+
+-- Create --
 
 ---@param parent Frame
 ---@param labelText? string

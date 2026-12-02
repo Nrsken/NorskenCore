@@ -1,18 +1,3 @@
---[[
-# Search
-
-* The sidebar search box (chrome) + a frameless label harvester and query engine.
-* Harvest: runs each registered page's fluent `build()` against a collector that mirrors the
-* Page/Card/Row surface but creates NO frames — it only records widget label strings. This replaces
-* the old dummy-frame pre-index (which was slow because it built real frames). Runs lazily, ~1ms.
-* A page descriptor may carry `search = { 'Label', ... }` (extra terms, e.g. for widgets hidden behind
-* a structural rebuild) and/or `noHarvest = true` (skip the dry run, rely on `search`).
-* A `search` entry may also be a table, `{ text = 'Label', tabId? = ..., itemKey? = ... }`, so a
-* declared term can name the tab / sidebar item that owns it and the result opens straight there —
-* the same context a harvested label carries.
-
---]]
-
 ---@class NorskenCore
 local Core = select(2, ...)
 ---@class Kaji
@@ -20,68 +5,91 @@ local Kaji = Core.Kaji
 ---@class KajiGUIInstanceMixin
 local InstanceMixin = Kaji.InstanceMixin
 local Animations = Core.Animations
-local safecall = Kaji.safecall
 local L = Core.L
 
+--[[
+# Search
+
+The sidebar's search box and the query finding pages and widget labels by text. Labels come from
+running each page's build against a collector that makes no frames, a descriptor's search terms join
+them and noHarvest skips the run
+
+## Example
+
+local box = gui:CreateSearchBox(parent, { onChanged = ShowResults })
+local results = gui:Search(box.text, sidebarConfig)
+]]
+
+local setmetatable = setmetatable
 local CreateFrame = CreateFrame
+local strlower = string.lower
+local strfind = string.find
 local ipairs = ipairs
+local select = select
 local pairs = pairs
 local type = type
-local strfind, strlower = string.find, string.lower
 
-local FIELD_HEIGHT = 24 -- the EditBox widget's field
 local CLEAR_SIZE = 10
 local CLEAR_INSET = 6
 
--- Collector: mirrors the fluent surface, records labels, builds nothing --
+-- Collector --
 
-local WIDGET_METHODS = { "Checkbox", "Radio", "Slider", "Dropdown", "Button", "ColorPicker", "EditBox", "MultiLineEditBox", "Text", "AnchorPicker" }
+-- Mirrors the fluent surface and records labels, building nothing
 
--- `ctx` tags each harvested label with the { tabId, itemKey } it was built under, so a widget
--- result can navigate straight to the tab / sidebar item that owns it.
+-- Every fluent row method with a label first
+local WIDGET_METHODS = {
+    'Checkbox', 'SlimCheckbox', 'Radio', 'Slider', 'Dropdown', 'Button', 'ColorPicker', 'EditBox', 'MultiLineEditBox',
+    'Text', 'ListRow', 'AnchorPicker',
+}
+
+-- Each label keeps the tab and item it was built under, so its result opens straight there
 local function MakeRow(labels, ctx)
     local row = {}
     local function record(_, label)
-        if type(label) == "string" and label ~= "" then
+        if type(label) == 'string' and label ~= '' then
             labels[#labels + 1] = { text = label, tabId = ctx.tabId, itemKey = ctx.itemKey }
         end
         return row
     end
-    for _, m in ipairs(WIDGET_METHODS) do row[m] = record end
+    for _, m in ipairs(WIDGET_METHODS) do
+        row[m] = record
+    end
     row.Icon = function() return row end
-    row.icon = { SetColorTexture = function() end } -- swatches paint what Icon returned
+    row.icon = { SetColorTexture = function() end } -- Swatches paint what Icon returned
     setmetatable(row, { __index = function() return function() return row end end })
     return row
 end
 
 local function MakeCard(gui, labels, ctx)
-    -- real fields: the __index below answers anything else with a function, and builders read their theme here
+    -- Real fields, as the __index below answers the rest and builders read the theme here
     local card = { gui = gui, page = { gui = gui } }
     card.Row = function() return MakeRow(labels, ctx) end
     card.Separator = function(self) return self end
     card.Rebuild = function(self, fn)
-        if type(fn) == "function" then safecall(fn, self) end
+        if type(fn) == 'function' then
+            Core:SafeCall(fn, self)
+        end
         return self
     end
     setmetatable(card, { __index = function() return function() return card end end })
     return card
 end
 
--- Premade cards build through the same fluent surface as any other card, so running
--- their real builder against the collector records exactly the labels the live page
--- would show — no hand-maintained label lists to drift out of date.
+-- Premade cards run their real builder, so they record the labels the live page shows
 local function RecordPremade(gui, labels, ctx, name, config)
     local card = MakeCard(gui, labels, ctx)
-    local def = Kaji.premadeCards and Kaji.premadeCards[name]
-    if not def then return card end
+    local def = Kaji.premadeCards[name]
+    if not def then
+        return card
+    end
 
     config = config or {}
     local title = config.title or L[def.title]
-    if type(title) == "string" and title ~= "" then
+    if type(title) == 'string' and title ~= '' then
         labels[#labels + 1] = { text = title, tabId = ctx.tabId, itemKey = ctx.itemKey }
     end
 
-    safecall(def.build, card, config, gui)
+    Core:SafeCall(def.build, card, config, gui)
     return card
 end
 
@@ -94,48 +102,49 @@ local function MakePage(gui, labels, ctx)
     page.Finish = function() return 0 end
 
     page.PremadeCard = function(_, name, config) return RecordPremade(gui, labels, ctx, name, config) end
-    for name in pairs(Kaji.premadeCards or {}) do
-        page[name] = function(_, config) return RecordPremade(gui, labels, ctx, name, config) end
-    end
 
     setmetatable(page, { __index = function() return function() return page end end })
     return page
 end
 
--- Resolves a sidebar's item list (a table or a `fun():table`), matching ContentArea's SetConfig.
+-- A sidebar's items, a table or a function giving one, as ContentArea's SetConfig reads them
 local function ResolveItems(sd)
     local items = sd and sd.items
-    if type(items) == "function" then items = select(2, safecall(items)) end
+    if type(items) == 'function' then
+        items = select(2, Core:SafeCall(items))
+    end
     return items or {}
 end
 
--- Resolves a tabs descriptor's tab list, which a sidebar-outer page derives from the selected item.
+-- A sidebar-outer page's tabs come from the selected item
 local function ResolveTabs(descriptor, itemKey, item)
     local tabs = descriptor.tabs
-    if type(tabs) == "function" then tabs = select(2, safecall(tabs, itemKey, item)) end
+    if type(tabs) == 'function' then
+        tabs = select(2, Core:SafeCall(tabs, itemKey, item))
+    end
     return tabs or {}
 end
 
--- Runs `build` against the frameless collector once per tab / sidebar-item combination the real
--- content host would render, so every reachable widget label is harvested and tagged. Mirrors the
--- layout branching in ContentArea (clean / tabs / per-tab sidebar / sidebar-outer).
+-- Runs build once per tab and item the content host would draw, as ContentArea branches
 local function HarvestBuild(gui, descriptor, raw)
     local build = descriptor.build
     if not build then return end
-    local mode = descriptor.mode or "clean"
+    local mode = descriptor.mode or 'clean'
     local sidebar = descriptor.sidebar
 
     local function run(tabId, itemKey, item)
         local page = MakePage(gui, raw, { tabId = tabId, itemKey = itemKey })
-        safecall(build, page, tabId, itemKey, item)
+        Core:SafeCall(build, page, tabId, itemKey, item)
     end
 
-    if mode == "tabs" then
+    if mode == 'tabs' then
         if sidebar then
-            -- Sidebar-outer: the selected item decides which tabs exist.
+            -- Sidebar-outer, the selected item decides which tabs exist
             for _, item in ipairs(ResolveItems(sidebar)) do
                 for _, tab in ipairs(ResolveTabs(descriptor, item.key, item)) do
-                    if not tab.disabled then run(tab.id, item.key, item) end
+                    if not tab.disabled then
+                        run(tab.id, item.key, item)
+                    end
                 end
             end
         else
@@ -152,7 +161,7 @@ local function HarvestBuild(gui, descriptor, raw)
             end
         end
     elseif sidebar then
-        -- Clean page with a page-level sidebar: each item drives its own build.
+        -- A clean page with its own sidebar builds once per item
         for _, item in ipairs(ResolveItems(sidebar)) do
             run(nil, item.key, item)
         end
@@ -161,21 +170,23 @@ local function HarvestBuild(gui, descriptor, raw)
     end
 end
 
----Returns the cached searchable labels for a page id, harvesting them on first use.
+---A page's searchable labels, harvested on first use
 ---@param pageId string
 ---@return table[] entries { text, tabId?, itemKey? }
 function InstanceMixin:HarvestSearchLabels(pageId)
     self._searchLabels = self._searchLabels or {}
     local cached = self._searchLabels[pageId]
-    if cached then return cached end
+    if cached then
+        return cached
+    end
 
     local descriptor = self._pages and self._pages[pageId]
     local raw = {}
     if descriptor then
         if descriptor.search then
-            -- A term is either a bare label or an entry that already carries its tab/item context.
+            -- A bare label or an entry already carrying its tab and item
             for _, term in ipairs(descriptor.search) do
-                raw[#raw + 1] = type(term) == "table" and term or { text = term }
+                raw[#raw + 1] = type(term) == 'table' and term or { text = term }
             end
         end
         if not descriptor.noHarvest and descriptor.build then
@@ -183,53 +194,63 @@ function InstanceMixin:HarvestSearchLabels(pageId)
         end
     end
 
-    -- De-duplicate by label text (a `search` term may repeat a harvested label, e.g. a
-    -- conditional widget visible in the current state). Keeps the first occurrence's tab context.
+    -- A search term can repeat a harvested label, the first one's tab is kept
     local labels, seen = {}, {}
     for _, entry in ipairs(raw) do
         local key = strlower(entry.text)
         if not seen[key] then
-            seen[key] = true; labels[#labels + 1] = entry
+            seen[key] = true
+            labels[#labels + 1] = entry
         end
     end
     self._searchLabels[pageId] = labels
     return labels
 end
 
----Drops the cached labels for a page (call when its structure may have changed).
----@param pageId? string nil clears all
+---Drops a page's cached labels, for when its structure may have changed
+---@param pageId? string Nil clears all
 function InstanceMixin:InvalidateSearchLabels(pageId)
     if not self._searchLabels then return end
-    if pageId then self._searchLabels[pageId] = nil else self._searchLabels = {} end
+    if pageId then
+        self._searchLabels[pageId] = nil
+    else
+        self._searchLabels = {}
+    end
 end
 
--- Query engine --
+-- Query --
 
----Searches a sidebar config (page/section titles) + harvested widget labels.
+---Searches a sidebar config's page and section titles and the harvested widget labels
 ---@param text string
----@param config table[] the sidebar entry list
+---@param config table[] The sidebar entry list
 ---@return table[] results flattened { id, text, sectionText, sectionId?, isPage?/isWidget? }
 function InstanceMixin:Search(text, config)
     local results = {}
-    if not text or text == "" then return results end
+    if not text or text == '' then
+        return results
+    end
     local q = strlower(text)
 
-    -- Index page/section data and record title matches.
+    -- Index the pages and sections and record title matches
     local pageInfo, pageMatched = {}, {}
     for _, entry in ipairs(config or {}) do
-        if entry.type == "item" then
+        if entry.type == 'item' then
             pageInfo[entry.id] = { id = entry.id, text = entry.text, sectionText = entry.text }
-            if strfind(strlower(entry.text or ""), q, 1, true) then pageMatched[entry.id] = true end
+            if strfind(strlower(entry.text or ''), q, 1, true) then
+                pageMatched[entry.id] = true
+            end
         elseif entry.items then
-            local sectionHit = strfind(strlower(entry.text or ""), q, 1, true)
+            local sectionHit = strfind(strlower(entry.text or ''), q, 1, true)
             for _, child in ipairs(entry.items) do
                 pageInfo[child.id] = { id = child.id, text = child.text, sectionText = entry.text, sectionId = entry.id }
-                if sectionHit or strfind(strlower(child.text or ""), q, 1, true) then pageMatched[child.id] = true end
+                if sectionHit or strfind(strlower(child.text or ''), q, 1, true) then
+                    pageMatched[child.id] = true
+                end
             end
         end
     end
 
-    -- Widget label matches per page.
+    -- Widget label matches per page
     local widgetMatches = {}
     for pageId in pairs(pageInfo) do
         for _, entry in ipairs(self:HarvestSearchLabels(pageId)) do
@@ -240,7 +261,7 @@ function InstanceMixin:Search(text, config)
         end
     end
 
-    -- Flatten in config order: page result, then its matching widget results.
+    -- Flatten in config order, each page result before its widget results
     local emitted = {}
     local function emit(pageId)
         if emitted[pageId] then return end
@@ -254,106 +275,97 @@ function InstanceMixin:Search(text, config)
         end
     end
     for _, entry in ipairs(config or {}) do
-        if entry.type == "item" then
-            if pageMatched[entry.id] or widgetMatches[entry.id] then emit(entry.id) end
+        if entry.type == 'item' then
+            if pageMatched[entry.id] or widgetMatches[entry.id] then
+                emit(entry.id)
+            end
         elseif entry.items then
             for _, child in ipairs(entry.items) do
-                if pageMatched[child.id] or widgetMatches[child.id] then emit(child.id) end
+                if pageMatched[child.id] or widgetMatches[child.id] then
+                    emit(child.id)
+                end
             end
         end
     end
     return results
 end
 
----A search box's height, its field with a bar inset above and below, for a host that leaves room before making one.
----@param theme table
+-- Search box --
+
+---A search box's height, to leave room before making one
 ---@return number
-function Kaji.SearchBoxHeight(theme)
-    return FIELD_HEIGHT + theme.barInset * 2
+function InstanceMixin:SearchBoxHeight()
+    local theme = self.theme
+    return theme.fieldHeight + theme.barInset * 2
 end
 
----@class KajiGUISearchBox : Frame
----@field text string what's typed, '' while the placeholder shows
----@field editBox EditBox
----@field Clear fun() empties the field and fires onChanged('')
-
----Creates a themed search box. Fires opts.onChanged(text) as the user types.
+---Creates a themed search box, firing opts.onChanged(text) as the user types
 ---@param parent Frame
----@param opts table { onChanged: fun(text: string), height?: number, fieldTop?: number }
+---@param opts KajiGUISearchBoxOptions
 ---@return KajiGUISearchBox box
 function InstanceMixin:CreateSearchBox(parent, opts)
     opts = opts or {}
     local gui = self
     local theme = self.theme
     local onChanged = opts.onChanged
-    local placeholder = L["Search..."]
+    local placeholder = L['Search...']
 
-    -- no ground of its own: the field sits on the panel it tops
-    local box = CreateFrame("Frame", nil, parent, "BackdropTemplate") --[[@as KajiGUISearchBox]]
-    box:NCSetHeight(opts.height or Kaji.SearchBoxHeight(theme))
+    -- No ground of its own, the field sits on the panel it tops
+    -- Its fields go on below
+    ---@type KajiGUISearchBox
+    local box = CreateFrame('Frame', nil, parent, 'BackdropTemplate')
+    box:NCSetHeight(opts.height or gui:SearchBoxHeight())
 
-    -- the EditBox widget's field, so a search reads as the same input as any card's
+    -- The EditBox widget's field, so a search reads as the same input as any card's
     local fieldTop = opts.fieldTop or theme.barInset
-    local inner = CreateFrame("Frame", nil, box, "BackdropTemplate")
-    inner:NCSetPoint("TOPLEFT", box, "TOPLEFT", theme.barInset, -fieldTop)
-    inner:NCSetPoint("TOPRIGHT", box, "TOPRIGHT", -theme.barInset, -fieldTop)
-    inner:NCSetHeight(FIELD_HEIGHT)
-    Kaji.SetBackdrop(inner, gui, { bg = "bgDark", bgAlpha = 0.9, border = "widgetBorder", borderAlpha = 1 })
+    local inner = CreateFrame('Frame', nil, box, 'BackdropTemplate')
+    inner:NCSetPoint('TOPLEFT', box, 'TOPLEFT', theme.barInset, -fieldTop)
+    inner:NCSetPoint('TOPRIGHT', box, 'TOPRIGHT', -theme.barInset, -fieldTop)
+    inner:NCSetHeight(theme.fieldHeight)
+    gui:SetBackdrop(inner, { bg = 'bgDark', bgAlpha = 0.9, border = 'widgetBorder', borderAlpha = 1 })
 
     local AnimateBorder, SyncBorder = Animations:CreateHoverColorAnimator(inner,
         function(r, g, b, a) inner:SetBackdropBorderColor(r, g, b, a) end,
         theme.widgetBorder, theme.accent, theme.animDuration)
 
-    -- the widget's glow: faint while hovered, full while focused
-    local fieldGlow = Kaji.CreateFrameGlow(inner, gui, Kaji.FIELD_GLOW_REACH, box)
+    -- The widget's glow, faint while hovered and full while focused
+    local fieldGlow = gui:CreateFrameGlow(inner, gui.theme.glowReach, box)
     local hoverField, hoverClear = false, false
-    local edit -- assigned below; the painters only run from its scripts
+    local edit -- Set below, the painters only run from its scripts
     local function PaintGlow()
-        Kaji.SetFrameGlow(fieldGlow, gui, edit:HasFocus() and Kaji.GLOW_ACTIVE or ((hoverField or hoverClear) and Kaji.GLOW_HOVER or 0))
+        gui:SetFrameGlow(fieldGlow, edit:HasFocus() and Kaji.GLOW_ACTIVE or ((hoverField or hoverClear) and Kaji.GLOW_HOVER or 0))
     end
 
-    local clear = CreateFrame("Button", nil, inner)
-    clear:NCSetSize(CLEAR_SIZE, CLEAR_SIZE)
-    clear:NCSetPoint("RIGHT", inner, "RIGHT", -CLEAR_INSET, 0)
+    local clear = gui:CreateIconButton(inner, theme.crossCustomTexture, CLEAR_SIZE)
+    clear:NCSetPoint('RIGHT', inner, 'RIGHT', -CLEAR_INSET, 0)
     clear:Hide()
-    local clearIcon = clear:CreateTexture(nil, "ARTWORK")
-    clearIcon:SetAllPoints()
-    clearIcon:SetTexture(theme.crossCustomTexture)
 
-    edit = CreateFrame("EditBox", nil, inner)
-    -- the widget's text inset, stopping short of the clear button
-    edit:NCSetPoint("TOPLEFT", inner, "TOPLEFT", 6, -4)
-    edit:NCSetPoint("BOTTOMRIGHT", inner, "BOTTOMRIGHT", -(CLEAR_INSET + CLEAR_SIZE + 4), 4)
+    edit = CreateFrame('EditBox', nil, inner)
+    -- The widget's text inset, stopping short of the clear button
+    edit:NCSetPoint('TOPLEFT', inner, 'TOPLEFT', theme.fieldInsetX, -theme.fieldInsetY)
+    edit:NCSetPoint('BOTTOMRIGHT', inner, 'BOTTOMRIGHT', -(CLEAR_INSET + CLEAR_SIZE + 4), theme.fieldInsetY)
+    edit:NCSetTextInsets(0, 0, 0, 0)
     edit:SetAutoFocus(false)
-    gui:ApplyFont(edit, "normal")
+    gui:ApplyFont(edit, 'normal')
     edit:SetText(placeholder)
 
-    box.text = ""
+    box.text = ''
 
-    local function ClearIconColor()
-        if box.text ~= "" then
-            clearIcon:SetVertexColor(theme.accent[1], theme.accent[2], theme.accent[3], 1)
-        else
-            clearIcon:SetVertexColor(theme.textSecondary[1], theme.textSecondary[2], theme.textSecondary[3], 0.7)
-        end
-    end
-
-    -- typed text is the widget's primary colour; only the placeholder reads muted
+    -- Typed text in the widget's primary color, only the placeholder reads muted
     local function PaintText()
-        local c = (box.text == "" and not edit:HasFocus()) and theme.textMuted or theme.textPrimary
+        local c = (box.text == '' and not edit:HasFocus()) and theme.textMuted or theme.textPrimary
         edit:SetTextColor(c[1], c[2], c[3], 1)
     end
 
-    ---The border's colour at rest: the accent while focused, the widget's edge otherwise.
+    -- The border at rest, the accent while focused
     local function PaintBorder()
         local c = edit:HasFocus() and theme.accent or theme.widgetBorder
-        -- the sync only reseats the animator, it doesn't paint
+        -- The sync only reseats the animator, it doesn't paint
         SyncBorder(c[1], c[2], c[3], 1)
         inner:SetBackdropBorderColor(c[1], c[2], c[3], 1)
     end
 
-    -- hover as the widget tracks it, off the text area's enter and leave; the clear button sits on the field,
-    -- so the field stays hovered while the cursor is on either
+    -- The clear button sits on the field, so the field stays hovered on either
     local function UpdateHover()
         PaintGlow()
         if edit:HasFocus() then return end
@@ -365,74 +377,88 @@ function InstanceMixin:CreateSearchBox(parent, opts)
         Kaji.RefreshBackdrop(inner)
         PaintBorder()
         PaintText()
-        ClearIconColor()
     end
     Restyle()
-    gui:OnThemeChanged(Restyle)
+    gui.RegisterCallback(inner, 'ThemeChanged', Restyle)
 
     local function Clear()
-        box.text = ""
+        box.text = ''
         if not edit:HasFocus() then
             edit:SetText(placeholder)
         else
-            edit:SetText("")
+            edit:SetText('')
         end
         PaintText()
         clear:Hide()
-        if onChanged then safecall(onChanged, "") end
+        if onChanged then
+            Core:SafeCall(onChanged, '')
+        end
     end
     box.Clear = Clear
 
-    edit:SetScript("OnTextChanged", function(self, userInput)
+    edit:SetScript('OnTextChanged', function(self, userInput)
         if not userInput then return end
         local t = self:GetText()
-        box.text = (t == placeholder) and "" or t
-        if box.text ~= "" then clear:Show() else clear:Hide() end
-        ClearIconColor()
-        if onChanged then safecall(onChanged, box.text) end
+        box.text = (t == placeholder) and '' or t
+        if box.text ~= '' then
+            clear:Show()
+        else
+            clear:Hide()
+        end
+        if onChanged then
+            Core:SafeCall(onChanged, box.text)
+        end
     end)
-    edit:SetScript("OnEscapePressed", function(self)
+    edit:SetScript('OnEscapePressed', function(self)
         self:ClearFocus()
-        if box.text ~= "" then Clear() end
+        if box.text ~= '' then
+            Clear()
+        end
+        if opts.onEscape then
+            Core:SafeCall(opts.onEscape)
+        end
     end)
-    edit:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-    edit:SetScript("OnEditFocusGained", function(self)
-        if box.text == "" then
-            self:SetText("")
+    edit:SetScript('OnEnterPressed', function(self)
+        self:ClearFocus()
+        if opts.onEnter then
+            Core:SafeCall(opts.onEnter, box.text)
+        end
+    end)
+    edit:SetScript('OnEditFocusGained', function(self)
+        if box.text == '' then
+            self:SetText('')
         end
         PaintBorder()
         PaintText()
         PaintGlow()
     end)
-    -- the widget drops straight back to its edge colour, hovered or not
-    edit:SetScript("OnEditFocusLost", function(self)
-        if box.text == "" then
+    -- The widget drops straight back to its edge color, hovered or not
+    edit:SetScript('OnEditFocusLost', function(self)
+        if box.text == '' then
             self:SetText(placeholder)
         end
         PaintBorder()
         PaintText()
         PaintGlow()
     end)
-    edit:SetScript("OnEnter", function()
+    edit:SetScript('OnEnter', function()
         hoverField = true
         UpdateHover()
     end)
-    edit:SetScript("OnLeave", function()
+    edit:SetScript('OnLeave', function()
         hoverField = false
         UpdateHover()
     end)
 
-    clear:SetScript("OnEnter", function()
+    clear._onEnter = function()
         hoverClear = true
-        clearIcon:SetVertexColor(theme.textPrimary[1], theme.textPrimary[2], theme.textPrimary[3], 1)
         UpdateHover()
-    end)
-    clear:SetScript("OnLeave", function()
+    end
+    clear._onLeave = function()
         hoverClear = false
-        ClearIconColor()
         UpdateHover()
-    end)
-    clear:SetScript("OnClick", Clear)
+    end
+    clear:SetScript('OnClick', Clear)
 
     box.editBox = edit
     return box

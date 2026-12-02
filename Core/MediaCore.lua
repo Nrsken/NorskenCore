@@ -1,26 +1,29 @@
 ---@class NorskenCore
 local Core = select(2, ...)
+local SOLID = Core.WhiteTexture
 local LSM = Core.Libs.LSM
 
-local type = type
+local hooksecurefunc = hooksecurefunc
+local PlaySoundFile = PlaySoundFile
+local CreateFrame = CreateFrame
+local UIParent = UIParent
 local pcall = pcall
 local next = next
-local hooksecurefunc = hooksecurefunc
-local CreateFrame = CreateFrame
-local PlaySoundFile = PlaySoundFile
+local type = type
 
-local GetFileID = C_UIFileAsset.GetFileID
 local IsKnownFile = C_UIFileAsset.IsKnownFile
 local GetAtlasInfo = C_Texture.GetAtlasInfo
+local GetFileID = C_UIFileAsset.GetFileID
 
--- Locale masks: LSM rejects font registrations on koKR/zhCN/zhTW/ruRU clients unless the mask includes their locale bit and Fetch then falls back to the locale default game font.
-local westAndRU = LSM.LOCALE_BIT_western + LSM.LOCALE_BIT_ruRU
--- STANDARD_TEXT_FONT is locale-correct (ARKai_T on zhCN, 2002 on koKR, etc) a hardcoded FRIZQT__ fallback renders CJK text as boxes on those clients.
-local FALLBACK_FONT = STANDARD_TEXT_FONT or (GameFontNormal and GameFontNormal:GetFont()) or 'Fonts\\FRIZQT__.TTF'
+local STANDARD_TEXT_FONT = STANDARD_TEXT_FONT
+
+-- LSM drops a font on koKR, zhCN, zhTW and ruRU clients unless its mask has their locale bit
+local WEST_AND_RU = LSM.LOCALE_BIT_western + LSM.LOCALE_BIT_ruRU
+-- The client's own font, as a Latin one draws CJK text as boxes
+local FALLBACK_FONT = STANDARD_TEXT_FONT
 local FALLBACK_SIZE = 12
 local DEFAULT_FONT_NAME = 'Expressway'
-local SOLID = Core.WhiteTexture
-local fallbackPaths = {
+local FALLBACK_PATHS = {
     font = FALLBACK_FONT,
     statusbar = [[Interface\TargetingFrame\UI-StatusBar]],
     spark = SOLID,
@@ -33,9 +36,9 @@ Core.Media = {
     Solid = SOLID,
     GUITextures = 'Interface\\AddOns\\NorskenCore\\Media\\GUITextures\\',
     Buttons = 'Interface\\AddOns\\NorskenCore\\Media\\Buttons\\',
-    -- the white Norsken mark, tinted by whoever draws it
+    -- The white Norsken mark, tinted by whoever draws it
     Logo = 'Interface\\AddOns\\NorskenCore\\Media\\Logo\\logocookingsPT1128x128OT.png',
-    -- a top-to-bottom white fade, tinted by whoever draws it (the dispel highlight)
+    -- A top to bottom white fade, tinted by whoever draws it like the dispel highlight
     Gradient = 'Interface\\AddOns\\NorskenCore\\Media\\white_gradient.tga',
     LogoGlow = 'Interface\\AddOns\\NorskenCore\\Media\\Logo\\logocookingsPT1128x128OT_glow.png',
     FallbackFont = FALLBACK_FONT,
@@ -43,65 +46,62 @@ Core.Media = {
     DefaultFont = DEFAULT_FONT_NAME,
 }
 
-local mediaKeys = {
+-- What PlaySoundFile takes as a channel, in the options' order
+Core.SOUND_CHANNELS = { 'Master', 'SFX', 'Music', 'Ambience', 'Dialog' }
+
+-- Registration --
+
+local MEDIA_KEYS = {
     font = 'Fonts',
     statusbar = 'Statusbars',
     sound = 'Sounds',
 }
 
-local mediaPaths = {
+local MEDIA_PATHS = {
     font = [[Interface\AddOns\NorskenCore\Media\Fonts\]],
     statusbar = [[Interface\AddOns\NorskenCore\Media\Statusbars\]],
     sound = [[Interface\AddOns\NorskenCore\Media\Sounds\]],
     spark = '',
 }
 
----Register one media file with LSM. Types with a media folder above take a bare file name and
----get Core.Media populated, types without one take the finished path or atlas name.
----@param MediaType string
----@param FileName string file name, or a complete path/atlas for types with no media folder
----@param DisplayName string | boolean true reuses the file name, a string names it explicitly
----@param LocaleMask number?
-local function RegisterLSMMedia(MediaType, FileName, DisplayName, LocaleMask)
-    local mediaPathForType = mediaPaths[MediaType]
+-- A type with a media folder takes a file name, a spark its full path or atlas
+---@param mediaType string
+---@param fileName string
+---@param displayName string|boolean true reuses the file name
+---@param localeMask number?
+local function RegisterLSMMedia(mediaType, fileName, displayName, localeMask)
+    -- Expressway.TTF becomes Expressway
+    local cleanFileName = fileName:gsub('%.%w-$', '')
+    local fullFilePath = MEDIA_PATHS[mediaType] .. fileName
 
-    if mediaPathForType then
-        -- Strip file type, for example: Expressway.TTF -> Expressway
-        local cleanFileName = FileName:gsub('%.%w-$', '')
-        -- Get the full media path
-        local fullFilePath = mediaPathForType .. FileName
-
-        -- Core.Media.Fonts.Expressway and the like hold the full path
-        local pathKey = mediaKeys[MediaType]
-        if pathKey then
-            Core.Media[pathKey][cleanFileName] = fullFilePath
-        end
-
-        local nameKey
-        if DisplayName == true then
-            nameKey = cleanFileName
-        elseif type(DisplayName) == 'string' then
-            nameKey = DisplayName
-        end
-        LSM:Register(MediaType, nameKey, fullFilePath, LocaleMask)
+    -- Core.Media.Fonts.Expressway and the like hold the full path
+    local pathKey = MEDIA_KEYS[mediaType]
+    if pathKey then
+        Core.Media[pathKey][cleanFileName] = fullFilePath
     end
+
+    local nameKey = cleanFileName
+    if type(displayName) == 'string' then
+        nameKey = displayName
+    end
+    LSM:Register(mediaType, nameKey, fullFilePath, localeMask)
 end
 
--- Font reg
-RegisterLSMMedia('font', 'Expressway.TTF', true, westAndRU)
-RegisterLSMMedia('font', 'ExpresswayMonoNum.TTF', true, westAndRU)
-RegisterLSMMedia('font', 'Quazii.TTF', true, westAndRU)
+-- Fonts
+RegisterLSMMedia('font', 'Expressway.TTF', true, WEST_AND_RU)
+RegisterLSMMedia('font', 'ExpresswayMonoNum.TTF', true, WEST_AND_RU)
+RegisterLSMMedia('font', 'Quazii.TTF', true, WEST_AND_RU)
 
--- Statusbar reg
+-- Statusbars, stripes in the WA style
 RegisterLSMMedia('statusbar', 'NorskenUI.blp', true)
-RegisterLSMMedia('statusbar', 'Stripes.blp', true)      -- WA Assets: https://github.com/WeakAuras/WeakAuras2/blob/main/WeakAuras/Media/Textures/Statusbar_Stripes.blp
-RegisterLSMMedia('statusbar', 'StripesThin.blp', true)  -- WA Assets: https://github.com/WeakAuras/WeakAuras2/blob/main/WeakAuras/Media/Textures/Statusbar_Stripes_Thin.blp
-RegisterLSMMedia('statusbar', 'StripesThick.blp', true) -- WA Assets: https://github.com/WeakAuras/WeakAuras2/blob/main/WeakAuras/Media/Textures/Statusbar_Stripes_Thick.blp
+RegisterLSMMedia('statusbar', 'Stripes.blp', true)
+RegisterLSMMedia('statusbar', 'StripesThin.blp', true)
+RegisterLSMMedia('statusbar', 'StripesThick.blp', true)
 
--- Sound reg
+-- Sounds
 RegisterLSMMedia('sound', 'Whisper.ogg', '|cffe51039NorskenWhisper|r')
 
--- Spark reg
+-- Sparks
 RegisterLSMMedia('spark', SOLID, 'Solid')
 RegisterLSMMedia('spark', [[Interface\CastingBar\UI-CastingBar-Spark]], 'Blizzard Spark')
 RegisterLSMMedia('spark', 'Insanity-Spark', 'Blizzard Insanity Spark')
@@ -111,18 +111,15 @@ RegisterLSMMedia('spark', 'Legionfall_BarSpark', 'Blizzard Legionfall Spark')
 RegisterLSMMedia('spark', 'honorsystem-bar-spark', 'Blizzard Honor System Spark')
 RegisterLSMMedia('spark', 'bonusobjectives-bar-spark', 'Bonus Objectives Spark')
 
-
--- Font preloader using new C_UIFileAsset API --
+-- Font Preload --
 
 do
-    -- Applies late loading LSM fonts.
+    -- Applies a profile font that only resolved once its addon registered it
     local lastResolvedPath
     local function ReapplyIfFontChanged()
         if not lastResolvedPath then return end
-        local profileFont = Core:GetSharedSettings().globalMedia.profileFont
-        if not profileFont then return end
 
-        local path = Core:ResolveMediaPath('font', profileFont.FontFace)
+        local path = Core:ResolveMediaPath('font', Core:GetSharedSettings().globalMedia.profileFont.FontFace)
         if path == lastResolvedPath then return end
         lastResolvedPath = path
 
@@ -132,42 +129,43 @@ do
         end)
     end
 
-    -- a font registered before login is in place when the addons first style
-    Core.Ace:RegisterEvent('PLAYER_LOGIN', function()
+    -- A font registered before login is in place when the addons first style
+    local events = Core:EmbedEvents({})
+    events:RegisterEvent('PLAYER_LOGIN', function()
         lastResolvedPath = Core:ResolveMediaPath('font', Core:GetSharedSettings().globalMedia.profileFont.FontFace)
     end)
 
-    -- Hidden frame that we yeet outside the screen, we will add fontstrings to this later.
+    -- Off screen, the preload strings hang on it
     local preloadFrame = CreateFrame('Frame')
     preloadFrame:SetPoint('TOP', UIParent, 'BOTTOM', 0, -99999)
     preloadFrame:SetSize(200, 200)
 
-    -- Preload fonts and cache them to avoid reloading the same font multiple times.
+    -- Each font file is preloaded once
     local preloadedFonts = {}
-    local function PreloadFontAndCache(Path)
-        local fileID = GetFileID(Path)
+    local function PreloadFontAndCache(path)
+        local fileID = GetFileID(path)
         if not fileID or preloadedFonts[fileID] then return end
         preloadedFonts[fileID] = true
 
         local preloadText = preloadFrame:CreateFontString()
         preloadText:SetAllPoints()
-        if pcall(preloadText.SetFont, preloadText, Path, 14) then
+        if pcall(preloadText.SetFont, preloadText, path, 14) then
             pcall(preloadText.SetText, preloadText, 'fontCache')
         end
     end
 
-    -- Run a full inital preload of all the fonts.
+    -- Preload every font registered so far
     local fonts = LSM:HashTable('font')
-    for _, Path in next, fonts do
-        PreloadFontAndCache(Path)
+    for _, path in next, fonts do
+        PreloadFontAndCache(path)
     end
 
-    -- Preload fonts that other addons add and re-apply if the registration just made the configured font resolvable.
-    hooksecurefunc(LSM, 'Register', function(_, Type, _, Path)
-        if not Type or type(Type) ~= 'string' then return end
+    -- Preload fonts other addons add, as one may be the profile font finally resolving
+    hooksecurefunc(LSM, 'Register', function(_, mediaType, _, path)
+        if type(mediaType) ~= 'string' then return end
 
-        if Type == 'font' and Path then
-            PreloadFontAndCache(Path)
+        if mediaType == 'font' and path then
+            PreloadFontAndCache(path)
             ReapplyIfFontChanged()
         end
     end)
@@ -175,69 +173,70 @@ end
 
 -- Media Utilities --
 
----Resolve an LSM media name (or literal file path) to a usable file path.
----@param mediaType string 'font' | 'statusbar' | 'sound'
+---An LSM media name or file path as a usable path, the type's fallback when it can't resolve
+---@overload fun(self: NorskenCore, mediaType: 'font'|'statusbar', name: string?): string
+---@overload fun(self: NorskenCore, mediaType: 'sound'|'border'|'background', name: string?): string?
+---@param mediaType 'font'|'statusbar'|'sound'|'border'|'background'
 ---@param name string|nil LSM name or literal path
----@return string|nil path per-type fallback when unresolved (nil for sounds)
+---@return string|nil path nil for an unknown sound, border or background
 function Core:ResolveMediaPath(mediaType, name)
     if name and name ~= '' then
         if LSM:IsValid(mediaType, name) then
             local path = LSM:Fetch(mediaType, name, true)
-
-            if path and (not IsKnownFile or IsKnownFile(path)) then
+            if IsKnownFile(path) then
                 return path
             end
-        elseif IsKnownFile and IsKnownFile(name) then
-            return name -- already a real file path
+        elseif IsKnownFile(name) then
+            -- Already a file path
+            return name
         end
     end
-    return fallbackPaths[mediaType]
+    return FALLBACK_PATHS[mediaType]
 end
 
----Resolve a module's effective font straight to a usable font path.
+---A module's font as a usable path
 ---@param moduleDB table?
 ---@return string path
 function Core:GetFont(moduleDB)
     local global = self:GetSharedSettings().globalMedia
     local name
-    if global and global.Enabled and global.profileFont.Enabled then
+    if global.Enabled and global.profileFont.Enabled then
         if moduleDB and moduleDB.UseGlobalFont == false then
-            name = moduleDB.FontFace or moduleDB.Font or moduleDB.fontFace or DEFAULT_FONT_NAME
+            name = moduleDB.FontFace or DEFAULT_FONT_NAME
         else
-            name = global.profileFont.FontFace or DEFAULT_FONT_NAME
+            name = global.profileFont.FontFace
         end
     else
-        name = moduleDB and (moduleDB.FontFace or moduleDB.Font or moduleDB.fontFace) or DEFAULT_FONT_NAME
+        name = moduleDB and moduleDB.FontFace or DEFAULT_FONT_NAME
     end
-    return self:ResolveMediaPath('font', name) or FALLBACK_FONT
+    return self:ResolveMediaPath('font', name)
 end
 
----Resolve a module's effective statusbar straight to a usable texture path.
+---A module's statusbar as a usable texture path
 ---@param moduleDB table?
----@param override string? per-element texture name, wins outright when set.
+---@param override string? per element texture name, wins outright when set
 ---@return string path
 function Core:GetStatusbar(moduleDB, override)
-    -- A per-element override is an explicit pick, so it beats the global bar too. Without this
-    -- the global texture silently swallowed every element override (global media is on by default).
+    -- An element's own pick beats the global bar too, which is on by default
     if override then
-        return self:ResolveMediaPath('statusbar', override) or fallbackPaths.statusbar
+        return self:ResolveMediaPath('statusbar', override)
     end
 
     local global = self:GetSharedSettings().globalMedia
     local name
-    if global and global.Enabled then
+    if global.Enabled then
         if moduleDB and moduleDB.UseGlobalBar == false then
-            name = moduleDB.StatusBarTexture or moduleDB.statusBar or 'NorskenUI'
+            name = moduleDB.StatusBarTexture or 'NorskenUI'
         else
-            name = global.profileBar.statusBar or 'NorskenUI'
+            name = global.profileBar.statusBar
         end
     else
-        name = (moduleDB and (moduleDB.StatusBarTexture or moduleDB.statusBar)) or 'NorskenUI'
+        name = moduleDB and moduleDB.StatusBarTexture or 'NorskenUI'
     end
-    return self:ResolveMediaPath('statusbar', name) or fallbackPaths.statusbar
+    return self:ResolveMediaPath('statusbar', name)
 end
 
----nil means a flat backdrop, which a module off UseGlobalBar always keeps.
+---A flat backdrop is nil, which a module off UseGlobalBar always keeps
 ---@param moduleDB table?
 ---@return string? path
 function Core:GetBarBackground(moduleDB)
@@ -266,31 +265,73 @@ function Core:GetBackdropColor(moduleDB, key)
     return self:GetSharedSettings().globalMedia.profileBorder.BackdropColor
 end
 
----Resolve spark texture to a usable file path or atlas name, with a fallback to the solid spark.
----@param name string? LSM spark name, literal path, or atlas name
+-- A spark name as a file path or atlas, the solid spark when it can't resolve
+---@param name string? LSM spark name, literal path or atlas name
 ---@return string value
+---@return number? width a table spark's own, as its file has no proportions we can read
 local function ResolveSpark(name)
     if name and name ~= '' then
         if LSM:IsValid('spark', name) then
             local value = LSM:Fetch('spark', name, true)
-            if value then return value end
-        elseif (GetAtlasInfo and GetAtlasInfo(name)) or (IsKnownFile and IsKnownFile(name)) then
+            -- MouseMedia (Platynator) registers { file, width, mask, offset }, sized for its bars
+            if type(value) == 'table' then
+                return value.file, value.width
+            elseif value then
+                return value
+            end
+        elseif GetAtlasInfo(name) or IsKnownFile(name) then
             return name
         end
     end
-    return fallbackPaths.spark
+    return FALLBACK_PATHS.spark
 end
 
----Set a spark texture, vertex color and size to suit the bar height and chosen texture.
+---Draw a named spark white, sized from its art to ride a bar of barHeight
+---@param texture Texture
+---@param name string? LSM spark name, literal path or atlas name, Solid without one
+---@param barHeight number? omit to keep the caller's size
+---@param scale number?
+---@param width number? the solid spark's, the only one without proportions of its own
+function Core:DrawSpark(texture, name, barHeight, scale, width)
+    local value, artWidth = ResolveSpark(name or 'Solid')
+    local atlas = GetAtlasInfo(value)
+    if atlas then
+        texture:SetAtlas(value)
+    else
+        texture:SetTexture(value)
+        -- An atlas drawn here before leaves its crop, which would cut the file
+        texture:SetTexCoord(0, 1, 0, 1)
+    end
+
+    -- Desaturated so SetVertexColor can tint a colored atlas too
+    texture:SetDesaturated(true)
+    texture:SetVertexColor(1, 1, 1, 1)
+
+    if not barHeight then return end
+
+    -- Every texture but the solid one takes its width from its art so it can't be stretched
+    local height = barHeight * (scale or 1)
+    if value == SOLID then
+        texture:NCSetSize(width or 2, (barHeight - 2) * (scale or 1))
+    elseif atlas and atlas.height > 0 then
+        texture:NCSetSize(height * (atlas.width / atlas.height), height)
+    elseif artWidth then
+        texture:NCSetSize(artWidth * (scale or 1), height)
+    else
+        texture:NCSetSize(height, height)
+    end
+end
+
+---Set a spark texture, vertex color and size to suit the bar height and chosen texture
 ---@param texture Texture
 ---@param moduleDB table?
----@param barHeight number? height of the bar the spark rides on, omit to keep the caller's size.
----@param override string? per-element spark name, wins over the global texture but not its scale.
+---@param barHeight number? height of the bar the spark rides on, omit to keep the caller's size
+---@param override string? per element spark name, wins over the global texture but not its scale
 function Core:SetSpark(texture, moduleDB, barHeight, override)
     local global = self:GetSharedSettings().globalMedia
-    local globalSpark = global and global.Enabled and global.profileSpark
+    local globalSpark = global.Enabled and global.profileSpark
 
-    -- Use global or per module spark settings, but allow a per-element override to win outright.
+    -- Global or per module spark settings, an element's override wins outright
     local name, scale, color, width
     if globalSpark and not (moduleDB and moduleDB.UseGlobalSpark == false) then
         name, scale, color, width = globalSpark.sparkTexture, globalSpark.Scale, globalSpark.color, globalSpark.Width
@@ -298,40 +339,11 @@ function Core:SetSpark(texture, moduleDB, barHeight, override)
         name, scale, color, width = moduleDB.SparkTexture, moduleDB.SparkScale, moduleDB.SparkColor, moduleDB.SparkWidth
     end
 
-    -- Set spark texture.
-    local value = ResolveSpark(override or name or 'Solid')
-    local atlas = GetAtlasInfo and GetAtlasInfo(value)
-    if atlas then
-        texture:SetAtlas(value)
-    else
-        texture:SetTexture(value)
-    end
-
-    -- Spark coloring.
-    texture:SetDesaturated(true) -- Set to true so that the spark can be colored with SetVertexColor, even if the texture is a colored atlas.
+    Core:DrawSpark(texture, override or name, barHeight, scale, width)
     if color then
         texture:SetVertexColor(color[1], color[2], color[3], color[4] or 1)
-    else
-        texture:SetVertexColor(1, 1, 1, 1)
-    end
-
-    if not barHeight then return end
-
-    -- Calculate the spark size based on the bar height and the texture's aspect ratio.
-    -- Only the solid spark takes a width setting: it is a plain fill with no proportions of its
-    -- own, where every other texture derives its width from the art so it cannot be stretched.
-    local height = barHeight * (scale or 1)
-    if value == SOLID then
-        texture:NCSetSize(width or 2, (barHeight - 2) * (scale or 1))
-    elseif atlas and atlas.width and atlas.height and atlas.height > 0 then
-        texture:NCSetSize(height * (atlas.width / atlas.height), height)
-    else
-        texture:NCSetSize(height, height)
     end
 end
-
--- What PlaySoundFile takes as a channel, in the options' order
-Core.SOUND_CHANNELS = { 'Master', 'SFX', 'Music', 'Ambience', 'Dialog' }
 
 ---@param name string LSM sound name or literal path
 ---@param channel string?

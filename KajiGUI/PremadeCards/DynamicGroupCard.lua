@@ -1,63 +1,60 @@
---[[
-# DynamicGroupCard
-
-* Premade card for a dynamic group's layout: grow direction, alignment, spacing,
-  grid options and an optional visible-count limit.
-* `showLimit = false` drops the limit row; `limitNotice = { level, text }` (or a function returning one,
-  asked on every rebuild) keeps it but disabled, with a notice marker on Use Limit saying why it can't apply.
-* `extraRows = function(card)` builds the caller's own rows below the same separator, in place of the limit;
-  it must end on a `theme.rowHeightLast` row with spacing 0, as the card's other last rows do.
-* The alignment options and the GRID-only rows depend on the grow direction, so
-  changing Grow rebuilds the card in place (no full page refresh).
-
-## Examples
-
-    page:DynamicGroupCard({
-        db = db,
-        onChangeCallback = Apply
-    })
-
---]]
-
 ---@class NorskenCore
 local Core = select(2, ...)
 ---@class Kaji
 local Kaji = Core.Kaji
-
-
 local L = Core.L
+
+--[[
+# DynamicGroupCard
+
+A dynamic group's grow direction, alignment, spacing, grid options and visible count limit
+
+## Example
+
+page:PremadeCard('DynamicGroupCard', {
+    title = L['Layout'],
+    db = db, -- Reads Grow, Align, Spacing, RowSpacing, GridType, GridWidth, UseLimit and Limit
+    onChangeCallback = Apply,
+    showLimit = true,
+    limitNotice = function() return L['Grid groups show every icon'] end, -- Keeps the limit off, saying why
+    extraRows = function(card) end, -- The caller's rows in the limit's place, the last with spacing 0
+})
+]]
+
 local ipairs = ipairs
 
--- Grow directions whose cross-axis is horizontal (align uses LEFT/CENTER/RIGHT).
+-- Grow directions whose cross-axis is horizontal (align uses LEFT/CENTER/RIGHT)
 local VERTICAL_GROW = { DOWN = true, UP = true, VERTICAL = true }
 
----Resolve the align option list and a validity lookup for a grow direction.
+-- The align options and a validity lookup for a grow direction
 ---@param grow string
 ---@return { key: string, text: string }[] options, table<string, boolean> valid
 local function AlignOptionsFor(grow)
     local options
     if VERTICAL_GROW[grow] then
         options = {
-            { key = "LEFT",   text = L["Left"] },
-            { key = "CENTER", text = L["Center"] },
-            { key = "RIGHT",  text = L["Right"] },
+            { key = 'LEFT',   text = L['Left'] },
+            { key = 'CENTER', text = L['Center'] },
+            { key = 'RIGHT',  text = L['Right'] },
         }
     else
         options = {
-            { key = "TOP",    text = L["Top"] },
-            { key = "CENTER", text = L["Center"] },
-            { key = "BOTTOM", text = L["Bottom"] },
+            { key = 'TOP',    text = L['Top'] },
+            { key = 'CENTER', text = L['Center'] },
+            { key = 'BOTTOM', text = L['Bottom'] },
         }
     end
 
     local valid = {}
-    for _, opt in ipairs(options) do valid[opt.key] = true end
+    for _, opt in ipairs(options) do
+        valid[opt.key] = true
+    end
     return options, valid
 end
 
---- Grow / align / spacing / grid / limit controls bound to a db table.
+---Grow, align, spacing, grid and limit controls bound to a db table
 Kaji.premadeCards.DynamicGroupCard = {
-    title = "Dynamic Group",
+    title = 'Dynamic Group',
 
     ---@param card KajiGUIFluentCard
     ---@param config table
@@ -65,49 +62,43 @@ Kaji.premadeCards.DynamicGroupCard = {
     build = function(card, config, gui)
         local theme = gui.theme
         local db = config.db
-        local dbKeys = config.dbKeys or {}
         local onChange = config.onChangeCallback
         local showLimit = config.showLimit ~= false
         local extraRows = config.extraRows
-        local lastRows = showLimit or extraRows -- something follows the spacing and grid rows
-        -- the limit can't apply here: shown disabled, this says why; a function is asked again on every rebuild, as Grow may change it
+        -- Something follows the spacing and grid rows
+        local lastRows = showLimit or extraRows
+        -- Why the limit can't apply here, asked again on every rebuild as Grow may change it
         local limitNotice = config.limitNotice
-        if type(limitNotice) == "function" then
+        if type(limitNotice) == 'function' then
             limitNotice = limitNotice()
         end
-        local growOptions = config.growOptions or {
-            { key = "DOWN",       text = L["Down"] },
-            { key = "UP",         text = L["Up"] },
-            { key = "RIGHT",      text = L["Right"] },
-            { key = "LEFT",       text = L["Left"] },
-            { key = "HORIZONTAL", text = L["Horizontal (centered)"] },
-            { key = "VERTICAL",   text = L["Vertical (centered)"] },
-            { key = "GRID",       text = L["Grid"] },
+        local growLabels = {
+            DOWN = L['Down'],
+            UP = L['Up'],
+            RIGHT = L['Right'],
+            LEFT = L['Left'],
+            HORIZONTAL = L['Horizontal (centered)'],
+            VERTICAL = L['Vertical (centered)'],
+            GRID = L['Grid'],
         }
-        local spacingRange = config.spacingRange or { 0, 20 }
-        local gridWidthRange = config.gridWidthRange or { 1, 20 }
-        local limitRange = config.limitRange or { 1, 40 }
-
-        local keys = {
-            Grow = dbKeys.Grow or "Grow",
-            Align = dbKeys.Align or "Align",
-            Spacing = dbKeys.Spacing or "Spacing",
-            RowSpacing = dbKeys.RowSpacing or "RowSpacing",
-            GridType = dbKeys.GridType or "GridType",
-            GridWidth = dbKeys.GridWidth or "GridWidth",
-            UseLimit = dbKeys.UseLimit or "UseLimit",
-            Limit = dbKeys.Limit or "Limit",
-        }
+        local growOptions = {}
+        for _, grow in ipairs(Core.GROW_TYPES) do
+            growOptions[#growOptions + 1] = { key = grow, text = growLabels[grow] }
+        end
 
         local function getValue(key, default)
             local v = db[key]
-            if v ~= nil then return v end
+            if v ~= nil then
+                return v
+            end
             return default
         end
 
         local function setValue(key, val)
             db[key] = val
-            if onChange then onChange() end
+            if onChange then
+                onChange()
+            end
         end
 
         local limitCheck, limitSlider
@@ -117,114 +108,116 @@ Kaji.premadeCards.DynamicGroupCard = {
                 limitCheck:SetEnabled(not limitNotice)
             end
             if limitSlider and limitSlider.SetEnabled then
-                limitSlider:SetEnabled(not limitNotice and getValue(keys.UseLimit, false) == true)
+                limitSlider:SetEnabled(not limitNotice and getValue('UseLimit', false) == true)
             end
         end
 
-        local grow = getValue(keys.Grow, "DOWN")
-        local isGrid = grow == "GRID"
+        local grow = getValue('Grow', 'DOWN')
+        local isGrid = grow == 'GRID'
 
-        -- Row 1: grow direction + (align selector | grid fill).
+        -- Row 1, grow direction and alignment or grid fill
         local row1 = card:Row(theme.rowHeight)
-        row1:Dropdown(L["Grow Direction"], {
+        row1:Dropdown(L['Grow Direction'], {
             width = 0.5,
             options = growOptions,
             value = grow,
             callback = function(val)
-                setValue(keys.Grow, val)
-                -- Alignment options and the GRID rows depend on this, so rebuild the card.
+                setValue('Grow', val)
+                -- Alignment options and the GRID rows depend on this, so rebuild the card
                 card:Rebuild()
             end,
         })
 
         if isGrid then
-            row1:Dropdown(L["Grid Fill"], {
+            row1:Dropdown(L['Grid Fill'], {
                 width = 0.5,
                 options = {
-                    { key = "RD", text = L["Right then Down"] },
-                    { key = "RU", text = L["Right then Up"] },
-                    { key = "LD", text = L["Left then Down"] },
-                    { key = "LU", text = L["Left then Up"] },
-                    { key = "DR", text = L["Down then Right"] },
-                    { key = "DL", text = L["Down then Left"] },
-                    { key = "UR", text = L["Up then Right"] },
-                    { key = "UL", text = L["Up then Left"] },
+                    { key = 'RD', text = L['Right then Down'] },
+                    { key = 'RU', text = L['Right then Up'] },
+                    { key = 'LD', text = L['Left then Down'] },
+                    { key = 'LU', text = L['Left then Up'] },
+                    { key = 'DR', text = L['Down then Right'] },
+                    { key = 'DL', text = L['Down then Left'] },
+                    { key = 'UR', text = L['Up then Right'] },
+                    { key = 'UL', text = L['Up then Left'] },
                 },
-                value = getValue(keys.GridType, "RD"),
-                callback = function(val) setValue(keys.GridType, val) end,
+                value = getValue('GridType', 'RD'),
+                callback = function(val) setValue('GridType', val) end,
             })
         else
             local alignOptions, validAlign = AlignOptionsFor(grow)
-            local alignValue = getValue(keys.Align, "CENTER")
-            if not validAlign[alignValue] then alignValue = "CENTER" end
-            row1:Dropdown(L["Alignment"], {
+            local alignValue = getValue('Align', 'CENTER')
+            if not validAlign[alignValue] then
+                alignValue = 'CENTER'
+            end
+            row1:Dropdown(L['Alignment'], {
                 width = 0.5,
                 options = alignOptions,
                 value = alignValue,
-                callback = function(val) setValue(keys.Align, val) end,
+                callback = function(val) setValue('Align', val) end,
             })
         end
 
-        -- Row 2: spacing (+ row spacing for GRID).
+        -- Row 2, spacing and row spacing for GRID
         local spacingLast = not isGrid and not lastRows
         local spacingHeight = spacingLast and theme.rowHeightLast or theme.rowHeight
         local row2 = card:Row(spacingHeight, spacingLast and 0 or nil)
-        row2:Slider(L["Spacing"], {
+        row2:Slider(L['Spacing'], {
             width = isGrid and 0.5 or 1,
-            min = spacingRange[1],
-            max = spacingRange[2],
+            min = 0,
+            max = 20,
             step = 1,
-            value = getValue(keys.Spacing, 1),
-            callback = function(val) setValue(keys.Spacing, val) end,
+            value = getValue('Spacing', 1),
+            callback = function(val) setValue('Spacing', val) end,
         })
 
         if isGrid then
-            row2:Slider(L["Row Spacing"], {
+            row2:Slider(L['Row Spacing'], {
                 width = 0.5,
-                min = spacingRange[1],
-                max = spacingRange[2],
+                min = 0,
+                max = 20,
                 step = 1,
-                value = getValue(keys.RowSpacing, getValue(keys.Spacing, 1)),
-                callback = function(val) setValue(keys.RowSpacing, val) end,
+                value = getValue('RowSpacing', getValue('Spacing', 1)),
+                callback = function(val) setValue('RowSpacing', val) end,
             })
         end
 
-        -- Row 3 (GRID only): grid width / children per run.
+        -- Row 3, grid width for GRID only
         if isGrid then
             local gridLast = not lastRows
             local gridHeight = gridLast and theme.rowHeightLast or theme.rowHeight
-            card:Row(gridHeight, gridLast and 0 or nil):Slider(L["Grid Width"], {
+            card:Row(gridHeight, gridLast and 0 or nil):Slider(L['Grid Width'], {
                 width = 1,
-                min = gridWidthRange[1],
-                max = gridWidthRange[2],
+                min = 1,
+                max = 20,
                 step = 1,
-                value = getValue(keys.GridWidth, 5),
-                callback = function(val) setValue(keys.GridWidth, val) end,
+                value = getValue('GridWidth', 5),
+                callback = function(val) setValue('GridWidth', val) end,
             })
         end
 
-        -- Limit section: cap the number of visible children.
+        -- Limit section, capping the number of visible children
         if showLimit then
             card:Separator(nil, { inSection = true })
 
             local rowLimit = card:Row(theme.rowHeightLast, 0)
-            limitCheck = rowLimit:Checkbox(L["Use Limit"], {
+            limitCheck = rowLimit:Checkbox(L['Use Limit'], {
                 width = 0.5,
                 notice = limitNotice,
-                value = getValue(keys.UseLimit, false),
+                value = getValue('UseLimit', false),
                 callback = function(checked)
-                    setValue(keys.UseLimit, checked)
+                    setValue('UseLimit', checked)
                     UpdateLimitState()
                 end,
             })
 
-            limitSlider = rowLimit:Slider(L["Limit"], {
+            limitSlider = rowLimit:Slider(L['Limit'], {
                 width = 0.5,
-                min = limitRange[1],
-                max = limitRange[2],
+                min = 1,
+                max = 40,
                 step = 1,
-                value = getValue(keys.Limit, 5),
-                callback = function(val) setValue(keys.Limit, val) end,
+                value = getValue('Limit', 5),
+                callback = function(val) setValue('Limit', val) end,
             })
         end
 
@@ -234,9 +227,11 @@ Kaji.premadeCards.DynamicGroupCard = {
         end
 
         -- The limit row only follows the master enable when Use Limit is on and a limit can
-        -- apply, so it is re-derived after the manager's blanket pass.
+        -- apply, so it is re-derived after the manager's blanket pass
         card:SetEnabledHandler(function(enabled)
-            if enabled then UpdateLimitState() end
+            if enabled then
+                UpdateLimitState()
+            end
         end)
 
         UpdateLimitState()

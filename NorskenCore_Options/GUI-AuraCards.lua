@@ -4,9 +4,8 @@ local Core = _G.NorskenCore
 local AuraCards = {}
 Core.GUIAuraCards = AuraCards
 local L = Core.L
-local Theme = Core.Kaji.DEFAULT_THEME
-local rowH = Theme.rowHeight
-local rowHL = Theme.rowHeightLast
+local ROW_HEIGHT_LAST = Core.Kaji.ROW_HEIGHT_LAST
+local ROW_HEIGHT = Core.Kaji.ROW_HEIGHT
 local Apply = Core.Enum.Apply
 
 local ipairs = ipairs
@@ -53,7 +52,7 @@ function AuraCards:TextPosition(page, db, ctx)
     for index, slot in ipairs(slots) do
         local last = index == #slots
         local position = db[slot.key].Position
-        local row = card:Row(last and rowHL or rowH, last and 0 or nil)
+        local row = card:Row(last and ROW_HEIGHT_LAST or ROW_HEIGHT, last and 0 or nil)
 
         row:Dropdown(slot.anchor, {
             width = 0.4,

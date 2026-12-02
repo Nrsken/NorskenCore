@@ -1,21 +1,3 @@
---[[
-# Separator
-
-* A thin horizontal divider.
-* With a label it is a heading inside a card: the accent label sits low in a taller row, with room
-  above it, and a visible rule runs from the label to the right edge.
-* `centered` makes the labelled heading smaller and centres it between two rules, for a group of
-  rows inside a section that should rank below the section's own header.
-
-## Examples
-
-API: card:Separator()
-API: card:Separator('Advanced', { useLabel = true })
-API: card:Separator('Swipe', { useLabel = true, centered = true })
-API: GUI:CreateSeparator(parent, 'Advanced', { useLabel = true })
-
---]]
-
 ---@class NorskenCore
 local Core = select(2, ...)
 ---@class Kaji
@@ -23,25 +5,36 @@ local Kaji = Core.Kaji
 ---@class KajiGUIInstanceMixin
 local InstanceMixin = Kaji.InstanceMixin
 
+--[[
+# Separator
+
+A thin rule, or with a label a heading inside a card with the rule running on from it. A centered
+one is smaller with a rule each side, for rows ranking below the section's own header
+
+## Example
+
+card:Separator(L['Advanced'], {
+    useLabel = true,
+    centered = false,
+    height = 6, -- A labelled one takes theme.rowHeightLabelSeparator
+})
+]]
+
 local CreateFrame = CreateFrame
 local Mixin = Mixin
 
-local WIDGET_TYPE = "Separator"
-local LABEL_BOTTOM = 4 -- the label sits this far above the row's bottom
-local RULE_GAP = 8 -- between the label and its rule
+local WIDGET_TYPE = 'Separator'
+local LABEL_BOTTOM = 4
+local RULE_GAP = 8 -- Between the label and its rule
 
----@class KajiGUISeparatorMixin : Frame, BackdropTemplate
----@field gui KajiGUIInstance
----@field texture Texture
----@field rule Texture the labelled heading's line
----@field ruleLeft Texture a centred heading's line on the left of its label
----@field label FontString
----@field _useLabel boolean
+---@class KajiGUISeparatorMixin
 local SeparatorMixin = {}
+
+-- State --
 
 ---@param enabled boolean
 function SeparatorMixin:SetEnabled(enabled)
-    self:SetAlpha(enabled and 1 or 0.5)
+    self:SetAlpha(enabled and 1 or self.gui.theme.disabledAlpha)
 end
 
 function SeparatorMixin:UpdateColors()
@@ -53,32 +46,34 @@ function SeparatorMixin:UpdateColors()
     self.label:SetTextColor(theme.accent[1], theme.accent[2], theme.accent[3], 1)
 end
 
+-- Pool --
+
 ---@param parent Frame
 ---@param labelText? string
----@param config table
+---@param config KajiGUISeparatorConfig
 function SeparatorMixin:OnAcquire(parent, labelText, config)
     local useLabel = config.useLabel or false
-    -- A labelled one fills its taller row, so the label and the rule both sit inside it.
+    -- A labelled one fills its taller row, so the label and the rule both sit inside it
     local height = config.height or (useLabel and self.gui.theme.rowHeightLabelSeparator or 6)
 
     self:SetParent(parent)
     self:ClearAllPoints()
     self:NCSetHeight(height)
-    self:NCSetPoint("TOPLEFT", parent, "TOPLEFT", 0, 0)
-    self:NCSetPoint("TOPRIGHT", parent, "TOPRIGHT", 0, 0)
+    self:NCSetPoint('TOPLEFT', parent, 'TOPLEFT', 0, 0)
+    self:NCSetPoint('TOPRIGHT', parent, 'TOPRIGHT', 0, 0)
 
     self._useLabel = useLabel
     local centered = useLabel and config.centered == true
     local label = self.label
     label:ClearAllPoints()
     if centered then
-        self.gui:ApplyFont(label, "small")
-        label:NCSetPoint("CENTER", self, "CENTER", 0, 0)
+        self.gui:ApplyFont(label, 'small')
+        label:NCSetPoint('CENTER', self, 'CENTER', 0, 0)
     else
-        self.gui:ApplyFont(label, "medium")
-        label:NCSetPoint("BOTTOMLEFT", self, "BOTTOMLEFT", 0, LABEL_BOTTOM)
+        self.gui:ApplyFont(label, 'medium')
+        label:NCSetPoint('BOTTOMLEFT', self, 'BOTTOMLEFT', 0, LABEL_BOTTOM)
     end
-    label:SetText(useLabel and (labelText or "") or "")
+    label:SetText(useLabel and (labelText or '') or '')
     label:SetShown(useLabel)
     self.rule:SetShown(useLabel)
     self.ruleLeft:SetShown(centered)
@@ -90,44 +85,43 @@ function SeparatorMixin:OnAcquire(parent, labelText, config)
 end
 
 function SeparatorMixin:OnRelease()
-    self.label:SetText("")
+    self.label:SetText('')
     self._useLabel = false
 end
 
----@class KajiGUISeparator : KajiGUISeparatorMixin
-
 Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
-    local separator = CreateFrame("Frame", nil, gui._poolHost, "BackdropTemplate") --[[@as KajiGUISeparator]]
+    ---@type KajiGUISeparator
+    local separator = CreateFrame('Frame', nil, gui._poolHost, 'BackdropTemplate')
     separator.gui = gui
 
-    local texture = separator:CreateTexture(nil, "ARTWORK")
+    local texture = separator:CreateTexture(nil, 'ARTWORK')
     texture:NCSetHeight(gui.theme.borderSize)
     texture:SetColorTexture(1, 1, 1, 1)
     texture:NCDisablePixelSnap()
-    texture:NCSetPoint("LEFT", separator, "LEFT", 0, 0)
-    texture:NCSetPoint("RIGHT", separator, "RIGHT", 0, 0)
+    texture:NCSetPoint('LEFT', separator, 'LEFT', 0, 0)
+    texture:NCSetPoint('RIGHT', separator, 'RIGHT', 0, 0)
     separator.texture = texture
 
-    -- Always created: a recycled separator may later be the labelled variant.
-    local label = separator:CreateFontString(nil, "OVERLAY")
-    label:NCSetPoint("BOTTOMLEFT", separator, "BOTTOMLEFT", 0, LABEL_BOTTOM)
-    gui:ApplyFont(label, "medium")
+    -- Always created as a recycled separator may later be the labelled variant
+    local label = separator:CreateFontString(nil, 'OVERLAY')
+    label:NCSetPoint('BOTTOMLEFT', separator, 'BOTTOMLEFT', 0, LABEL_BOTTOM)
+    gui:ApplyFont(label, 'medium')
     label:Hide()
     separator.label = label
 
-    -- Centred on the label, so the heading reads as one line: "Filters ──────".
-    local rule = separator:CreateTexture(nil, "ARTWORK")
+    -- Centered on the label, so the heading reads as one line
+    local rule = separator:CreateTexture(nil, 'ARTWORK')
     rule:NCSetHeight(gui.theme.borderSize)
-    rule:NCSetPoint("LEFT", label, "RIGHT", RULE_GAP, 0)
-    rule:NCSetPoint("RIGHT", separator, "RIGHT", 0, 0)
+    rule:NCSetPoint('LEFT', label, 'RIGHT', RULE_GAP, 0)
+    rule:NCSetPoint('RIGHT', separator, 'RIGHT', 0, 0)
     rule:NCDisablePixelSnap()
     rule:Hide()
     separator.rule = rule
 
-    local ruleLeft = separator:CreateTexture(nil, "ARTWORK")
+    local ruleLeft = separator:CreateTexture(nil, 'ARTWORK')
     ruleLeft:NCSetHeight(gui.theme.borderSize)
-    ruleLeft:NCSetPoint("LEFT", separator, "LEFT", 0, 0)
-    ruleLeft:NCSetPoint("RIGHT", label, "LEFT", -RULE_GAP, 0)
+    ruleLeft:NCSetPoint('LEFT', separator, 'LEFT', 0, 0)
+    ruleLeft:NCSetPoint('RIGHT', label, 'LEFT', -RULE_GAP, 0)
     ruleLeft:NCDisablePixelSnap()
     ruleLeft:Hide()
     separator.ruleLeft = ruleLeft
@@ -135,9 +129,11 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
     return Mixin(separator, SeparatorMixin)
 end)
 
+-- Create --
+
 ---@param parent Frame
 ---@param labelText? string
----@param config? { useLabel?: boolean, centered?: boolean, height?: number }
+---@param config? KajiGUISeparatorConfig
 ---@return KajiGUISeparator
 function InstanceMixin:CreateSeparator(parent, labelText, config)
     return self:BuildWidget(WIDGET_TYPE, parent, labelText, config)

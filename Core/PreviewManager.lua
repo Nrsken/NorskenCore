@@ -1,20 +1,19 @@
 ---@class NorskenCore
 local Core = select(2, ...)
 
-local pairs = pairs
 local setmetatable = setmetatable
-local type = type
+local tostring = tostring
+local wipe = table.wipe
+local pairs = pairs
 local next = next
-local wipe = wipe
-
--- Preview Utilities --
+local type = type
 
 local HOME_PAGE = 'homePage'
 
 ---@class NorskenCore.PreviewManager
 local PreviewManager = {}
 
----Does this module claim the page itself, for the few that have no anchor to resolve through?
+-- For the few modules with no anchor to find their page through
 ---@param module table
 ---@param pageId string
 ---@return boolean
@@ -35,7 +34,7 @@ local function IsPreviewable(module)
     return module.ShowPreview ~= nil and module:IsEnabled()
 end
 
----Fill `into` with the modules a page configures.
+-- Fill into with the modules a page configures
 ---@param addon table
 ---@param pageId string?
 ---@param into table module -> pageId
@@ -55,7 +54,6 @@ local function ResolvePage(addon, pageId, into)
     end
 end
 
----Whether a module has an anchor listed under an anchors Show group.
 ---@param addon table
 ---@param module table
 ---@param group string
@@ -69,7 +67,7 @@ local function InShowGroup(addon, module, group)
     return false
 end
 
----Fill `into` with every module that can preview; with a Show group only those it lists.
+-- Fill into with every module that can preview, with a Show group only those it lists
 ---@param addon table
 ---@param into table module -> true
 ---@param group string?
@@ -81,15 +79,14 @@ local function ResolveAll(addon, into, group)
     end
 end
 
----Whether everything previews at once, rather than only what the open page configures.
+---Whether everything previews at once, not only what the open page configures
 ---@return boolean
 function PreviewManager:ShouldShowAll()
     return self.forceAll or (self.anchorsActive and not self.anchorsModule) or self.currentPage == HOME_PAGE
 end
 
----What a module is currently previewing, as one comparable value, so the diff can tell a module that
----only changed page from one that also changed between the everything view and a single page.
----@param scope string|boolean|nil the page it previews for or true for the everything view alone
+-- One comparable value, so the diff also sees a move to or from the everything view
+---@param scope string|boolean|nil page id or true for the everything view alone
 ---@param showAll boolean
 ---@param group string? the anchors Show group
 ---@return string?
@@ -98,13 +95,13 @@ local function ScopeKey(scope, showAll, group)
     return (showAll and 'all:' or 'page:') .. tostring(scope) .. ':' .. (group or '')
 end
 
----Bring the previews in line with the current state: stop what is leaving, start what is arriving and
----restart anything that stays but is now previewing something else.
+---Stop what leaves, start what arrives and restart what now previews something else
 function PreviewManager:Refresh()
     local wanted = {}
-    local whole = {} -- module -> true, previewing as in the everything view on its own
+    -- Modules previewing as in the everything view on their own
+    local whole = {}
     local showAll = false
-    -- the Show group anchors mode is narrowed to, nil while it shows everything
+    -- The Show group anchors mode is narrowed to, nil while it shows everything
     local group
     if self.anchorsActive and not self.anchorsModule then
         group = Core:GetAnchorsSettings().Show[self.addon.shortName]
@@ -116,18 +113,18 @@ function PreviewManager:Refresh()
     if (self.guiOpen or self.anchorsActive) and not self.hidden then
         showAll = self:ShouldShowAll()
 
-        -- The everything view is a superset rather than a replacement: the open page still hands its
-        -- module the page id, so a module that shows extra for its own page keeps showing it.
+        -- The everything view still hands the open page's module its page id
+        -- so a module that shows extra for its own page keeps showing it
         if showAll then
             ResolveAll(self.addon, wanted, group)
         end
-        -- the window put away behind a Show group's anchors doesn't add its page's module
+        -- A window put away behind a Show group's anchors adds nothing for its page
         if not group then
             ResolvePage(self.addon, self.currentPage, wanted)
         end
 
-        -- a module pinned from its header or opened in the anchors view previews whole, as in the
-        -- everything view, while keeping its page so it still shows what that page adds
+        -- A pinned module or the one the anchors view opened previews whole
+        -- but keeps its page id, so it still shows what that page adds
         for module, on in pairs(self.overrides) do
             if not on then
                 wanted[module] = nil
@@ -145,9 +142,8 @@ function PreviewManager:Refresh()
 
     local active = self.active
 
-    -- Anything leaving is dropped. A module that stays but changes scope keeps its running preview unless
-    -- it says that preview depends on the scope (`previewScoped`). Then :UpdatePreviewScope retargets it in
-    -- place when it has one; without, it's dropped and told again below to preview the right part of itself.
+    -- A module changing scope keeps its preview unless it sets previewScoped
+    -- Then UpdatePreviewScope retargets it, without one it's dropped and shown again below
     for module, key in pairs(active) do
         local scope = wanted[module]
         local newKey = ScopeKey(scope, showAll or whole[module] == true, group)
@@ -178,8 +174,8 @@ end
 ---@param open boolean
 function PreviewManager:SetGUIOpen(open)
     self.guiOpen = open
-    -- Intent goes with the window, so reopening resolves from the home page it always lands on rather
-    -- than from wherever it was closed. forceAll is deliberately kept: it is a session-long override.
+    -- Page and pins go with the window, as reopening always lands on the home page
+    -- forceAll stays as it lasts the whole session
     if not open then
         self.currentPage = nil
         wipe(self.overrides)
@@ -195,7 +191,7 @@ function PreviewManager:SetAnchorsActive(active, module)
     self:Refresh()
 end
 
----Hide every preview while another addon's anchors show, whatever the window or page would want.
+---Hide every preview while another addon's anchors show, whatever the window wants
 ---@param hidden boolean
 function PreviewManager:SetHidden(hidden)
     if self.hidden == hidden then return end
@@ -204,8 +200,8 @@ function PreviewManager:SetHidden(hidden)
     self:Refresh()
 end
 
----The module header's Preview: pin one module's preview on across its pages or keep it off even on its own.
----Lasts until the window closes.
+---The module header's Preview, on across its pages or off even on its own
+---Lasts until the window closes
 ---@param module table
 ---@param on boolean
 function PreviewManager:SetModulePreview(module, on)
@@ -213,7 +209,7 @@ function PreviewManager:SetModulePreview(module, on)
     self:Refresh()
 end
 
----Every module back to following the page, for when the window moves on to another module.
+---Every module back to following the page, for when the window moves on to another module
 function PreviewManager:ClearModulePreviews()
     if next(self.overrides) == nil then return end
 
@@ -227,7 +223,7 @@ function PreviewManager:IsModulePreviewing(module)
     return self.active[module] ~= nil
 end
 
----Called on every GUI page change, see window.content.onPageChanged.
+---Called on every GUI page change, see window.content.onPageChanged
 ---@param pageId string?
 function PreviewManager:SetPage(pageId)
     if self.currentPage == pageId then return end
@@ -236,7 +232,7 @@ function PreviewManager:SetPage(pageId)
     self:Refresh()
 end
 
----The header toggle: preview everything regardless of which page is open.
+---The header toggle, preview everything whatever page is open
 ---@param force boolean
 function PreviewManager:SetForceAll(force)
     if self.forceAll == force then return end
@@ -250,7 +246,7 @@ function PreviewManager:IsForceAll()
     return self.forceAll
 end
 
----Stop one module's preview; the next Refresh shows it again if it's still wanted.
+---Stop one module's preview, the next Refresh shows it again if still wanted
 ---@param module table
 function PreviewManager:StopPreview(module)
     if not self.active[module] then return end
@@ -259,8 +255,8 @@ function PreviewManager:StopPreview(module)
     self.active[module] = nil
 end
 
----Drop every preview on the screen without changing what the state says should be showing, so a caller
----that is about to rebuild things can put them back with :Refresh.
+---Drop every preview on screen but keep the state, so a caller about to rebuild
+---can put them back with Refresh
 function PreviewManager:StopAllPreviews()
     for module in pairs(self.active) do
         module:HidePreview()
@@ -273,7 +269,7 @@ function PreviewManager:IsPreviewActive()
     return next(self.active) ~= nil
 end
 
----An addon's own previews. Its window and modules are its own, only anchors bring them together.
+---An addon's own previews. Its window and modules are its own, only anchors join them
 ---@param addon table
 ---@return NorskenCore.PreviewManager
 function Core:NewPreviewManager(addon)
@@ -281,10 +277,13 @@ function Core:NewPreviewManager(addon)
         addon = addon,
         guiOpen = false,
         anchorsActive = false,
-        anchorsModule = nil, -- the module the anchors view opened for, nil when it shows every anchor
-        hidden = false, -- another addon's anchors show
+        -- The module the anchors view opened for, nil when it shows every anchor
+        anchorsModule = nil,
+        -- Another addon's anchors show
+        hidden = false,
         forceAll = false,
-        overrides = {}, -- module -> true (previews on every page) | false (never), from the module header
+        -- Module to true for on every page or false for never, from the module header
+        overrides = {},
         currentPage = nil,
         active = {},
     }, { __index = PreviewManager })

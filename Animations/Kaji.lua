@@ -1,7 +1,13 @@
+---@class NorskenCore
+local Core = select(2, ...)
+---@class NorskenAnimations
+local Animations = {}
+Core.Animations = Animations
+
 --[[
 # Kaji animations
 
-Color tweens and a reject shake for Kaji's widgets, on Core.Animations
+Color tweens, a reject shake and the easings Kaji's widgets move by, on Core.Animations
 
 ## Example
 
@@ -9,22 +15,37 @@ local animate = Animations:CreateHoverColorAnimator(frame, setter, baseColor, ho
 animate(true)
 ]]
 
----@class NorskenCore
-local Core = select(2, ...)
----@class NorskenAnimations
-local Animations = {}
-Core.Animations = Animations
-
 local ipairs = ipairs
 
 local DEFAULT_DURATION = 0.15
 local WOBBLE_OFFSETS = { -6, 5, -4, 3, -2, 1 }
 local WOBBLE_DURATION = 0.4
 
----@param t number
+-- Easings --
+
+---@param t number 0 to 1
 ---@return number
 local function EaseOutQuad(t)
     return 1 - (1 - t) * (1 - t)
+end
+
+---@param t number 0 to 1
+---@return number
+function Animations.EaseInQuad(t)
+    return t * t
+end
+
+---@param t number 0 to 1
+---@return number
+function Animations.EaseOutCubic(t)
+    return 1 - (1 - t) * (1 - t) * (1 - t)
+end
+
+---Slow at both ends, a selection or hover settling in
+---@param t number 0 to 1
+---@return number
+function Animations.Smooth(t)
+    return t * t * (3 - 2 * t)
 end
 
 ---Tween a color to a target over a duration, the setter draws each step
@@ -132,3 +153,7 @@ function Animations:Wobble(frame)
 
     frame._wobble:Play()
 end
+
+-- Exports --
+
+Animations.EaseOutQuad = EaseOutQuad

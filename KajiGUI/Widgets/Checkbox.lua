@@ -1,20 +1,3 @@
---[[
-# Checkbox
-
-* An animated on/off toggle with a sliding knob, a label, optional tooltip and an optional flash message on change.
-
-## Example
-
-    row:Checkbox('Enable', {
-        width = 0.5,
-        value = db.Enabled,
-        callback = function(checked)
-            db.Enabled = checked
-        end,
-    })
-
---]]
-
 ---@class NorskenCore
 local Core = select(2, ...)
 ---@class Kaji
@@ -22,64 +5,64 @@ local Kaji = Core.Kaji
 ---@class KajiGUIInstanceMixin
 local InstanceMixin = Kaji.InstanceMixin
 local Animations = Core.Animations
-local safecall = Kaji.safecall
 local L = Core.L
 
+--[[
+# Checkbox
+
+A toggle with a sliding knob and a label, with a tooltip and a flash message on change if asked for
+
+## Example
+
+row:Checkbox(L['Enable'], {
+    value = db.Enabled,
+    callback = function(checked, revert)
+        db.Enabled = checked
+    end,
+    msgPopup = false, -- Flash a message on change
+    msgText = L['Module'], -- Its prefix
+    tooltip = L['Turns the module on'], -- Or { text = ..., default = ... } with cvartooltip
+    cvartooltip = false, -- Show the default value line
+    notice = { level = 'warning', title = L['Note'], text = L['Needs a reload'] },
+    link = { onClick = OpenFonts, tooltip = L['Open Fonts'] },
+    mixed = { { name = 'Display 1', value = true }, { name = 'Display 2', value = false } },
+})
+]]
+
 local CreateFrame = CreateFrame
-local Mixin = Mixin
+local UIParent = UIParent
 local select = select
-local type = type
 local abs = math.abs
+local Mixin = Mixin
+local type = type
 
-local C_Timer = C_Timer
+local After = C_Timer.After
 
-local WIDGET_TYPE = "Checkbox"
+local UITextureSliceMode = Enum.UITextureSliceMode
+
+local WIDGET_TYPE = 'Checkbox'
 local TOGGLE_WIDTH = 48
 local TOGGLE_HEIGHT = 24
 local KNOB_SIZE = 22
 local KNOB_CROSS = 22
 local KNOB_PADDING = 1
 local ANIMATION_DURATION = 0.18
-local TOGGLE_GLOW = 10 -- how far the on-state glow reaches past the track
+local TOGGLE_GLOW = 10 -- Past the track
 local OFF_POSITION = KNOB_PADDING
 local ON_POSITION = TOGGLE_WIDTH - KNOB_SIZE - KNOB_PADDING
-local MIXED_POSITION = (OFF_POSITION + ON_POSITION) / 2 -- neither: the things it edits disagree
+-- Neither on nor off, as the things it edits disagree
+local MIXED_POSITION = (OFF_POSITION + ON_POSITION) / 2
 
 ---@param value boolean
 ---@return string
 local function DescribeValue(value)
-    return value and L["On"] or L["Off"]
+    return value and L['On'] or L['Off']
 end
 
----@class KajiGUICheckboxMixin : Frame
----@field gui KajiGUIInstance
----@field label FontString
----@field toggle Frame|BackdropTemplate
----@field glow Texture accent glow around the track while on
----@field knob Frame|BackdropTemplate
----@field knobTexture Texture
----@field checkmark Texture
----@field crossmark Texture
----@field dash Texture the mixed state's mark, on a knob parked in the middle
----@field button Button
----@field animGroup AnimationGroup
----@field slideAnim Translation
----@field _state boolean
----@field _enabled boolean
----@field _animating boolean
----@field _targetX number
----@field _callback? fun(checked: boolean, revert?: fun(shouldRevert: boolean))
----@field _animateEdge fun(isHover: boolean)
----@field _syncEdge fun(r: number, g: number, b: number, a?: number)
----@field _animateBg fun(r: number, g: number, b: number, a?: number)
----@field _animateKnob fun(r: number, g: number, b: number, a?: number)
----@field _syncBg fun(r: number, g: number, b: number, a?: number)
----@field _syncKnob fun(r: number, g: number, b: number, a?: number)
----@field _msgPopup? boolean
----@field _msgText? string
----@field _msgOn string
----@field _msgOff string
+---@class KajiGUICheckboxMixin
 local CheckboxMixin = {}
+
+-- State --
 
 function CheckboxMixin:UpdateIcons()
     self.dash:SetShown(self._mixed ~= nil)
@@ -97,7 +80,7 @@ function CheckboxMixin:UpdateIcons()
     end
 end
 
----Paints the track and knob for a state, tweening unless `instant`.
+---Paints the track and knob for a state, tweening unless instant
 ---@param toState boolean
 ---@param instant boolean
 function CheckboxMixin:ApplyStateColors(toState, instant)
@@ -111,7 +94,7 @@ function CheckboxMixin:ApplyStateColors(toState, instant)
         bgR, bgG, bgB, knobA = theme.bgDark[1], theme.bgDark[2], theme.bgDark[3], 0.4
     end
     local kr, kg, kb = theme.accent[1], theme.accent[2], theme.accent[3]
-    -- the usual indeterminate look: a knob in the middle, in the mixed colour, carrying a dash
+    -- The usual indeterminate look, a knob in the middle in the mixed color carrying a dash
     if self._mixed then
         kr, kg, kb, knobA = theme.mixed[1], theme.mixed[2], theme.mixed[3], 1
     end
@@ -145,7 +128,7 @@ function CheckboxMixin:AnimateToState(toState, instant)
 
     if instant or abs(deltaX) < 1 then
         self.knob:ClearAllPoints()
-        self.knob:NCSetPoint("LEFT", self.toggle, "LEFT", targetX, 0)
+        self.knob:NCSetPoint('LEFT', self.toggle, 'LEFT', targetX, 0)
         self:ApplyStateColors(toState, true)
         self._animating = false
     else
@@ -153,7 +136,7 @@ function CheckboxMixin:AnimateToState(toState, instant)
 
         self.animGroup:Stop()
         self.knob:ClearAllPoints()
-        self.knob:NCSetPoint("LEFT", self.toggle, "LEFT", currentX, 0)
+        self.knob:NCSetPoint('LEFT', self.toggle, 'LEFT', currentX, 0)
         self.slideAnim:SetOffset(deltaX, 0)
         self.animGroup:Play()
     end
@@ -163,8 +146,8 @@ end
 function CheckboxMixin:SetEnabled(enabled)
     self._enabled = enabled
     self.glow:SetShown(enabled and self._state)
-    self.toggle:SetAlpha(enabled and 1 or 0.5)
-    self.label:SetAlpha(enabled and 1 or 0.5)
+    self.toggle:SetAlpha(enabled and 1 or self.gui.theme.disabledAlpha)
+    self.label:SetAlpha(enabled and 1 or self.gui.theme.disabledAlpha)
     self.button:EnableMouse(enabled)
 end
 
@@ -173,18 +156,14 @@ function CheckboxMixin:GetValue()
     return self._state
 end
 
+---A value set from code snaps, only a click slides the knob
 ---@param value boolean
----@param instant? boolean
-function CheckboxMixin:SetValue(value, instant)
+function CheckboxMixin:SetValue(value)
     if value == self._state then return end
-    self:AnimateToState(value, instant)
-    if self._callback and not instant then
-        local alive = Kaji.Generation(self)
-        C_Timer.After(ANIMATION_DURATION, function()
-            if alive() then safecall(self._callback, value) end
-        end)
-    end
+    self:AnimateToState(value, true)
 end
+
+-- Colors --
 
 function CheckboxMixin:UpdateColors()
     local theme = self.gui.theme
@@ -194,10 +173,12 @@ function CheckboxMixin:UpdateColors()
     self.label:SetTextColor(theme.textSecondary[1], theme.textSecondary[2], theme.textSecondary[3], 1)
     self.checkmark:SetTexture(theme.checkTexture)
     self.crossmark:SetTexture(theme.crossTexture)
-    -- Repaint from the current state so the track and knob land on the new palette.
+    -- Repaint from the current state so the track and knob land on the new palette
     self:ApplyStateColors(self._state, true)
     Kaji.PaintMixed(self, self.label)
 end
+
+-- Pool --
 
 ---@param parent Frame
 ---@param labelText? string
@@ -207,32 +188,31 @@ function CheckboxMixin:OnAcquire(parent, labelText, config)
     self:ClearAllPoints()
     self:NCSetHeight(36)
 
-    self.label:SetText(labelText or "")
+    self.label:SetText(labelText or '')
     self._callback = config.callback
     self._msgPopup = config.msgPopup
     self._msgText = config.msgText
-    self._msgOn = config.msgOn or L["Enabled"]
-    self._msgOff = config.msgOff or L["Disabled"]
 
-    -- The "Default: x" line is only meaningful for a cvar-backed checkbox.
+    -- Only a cvar-backed checkbox shows the default value line
     local spec = config.tooltip
-    if type(spec) == "table" and not config.cvartooltip then
+    if type(spec) == 'table' and not config.cvartooltip then
         spec = { text = spec.text }
     end
-    Kaji.SetTooltip(self, self.gui, labelText, spec)
-    Kaji.SetNotice(self, self.gui, self.label, config.notice)
-    Kaji.SetLink(self, self.gui, self.label, config.link)
+    self.gui:SetTooltip(self, labelText, spec)
+    self.gui:SetNotice(self, self.label, config.notice)
+    self.gui:SetLink(self, self.label, config.link)
     Kaji.SetMixed(self, config.mixed, DescribeValue)
 
     self._animating = false
     self._enabled = true
-    -- mixed reads as off underneath, so a click turns them all on, as WA's toggle does from nil
+    -- Mixed reads as off underneath, so a click turns them all on as in WA
     local value = not config.mixed and config.value or false
-    self._state = not value -- force AnimateToState to settle the visuals
+    -- The opposite state makes AnimateToState settle the visuals
+    self._state = not value
     self:AnimateToState(value, true)
     if config.mixed then
         self.knob:ClearAllPoints()
-        self.knob:NCSetPoint("LEFT", self.toggle, "LEFT", MIXED_POSITION, 0)
+        self.knob:NCSetPoint('LEFT', self.toggle, 'LEFT', MIXED_POSITION, 0)
     end
 
     self.button:EnableMouse(true)
@@ -241,114 +221,99 @@ function CheckboxMixin:OnAcquire(parent, labelText, config)
     self:SetAlpha(1)
     self:UpdateColors()
     self:Show()
-
-    self.gui:RegisterSearchableWidget(self, labelText)
 end
 
 function CheckboxMixin:OnRelease()
-    -- Stopping the slide matters as much as dropping the callback: a running animation
-    -- would finish on top of whatever configures this widget next.
+    -- A running slide would finish on top of whatever configures this widget next
     self.animGroup:Stop()
     self._animating = false
     self._callback = nil
     self._msgPopup = nil
     self._msgText = nil
-    self.label:SetText("")
+    self.label:SetText('')
     Kaji.ClearTooltip(self)
 end
-
----@class KajiGUICheckbox : KajiGUICheckboxMixin
-
----@class KajiGUICheckboxConfig
----@field value? boolean
----@field callback? fun(checked: boolean, revert?: fun(shouldRevert: boolean))
----@field msgPopup? boolean flash a message on change
----@field msgText? string message prefix
----@field msgOn? string
----@field msgOff? string
----@field tooltip? any
----@field cvartooltip? boolean show the default value in the tooltip
----@field notice? KajiGUINotice a marker after the label, see Kaji.SetNotice
----@field link? KajiGUILink an arrow after the label opening where this is set, see Kaji.SetLink
----@field mixed? KajiGUIMixedEntry[] the things it edits disagree: neither on nor off, see Kaji.SetMixed
 
 Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
     local theme = gui.theme
 
-    local row = CreateFrame("Frame", nil, gui._poolHost) --[[@as KajiGUICheckbox]]
+    ---@type KajiGUICheckbox
+    local row = CreateFrame('Frame', nil, gui._poolHost)
     row.gui = gui
 
-    local label = row:CreateFontString(nil, "OVERLAY")
-    label:NCSetPoint("TOPLEFT", row, "TOPLEFT", 0, 1)
-    label:SetJustifyH("LEFT")
-    gui:ApplyFont(label, "small")
+    local label = row:CreateFontString(nil, 'OVERLAY')
+    label:NCSetPoint('TOPLEFT', row, 'TOPLEFT', 0, 1)
+    label:SetJustifyH('LEFT')
+    gui:ApplyFont(label, 'small')
     label:SetShadowColor(0, 0, 0, 0)
     row.label = label
 
-    local toggle = CreateFrame("Frame", nil, row, "BackdropTemplate")
+    local toggle = CreateFrame('Frame', nil, row, 'BackdropTemplate')
     toggle:NCSetSize(TOGGLE_WIDTH, TOGGLE_HEIGHT)
-    toggle:NCSetPoint("TOPLEFT", row, "TOPLEFT", 0, -14)
-    Kaji.SetBackdrop(toggle, gui, { bg = "bgMedium", bgAlpha = 0.9, border = "widgetBorder", borderAlpha = 1 })
+    toggle:NCSetPoint('TOPLEFT', row, 'TOPLEFT', 0, -14)
+    gui:SetBackdrop(toggle, { bg = 'bgMedium', bgAlpha = 0.9, border = 'widgetBorder', borderAlpha = 1 })
     row.toggle = toggle
 
-    -- Under the track, so only the part spilling past its edge shows.
-    local glow = row:CreateTexture(nil, "BACKGROUND")
+    -- Under the track, so only the part spilling past its edge shows
+    local glow = row:CreateTexture(nil, 'BACKGROUND')
     glow:SetTexture(theme.glowTexture)
     glow:SetTextureSliceMargins(16, 16, 16, 16)
-    glow:SetTextureSliceMode(Enum.UITextureSliceMode.Stretched)
-    glow:SetPoint("TOPLEFT", toggle, "TOPLEFT", -TOGGLE_GLOW, TOGGLE_GLOW)
-    glow:SetPoint("BOTTOMRIGHT", toggle, "BOTTOMRIGHT", TOGGLE_GLOW, -TOGGLE_GLOW)
+    glow:SetTextureSliceMode(UITextureSliceMode.Stretched)
+    glow:SetPoint('TOPLEFT', toggle, 'TOPLEFT', -TOGGLE_GLOW, TOGGLE_GLOW)
+    glow:SetPoint('BOTTOMRIGHT', toggle, 'BOTTOMRIGHT', TOGGLE_GLOW, -TOGGLE_GLOW)
     glow:Hide()
     row.glow = glow
 
-    local knob = CreateFrame("Frame", nil, toggle, "BackdropTemplate")
+    local knob = CreateFrame('Frame', nil, toggle, 'BackdropTemplate')
     knob:NCSetSize(KNOB_SIZE, KNOB_SIZE)
-    knob:NCSetPoint("LEFT", toggle, "LEFT", OFF_POSITION, 0)
-    Kaji.SetBackdrop(knob, gui, {
+    knob:NCSetPoint('LEFT', toggle, 'LEFT', OFF_POSITION, 0)
+    gui:SetBackdrop(knob, {
         bg = { 0, 0, 0 },
         bgAlpha = 0.9,
-        border = "border", -- the knob's own edge inside the track, not the widget outline
+        -- The knob's own edge inside the track, not the widget outline
+        border = 'border',
         borderAlpha = 1,
     })
     row.knob = knob
 
-    local knobTexture = knob:CreateTexture(nil, "ARTWORK")
+    local knobTexture = knob:CreateTexture(nil, 'ARTWORK')
     knobTexture:SetAllPoints()
     knobTexture:NCDisablePixelSnap()
     row.knobTexture = knobTexture
 
-    local checkmark = knob:CreateTexture(nil, "OVERLAY")
+    local checkmark = knob:CreateTexture(nil, 'OVERLAY')
     checkmark:NCSetSize(KNOB_SIZE, KNOB_SIZE)
-    checkmark:NCSetPoint("CENTER", knob, "CENTER", 0, 0)
+    checkmark:NCSetPoint('CENTER', knob, 'CENTER', 0, 0)
     checkmark:SetTexture(theme.checkTexture)
     checkmark:NCDisablePixelSnap()
     checkmark:Hide()
     row.checkmark = checkmark
 
-    local crossmark = knob:CreateTexture(nil, "OVERLAY")
+    local crossmark = knob:CreateTexture(nil, 'OVERLAY')
     crossmark:NCSetSize(KNOB_CROSS, KNOB_CROSS)
-    crossmark:NCSetPoint("CENTER", knob, "CENTER", 0, 0)
+    crossmark:NCSetPoint('CENTER', knob, 'CENTER', 0, 0)
     crossmark:SetTexture(theme.crossTexture)
     crossmark:NCDisablePixelSnap()
     crossmark:Hide()
     row.crossmark = crossmark
 
-    local dash = knob:CreateTexture(nil, "OVERLAY")
+    local dash = knob:CreateTexture(nil, 'OVERLAY')
     dash:NCSetSize(KNOB_SIZE / 2, 2)
-    dash:NCSetPoint("CENTER", knob, "CENTER", 0, 0)
+    dash:NCSetPoint('CENTER', knob, 'CENTER', 0, 0)
     dash:SetColorTexture(0, 0, 0, 1)
     dash:NCDisablePixelSnap()
     dash:Hide()
     row.dash = dash
 
     local animGroup = knob:CreateAnimationGroup()
-    local slideAnim = animGroup:CreateAnimation("Translation") --[[@as Translation]]
+    -- CreateAnimation is typed as the base Animation whatever the kind
+    local slideAnim = animGroup:CreateAnimation('Translation') --[[@as Translation]]
     slideAnim:SetDuration(ANIMATION_DURATION)
-    slideAnim:SetSmoothing("OUT")
+    slideAnim:SetSmoothing('OUT')
     row.animGroup = animGroup
     row.slideAnim = slideAnim
 
-    -- Track and knob tween separately so each can animate on its own.
+    -- Track and knob tween separately so each can animate on its own
     row._animateBg, row._syncBg = Animations:CreateColorAnimator(toggle,
         function(r, g, b) toggle:SetBackdropColor(r, g, b, 1) end,
         { theme.bgDark[1], theme.bgDark[2], theme.bgDark[3] }, ANIMATION_DURATION)
@@ -359,21 +324,21 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
         function(r, g, b) toggle:SetBackdropBorderColor(r, g, b, 1) end,
         theme.widgetBorder, theme.accent, theme.animDuration)
 
-    local button = CreateFrame("Button", nil, toggle)
+    local button = CreateFrame('Button', nil, toggle)
     button:SetAllPoints(toggle)
-    button:RegisterForClicks("LeftButtonUp")
+    button:RegisterForClicks('LeftButtonUp')
     row.button = button
 
     Mixin(row, CheckboxMixin)
 
-    animGroup:SetScript("OnFinished", function()
+    animGroup:SetScript('OnFinished', function()
         knob:ClearAllPoints()
-        knob:NCSetPoint("LEFT", toggle, "LEFT", row._targetX, 0)
+        knob:NCSetPoint('LEFT', toggle, 'LEFT', row._targetX, 0)
         row._animating = false
         row:UpdateIcons()
     end)
 
-    button:SetScript("OnClick", function()
+    button:SetScript('OnClick', function()
         if animGroup:IsPlaying() then return end
 
         Kaji.ClearMixed(row)
@@ -382,43 +347,47 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
 
         if row._callback then
             -- The callback lands after the slide finishes, by which time a page change
-            -- could have recycled this widget, the guard keeps it off the new owner.
+            -- could have recycled this widget, the guard keeps it off the new owner
             local alive = Kaji.Generation(row)
-            C_Timer.After(ANIMATION_DURATION, function()
+            After(ANIMATION_DURATION, function()
                 if not alive() then return end
-                safecall(row._callback, newState, function(revert)
-                    if revert then row:AnimateToState(not newState, false) end
+                Core:SafeCall(row._callback, newState, function(revert)
+                    if revert then
+                        row:AnimateToState(not newState, false)
+                    end
                 end)
             end)
         end
 
         if row._msgPopup then
-            local msgConfig = {
-                parent = _G.NorskenUIGUIFrame or UIParent,
+            -- At the top of the window holding the checkbox, mid screen outside one
+            local window = Kaji.WindowOf(row)
+            local suffix = newState and Core:ColorText(L['Enabled'], theme.success) or Core:ColorText(L['Disabled'], theme.error)
+            row.gui:FlashMessage((row._msgText or '') .. ': ' .. suffix, {
+                parent = window and window.frame or UIParent,
                 duration = 2,
                 size = 14,
-                y = _G.NorskenUIGUIFrame and -12 or 400,
-                anchorFrom = _G.NorskenUIGUIFrame and "TOP" or "CENTER",
-                anchorTo = _G.NorskenUIGUIFrame and "TOP" or "CENTER"
-            }
-            local suffix = newState and ("|cff4DCC66" .. row._msgOn .. "|r") or ("|cffE64D4D" .. row._msgOff .. "|r")
-            row.gui:FlashMessage((row._msgText or "") .. ": " .. suffix, msgConfig)
+                y = window and -12 or 400,
+                anchorFrom = window and 'TOP' or 'CENTER',
+                anchorTo = window and 'TOP' or 'CENTER',
+            })
         end
     end)
 
-    -- One handler per event doing both the knob highlight and the tooltip, rather than
-    -- layering the tooltip on top by wrapping these scripts (see Kaji.SetTooltip).
-    button:SetScript("OnEnter", function()
+    -- One handler per event for the knob highlight and the tooltip both, rather than
+    -- gui:SetTooltip wrapping these scripts
+    button:SetScript('OnEnter', function()
         local theme = row.gui.theme
-        local accent = row._mixed and theme.mixed or theme.accent -- a mixed knob keeps its colour, brightened
+        -- A mixed knob keeps its color, lightened
+        local accent = row._mixed and theme.mixed or theme.accent
         local baseA = (row._state or row._mixed) and 1 or 0.6
-        local hr, hg, hb = accent[1] * 1.2, accent[2] * 1.2, accent[3] * 1.2
+        local hr, hg, hb = gui:HoverColor(accent, Kaji.ACCENT_HOVER)
         knobTexture:SetColorTexture(hr, hg, hb, baseA)
         row._syncKnob(hr, hg, hb, baseA)
         row._animateEdge(true)
         Kaji.ShowTooltip(row)
     end)
-    button:SetScript("OnLeave", function()
+    button:SetScript('OnLeave', function()
         local theme = row.gui.theme
         local accent = row._mixed and theme.mixed or theme.accent
         local a = (row._state or row._mixed) and 1 or 0.4
@@ -430,6 +399,8 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
 
     return row
 end)
+
+-- Create --
 
 ---@param parent Frame
 ---@param labelText? string

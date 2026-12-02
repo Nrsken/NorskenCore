@@ -1,38 +1,40 @@
---[[
-# PositionCard
-
-* Premade card for configuring a frame's position with anchor points and offsets.
-* Uses a 9-point anchor selector (see AnchorPicker) and sliders for X/Y offsets.
-
-## Examples
-
-    page:PositionCard({
-        db = db,
-        showStrata = true,
-        onChangeCallback = Apply
-    })
-
-Pass `frame` when the frame has a scale of its own, so the offset arrows step its pixel.
-
---]]
-
 ---@class NorskenCore
 local Core = select(2, ...)
 ---@class Kaji
 local Kaji = Core.Kaji
 ---@class KajiGUIInstanceMixin
 local InstanceMixin = Kaji.InstanceMixin
-local safecall = Kaji.safecall
-local L = Core.L
-local ToTenths = Core.Pixel.ToTenths
 local PixelStepper = Core.Pixel.PixelStepper
+local ToTenths = Core.Pixel.ToTenths
+local L = Core.L
 
-local ipairs, pairs = ipairs, pairs
-local tinsert = table.insert
+--[[
+# PositionCard
 
---- 9-point anchor selector + offset sliders bound to a db table.
+A frame's anchor points and offsets bound to a db table, the anchors picked on an AnchorPicker.
+Points and offsets go in db.Position when it has one
+
+## Example
+
+page:PremadeCard('PositionCard', {
+    title = L['Position'],
+    db = db, -- Reads anchorFrameType, ParentFrame, AnchorFrom, AnchorTo, XOffset, YOffset and Strata
+    onChangeCallback = Apply,
+    showAnchorFrameType = true,
+    showStrata = false,
+    disableAnchorFrom = false,
+    sliderRange = { -2000, 2000 },
+    frame = frame, -- One with its own scale, so the offset arrows step its pixel
+    dbKeys = { selfPoint = 'SelfPoint', xOffset = 'X', yOffset = 'Y' }, -- Other names for those keys
+    defaults = { selfPoint = 'TOP' }, -- Anchor From when db has none
+})
+]]
+
+local pairs = pairs
+
+---9-point anchor selector + offset sliders bound to a db table
 Kaji.premadeCards.PositionCard = {
-    title = "Position Settings",
+    title = 'Position Settings',
 
     ---@param card KajiGUIFluentCard
     ---@param config table
@@ -43,152 +45,83 @@ Kaji.premadeCards.PositionCard = {
         local dbKeys = config.dbKeys or {}
         local defaults = config.defaults or {}
         local onChange = config.onChangeCallback
-        local onContextChange = config.onContextChange
         local showAnchorFrameType = config.showAnchorFrameType ~= false
         local showStrata = config.showStrata == true
         local sliderRange = config.sliderRange or { -2000, 2000 }
-        local contextOptions = config.contextOptions
-        local splitToggleKey = config.splitToggleKey
         local disableAnchorFrom = config.disableAnchorFrom == true
-        -- the arrows move one physical pixel of the frame, as a nudge does
+        -- The arrows move one physical pixel of the frame, as a nudge does
         local stepper = PixelStepper(config.frame)
 
-        local keys = {
-            anchorFrameType = dbKeys.anchorFrameType or "anchorFrameType",
-            anchorFrameFrame = dbKeys.anchorFrameFrame or "ParentFrame",
-            selfPoint = dbKeys.selfPoint or "AnchorFrom",
-            anchorPoint = dbKeys.anchorPoint or "AnchorTo",
-            xOffset = dbKeys.xOffset or "XOffset",
-            yOffset = dbKeys.yOffset or "YOffset",
-            strata = dbKeys.strata or "Strata",
-        }
-        local rootKeys = { [keys.anchorFrameType] = true, [keys.anchorFrameFrame] = true, [keys.strata] = true }
-
-        local currentContext = config.defaultContext
-        local currentPositionKey = "Position"
-        if contextOptions and #contextOptions > 0 then
-            currentContext = currentContext or contextOptions[1].key
-            for _, opt in ipairs(contextOptions) do
-                if opt.key == currentContext then
-                    currentPositionKey = opt.positionKey
-                    break
-                end
-            end
-        end
-
-        local function getPositionTable() return db[currentPositionKey] end
+        local selfPointKey = dbKeys.selfPoint or 'AnchorFrom'
+        local xOffsetKey = dbKeys.xOffset or 'XOffset'
+        local yOffsetKey = dbKeys.yOffset or 'YOffset'
+        -- These stay on db itself when the points and offsets live in db.Position
+        local rootKeys = { anchorFrameType = true, ParentFrame = true, Strata = true }
 
         local function getValue(key, default)
-            if rootKeys[key] then
-                if db[key] ~= nil then return db[key] end
-                return default
+            local position = db.Position
+            if not rootKeys[key] and position and position[key] ~= nil then
+                return position[key]
             end
-            local posTable = getPositionTable()
-            if posTable and posTable[key] ~= nil then
-                return posTable[key]
-            elseif db[key] ~= nil then
+            if db[key] ~= nil then
                 return db[key]
             end
             return default
         end
 
         local function setValue(key, val)
-            if rootKeys[key] then
-                db[key] = val
+            if not rootKeys[key] and db.Position then
+                db.Position[key] = val
             else
-                local posTable = getPositionTable()
-                if posTable then posTable[key] = val else db[key] = val end
+                db[key] = val
             end
-            if onChange then onChange() end
+            onChange()
 
-            -- Let the host's mover overlay follow the change. Safe against feedback:
-            -- the host only re-reads and RefreshPositions pushes back silently.
-            local sync = gui.services.positionSync
-            if sync then safecall(sync.Changed) end
+            -- The anchor boxes follow the sliders, they only re-read and push nothing back
+            Core.Anchors:OnExternalPositionChange()
         end
 
-        local selfPointWidget, anchorPointWidget, xSlider, ySlider, contextDropdown
+        local selfPointWidget, anchorPointWidget, xSlider, ySlider
 
-        -- Sliders are pushed silently: SetValue fires the callback, which would write the
-        -- value straight back to the db and re-notify, looping with the anchor overlay.
+        -- Sliders are set silently, as their callback writes the db and notifies the overlay
+        -- And the overlay sets them again, a loop
         local function refreshPositionWidgets()
-            if selfPointWidget then selfPointWidget:SetValue(getValue(keys.selfPoint, defaults.selfPoint or "CENTER")) end
-            if anchorPointWidget then anchorPointWidget:SetValue(getValue(keys.anchorPoint, defaults.anchorPoint or "CENTER")) end
-            if xSlider then xSlider:SetValueSilent(getValue(keys.xOffset, defaults.xOffset or 0)) end
-            if ySlider then ySlider:SetValueSilent(getValue(keys.yOffset, defaults.yOffset or 0)) end
+            selfPointWidget:SetValue(getValue(selfPointKey, defaults.selfPoint or 'CENTER'))
+            anchorPointWidget:SetValue(getValue('AnchorTo', 'CENTER'))
+            xSlider:SetValue(getValue(xOffsetKey, 0))
+            ySlider:SetValue(getValue(yOffsetKey, 0))
         end
 
-        local currentType = getValue(keys.anchorFrameType, defaults.anchorFrameType or "SCREEN")
-
-        if contextOptions and #contextOptions > 0 then
-            local contextRow = card:Row(theme.rowHeight)
-            local contextList = {}
-            for _, opt in ipairs(contextOptions) do tinsert(contextList, { key = opt.key, text = opt.text }) end
-
-            if splitToggleKey then
-                contextRow:Checkbox(L["Split Positioning"], {
-                    width = 0.5,
-                    value = db[splitToggleKey],
-                    callback = function(checked)
-                        db[splitToggleKey] = checked
-                        if not checked then
-                            currentPositionKey = contextOptions[1].positionKey
-                            refreshPositionWidgets()
-                        end
-                        if onChange then onChange() end
-                    end,
-                })
-            end
-
-            contextDropdown = contextRow:Dropdown(L["Configure For"], {
-                width = 0.5,
-                options = contextList,
-                value = currentContext,
-                callback = function(key)
-                    currentContext = key
-                    for _, opt in ipairs(contextOptions) do
-                        if opt.key == key then
-                            currentPositionKey = opt.positionKey
-                            break
-                        end
-                    end
-                    refreshPositionWidgets()
-                    if onContextChange then onContextChange(key, currentPositionKey) end
-                end,
-            })
-
-            card:Separator()
-        end
+        local currentType = getValue('anchorFrameType', 'SCREEN')
 
         if showAnchorFrameType then
             local anchorTypeList = {
-                SCREEN = L["Screen Center"],
-                UIPARENT = L["Screen (UIParent)"],
-                SELECTFRAME = L["Select Frame"],
+                SCREEN = L['Screen Center'],
+                UIPARENT = L['Screen (UIParent)'],
+                SELECTFRAME = L['Select Frame'],
             }
 
-            card:Row(theme.rowHeight):Dropdown(L["Anchored To"], {
+            card:Row(theme.rowHeight):Dropdown(L['Anchored To'], {
                 width = 1,
                 options = anchorTypeList,
                 value = currentType,
                 callback = function(key)
-                    setValue(keys.anchorFrameType, key)
-                    -- SELECTFRAME adds a row, and the anchor label changes with the type.
+                    setValue('anchorFrameType', key)
+                    -- SELECTFRAME adds a row and the anchor label changes with the type
                     card:Rebuild()
                 end,
             })
 
-            if currentType == "SELECTFRAME" then
+            if currentType == 'SELECTFRAME' then
                 local row2 = card:Row(theme.rowHeight)
-                local frameInput = row2:EditBox(L["Frame"], {
+                local frameInput = row2:EditBox(L['Frame'], {
                     width = 0.5,
-                    value = getValue(keys.anchorFrameFrame, ""),
-                    callback = function(val) setValue(keys.anchorFrameFrame, val ~= "" and val or nil) end,
+                    value = getValue('ParentFrame', ''),
+                    callback = function(val) setValue('ParentFrame', val ~= '' and val or nil) end,
                 })
 
-                -- The host may inject its own picker; otherwise the library's is used.
-                local frameChooser = gui.services.frameChooser or gui:GetFrameChooser()
-                row2:Button(L["Select Frame"], {
+                local frameChooser = gui:GetFrameChooser()
+                row2:Button(L['Select Frame'], {
                     width = 0.5,
                     height = 24,
                     yOffset = -14,
@@ -196,96 +129,94 @@ Kaji.premadeCards.PositionCard = {
                         frameChooser:Start(function(frameName, isPreview)
                             if frameName then
                                 frameInput:SetValue(frameName)
-                                if not isPreview then setValue(keys.anchorFrameFrame, frameName) end
+                                if not isPreview then
+                                    setValue('ParentFrame', frameName)
+                                end
                             end
-                        end, getValue(keys.anchorFrameFrame, ""))
+                        end, getValue('ParentFrame', ''))
                     end,
                 })
             end
         end
 
         local row3 = card:Row(theme.rowHeightTall)
-        selfPointWidget = row3:AnchorPicker(L["Anchor From"], {
+        selfPointWidget = row3:AnchorPicker(L['Anchor From'], {
             width = 0.5,
-            value = getValue(keys.selfPoint, defaults.selfPoint or "CENTER"),
-            callback = function(val) setValue(keys.selfPoint, val) end,
+            value = getValue(selfPointKey, defaults.selfPoint or 'CENTER'),
+            callback = function(val) setValue(selfPointKey, val) end,
         })
-        if disableAnchorFrom then selfPointWidget:SetEnabled(false) end
+        if disableAnchorFrom then
+            selfPointWidget:SetEnabled(false)
+        end
 
-        local anchorPointLabel = showAnchorFrameType and (currentType == "SELECTFRAME" and L["To Frame's"] or L["To Screen's"]) or
+        local anchorPointLabel = showAnchorFrameType and (currentType == 'SELECTFRAME' and L["To Frame's"] or L["To Screen's"]) or
             L["To Frame's"]
         anchorPointWidget = row3:AnchorPicker(anchorPointLabel, {
             width = 0.5,
-            value = getValue(keys.anchorPoint, defaults.anchorPoint or "CENTER"),
-            callback = function(val) setValue(keys.anchorPoint, val) end,
+            value = getValue('AnchorTo', 'CENTER'),
+            callback = function(val) setValue('AnchorTo', val) end,
         })
 
         local row4 = card:Row(showStrata and theme.rowHeight or theme.rowHeightLast, not showStrata and 0 or nil)
-        xSlider = row4:Slider(L["X Offset"], {
+        xSlider = row4:Slider(L['X Offset'], {
             width = 0.5,
             min = sliderRange[1],
             max = sliderRange[2],
             step = 0.1,
             stepper = stepper,
-            value = getValue(keys.xOffset, defaults.xOffset or 0),
-            labelWidth = 55,
-            callback = function(val) setValue(keys.xOffset, ToTenths(val)) end,
+            value = getValue(xOffsetKey, 0),
+            callback = function(val) setValue(xOffsetKey, ToTenths(val)) end,
         })
 
-        ySlider = row4:Slider(L["Y Offset"], {
+        ySlider = row4:Slider(L['Y Offset'], {
             width = 0.5,
             min = sliderRange[1],
             max = sliderRange[2],
             step = 0.1,
             stepper = stepper,
-            value = getValue(keys.yOffset, defaults.yOffset or 0),
-            labelWidth = 55,
-            callback = function(val) setValue(keys.yOffset, ToTenths(val)) end,
+            value = getValue(yOffsetKey, 0),
+            callback = function(val) setValue(yOffsetKey, ToTenths(val)) end,
         })
 
         if showStrata then
-            card:Row(theme.rowHeightLast, 0):Dropdown(L["Strata"], {
+            card:Row(theme.rowHeightLast, 0):Dropdown(L['Strata'], {
                 width = 1,
                 options = {
-                    { key = "TOOLTIP",           text = L["Tooltip"] },
-                    { key = "FULLSCREEN_DIALOG", text = L["Fullscreen Dialog"] },
-                    { key = "FULLSCREEN",        text = L["Fullscreen"] },
-                    { key = "DIALOG",            text = L["Dialog"] },
-                    { key = "HIGH",              text = L["High"] },
-                    { key = "MEDIUM",            text = L["Medium"] },
-                    { key = "LOW",               text = L["Low"] },
-                    { key = "BACKGROUND",        text = L["Background"] },
+                    { key = 'TOOLTIP',           text = L['Tooltip'] },
+                    { key = 'FULLSCREEN_DIALOG', text = L['Fullscreen Dialog'] },
+                    { key = 'FULLSCREEN',        text = L['Fullscreen'] },
+                    { key = 'DIALOG',            text = L['Dialog'] },
+                    { key = 'HIGH',              text = L['High'] },
+                    { key = 'MEDIUM',            text = L['Medium'] },
+                    { key = 'LOW',               text = L['Low'] },
+                    { key = 'BACKGROUND',        text = L['Background'] },
                 },
-                value = getValue(keys.strata, defaults.strata or "HIGH"),
-                callback = function(key) setValue(keys.strata, key) end,
+                value = getValue('Strata', 'HIGH'),
+                callback = function(key) setValue('Strata', key) end,
             })
         end
 
-        -- Two controls are not purely a function of the card's enabled state, so they are
-        -- re-derived after the manager's blanket pass. Only when in use: a card holds one handler
-        -- and this card can be a section beside another premade's.
-        if disableAnchorFrom or (contextDropdown and splitToggleKey) then
+        -- Anchor From stays off after the manager's pass turns the card on
+        -- Only set when asked for, as a card holds one handler
+        if disableAnchorFrom then
             card:SetEnabledHandler(function(enabled)
-                if not enabled then return end
-                if contextDropdown and splitToggleKey and not db[splitToggleKey] then
-                    contextDropdown:SetEnabled(false)
-                end
-                if disableAnchorFrom and selfPointWidget then
+                if enabled then
                     selfPointWidget:SetEnabled(false)
                 end
             end)
         end
 
-        -- Lets the host's mover overlay push dragged values back into the sliders.
+        -- Lets the anchors push dragged values back into the sliders
         card:OnExternalRefresh(refreshPositionWidgets)
     end,
 }
 
----Re-syncs every live position card from the db, e.g. after a mover drag.
----The acquired set is already exactly the live widgets, so there is no separate card
----list to keep pruned: a card released with the page simply stops being visited.
+---Re-syncs every live position card from the db, after a mover drag say
+---The acquired set is exactly the live widgets, so no card list needs pruning
 function InstanceMixin:RefreshPositionCards()
     for widget in pairs(self._acquired) do
-        if widget._refreshPositions then widget._refreshPositions() end
+        if widget._refreshPositions then
+            widget._refreshPositions()
+        end
     end
 end

@@ -168,14 +168,14 @@ local function NewStrip(gui, detach)
     frame:EnableMouse(true)
     frame:SetClampedToScreen(true)
     frame:Hide()
-    Kaji.SetBackdrop(frame, gui, {
+    gui:SetBackdrop(frame, {
         bg = 'bgLight',
         border = 'border',
         edgeSize = 'borderSize'
     })
-    local stylePopup = Kaji.StylePopup(frame, gui)
+    local stylePopup = gui:StylePopup(frame)
     stylePopup()
-    gui:OnThemeChanged(function()
+    gui.RegisterCallback(frame, 'ThemeChanged', function()
         Kaji.RefreshBackdrop(frame)
         stylePopup()
     end)
@@ -282,7 +282,7 @@ function Anchors:CreatePanel()
         helpOpen = not helpOpen
         Anchors:UpdateHelp()
     end
-    panel.helpButton = Kaji.CreateHeaderButton(gui, helpGroup, helpIcon)
+    panel.helpButton = gui:CreateHeaderButton(helpGroup, helpIcon)
     panel.helpButton:ClearAllPoints()
     panel.helpButton:NCSetPoint('TOPLEFT', helpGroup, 'TOPLEFT', 0, 0)
     helpGroup:NCSetWidth(panel.helpButton:GetWidth())
@@ -291,7 +291,7 @@ function Anchors:CreatePanel()
     local closeIcon = Kaji.HeaderIcon('close')
     closeIcon.tooltip = L['Close']
     closeIcon.onClick = function() Anchors:Exit() end
-    local close = Kaji.CreateHeaderButton(gui, leave, closeIcon)
+    local close = gui:CreateHeaderButton(leave, closeIcon)
     close:ClearAllPoints()
     close:NCSetPoint('TOPLEFT', leave, 'TOPLEFT', 0, 0)
     leave:NCSetWidth(close:GetWidth())
@@ -456,7 +456,8 @@ function Anchors:CreatePanel()
         end
     end
     Paint()
-    gui:OnThemeChanged(Paint)
+    -- The panel's own frame already repaints its strip, the captions own the rest
+    gui.RegisterCallback(captions, 'ThemeChanged', Paint)
     return panel
 end
 

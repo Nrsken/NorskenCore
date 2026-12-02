@@ -1,62 +1,68 @@
 ---@class NorskenCore
 local Core = select(2, ...)
 
-local LibStub = LibStub
 local CopyTable = CopyTable
-local ipairs, next, pairs, type = ipairs, next, pairs, type
+local LibStub = LibStub
+local ipairs = ipairs
+local pairs = pairs
+local next = next
+local type = type
 
--- What every Norsken addon shares: one account wide copy that any of them can edit.
+local NewTimer = C_Timer.NewTimer
 
-local defaults = {
+-- Counts every change, so a look drawn from these (Core:LookStamp) knows it's stale
+Core.SharedVersion = 0
+
+-- What every Norsken addon shares, one account wide copy that any of them can edit
+local DEFAULTS = {
     global = {
         Language = 'auto', -- 'auto' follows the client, otherwise a locale from LANGUAGES
-        -- Shared color palette, built into NRSKNUI.Colors by NRSKNUI:LoadCustomColors().
-        -- Mainly consumed by UnitFrames.
+        -- The palette LoadCustomColors builds Core.Colors from, mostly for the unit frames
         Colors = {
-            -- Original power colors from blizzard's PowerBarColor table.
+            -- Blizzard's PowerBarColor
             Power = {
-                [0] = { 0, 0, 1 },                 -- Mana
-                [1] = { 1, 0, 0 },                 -- Rage
-                [2] = { 1, 0.5, 0.25 },            -- Focus
-                [3] = { 1, 1, 0 },                 -- Energy
-                [6] = { 0, 0.82, 1 },              -- Runic Power
-                [8] = { 0.3, 0.52, 0.9 },          -- Lunar / Astral Power
-                [11] = { 0, 0.5, 1 },              -- Maelstrom
-                [13] = { 0.4, 0, 0.8 },            -- Insanity
-                [17] = { 0.788, 0.259, 0.992 },    -- Fury
+                [0] = { 0, 0, 1 }, -- Mana
+                [1] = { 1, 0, 0 }, -- Rage
+                [2] = { 1, 0.5, 0.25 }, -- Focus
+                [3] = { 1, 1, 0 }, -- Energy
+                [6] = { 0, 0.82, 1 }, -- Runic Power
+                [8] = { 0.3, 0.52, 0.9 }, -- Lunar / Astral Power
+                [11] = { 0, 0.5, 1 }, -- Maelstrom
+                [13] = { 0.4, 0, 0.8 }, -- Insanity
+                [17] = { 0.788, 0.259, 0.992 }, -- Fury
                 [18] = { 1, 0.61176470588235, 0 }, -- Pain
-                [4] = { 1, 0.96, 0.41 },           -- Combo Points
-                [5] = { 0.5, 0.5, 0.5 },           -- Runes
-                [7] = { 0.5, 0.32, 0.55 },         -- Soul Shards
-                [9] = { 0.95, 0.9, 0.6 },          -- Holy Power
-                [12] = { 0.71, 1, 0.92 },          -- Chi
-                [16] = { 0.1, 0.1, 0.98 },         -- Arcane Charges
-                [19] = { 0.392, 0.678, 0.808 },    -- Essence (oUF's, Blizzard has none)
+                [4] = { 1, 0.96, 0.41 }, -- Combo Points
+                [5] = { 0.5, 0.5, 0.5 }, -- Runes
+                [7] = { 0.5, 0.32, 0.55 }, -- Soul Shards
+                [9] = { 0.95, 0.9, 0.6 }, -- Holy Power
+                [12] = { 0.71, 1, 0.92 }, -- Chi
+                [16] = { 0.1, 0.1, 0.98 }, -- Arcane Charges
+                [19] = { 0.392, 0.678, 0.808 }, -- Essence (oUF's, Blizzard has none)
             },
-            -- oUF's rune colors per Death Knight spec: Blood, Frost, Unholy.
+            -- oUF's rune colors per Death Knight spec, Blood, Frost and Unholy
             Runes = {
                 [1] = { 0.969, 0.255, 0.224 },
                 [2] = { 0.580, 0.796, 0.969 },
                 [3] = { 0.678, 0.922, 0.259 },
             },
-            -- Blizzard's PowerBarColor.STAGGER: light, moderate, heavy.
+            -- Blizzard's PowerBarColor.STAGGER, light, moderate and heavy
             Stagger = {
                 [1] = { 0.52, 1, 0.52 },
                 [2] = { 1, 0.98, 0.72 },
                 [3] = { 1, 0.42, 0.42 },
             },
-            -- Original reaction colors from blizzard's FACTION_BAR_COLORS table.
+            -- Blizzard's FACTION_BAR_COLORS
             Reaction = {
                 [1] = { 0.80000007152557, 0.30196079611778, 0.21960785984993 }, -- Hated
                 [2] = { 0.80000007152557, 0.30196079611778, 0.21960785984993 }, -- Hostile
-                [3] = { 0.74901962280273, 0.27058824896812, 0 },                -- Unfriendly
-                [4] = { 0.90196084976196, 0.70196080207825, 0 },                -- Neutral
-                [5] = { 0, 0.60000002384186, 0.10196079313755 },                -- Friendly
-                [6] = { 0, 0.60000002384186, 0.10196079313755 },                -- Honored
-                [7] = { 0, 0.60000002384186, 0.10196079313755 },                -- Revered
-                [8] = { 0, 0.60000002384186, 0.10196079313755 },                -- Exalted
+                [3] = { 0.74901962280273, 0.27058824896812, 0 }, -- Unfriendly
+                [4] = { 0.90196084976196, 0.70196080207825, 0 }, -- Neutral
+                [5] = { 0, 0.60000002384186, 0.10196079313755 }, -- Friendly
+                [6] = { 0, 0.60000002384186, 0.10196079313755 }, -- Honored
+                [7] = { 0, 0.60000002384186, 0.10196079313755 }, -- Revered
+                [8] = { 0, 0.60000002384186, 0.10196079313755 }, -- Exalted
             },
-            -- Original class colors from blizzard.
+            -- Blizzard's class colors
             Class = {
                 DEATHKNIGHT = { 0.76862752437592, 0.11764706671238, 0.22745099663734 },
                 DEMONHUNTER = { 0.63921570777893, 0.18823531270027, 0.78823536634445 },
@@ -91,11 +97,11 @@ local defaults = {
         },
         globalMedia = {
             Enabled = true,
-            profileFont = { Enabled = true, FontFace = "Expressway", },
-            profileBar = { statusBar = "NorskenUI" },
-            profileSpark = { sparkTexture = "Solid", Scale = 1, Width = 2, color = { 1, 1, 1, 1 } },
+            profileFont = { Enabled = true, FontFace = 'Expressway', },
+            profileBar = { statusBar = 'NorskenUI' },
+            profileSpark = { sparkTexture = 'Solid', Scale = 1, Width = 2, color = { 1, 1, 1, 1 } },
             profileBorder = { BorderColor = { 0, 0, 0, 1 }, BackdropColor = { 0, 0, 0, 0.8 } },
-            -- Addons global formatter defaults.
+            -- Duration text
             durationBreakpointColors = true,
             durationCurveColors = false,
             durationSingleColor = false,
@@ -128,34 +134,57 @@ local defaults = {
     },
 }
 
+-- The skinning addon keeps a namespace under globalMedia in old saves, it isn't shared
+local NOT_SHARED = 'blizzardFonts'
+
 local sharedDB, anchorsDB
 local hadSavedValues
 
--- own namespace, never exported with the shared settings
-local anchorsDefaults = {
-    global = {
-        Grid = false,
-        Snap = true,
-        ArrowKeys = true,     -- anchors mode
-        BoxArrowKeys = false, -- the box, up as long as its window
-        Show = { ['*'] = 'all' }, -- The Show group picked, per addon
-        Panels = {}, -- where each addon's panel was left
-    },
-}
-
--- what's built from the settings, rebuilt whenever they change under it
+-- What's built from the settings, rebuilt whenever they change under it
 local function Rebuild()
     Core:RefreshCurves()
     Core:LoadCustomColors()
     Core:RefreshAuraDurationFormatter()
 end
 
+---@param into table
+---@param from table
+local function Merge(into, from)
+    for key, value in pairs(from) do
+        -- Pasted strings land here and reach every addon, so a value can't change type
+        if key ~= NOT_SHARED and (into[key] == nil or type(into[key]) == type(value)) then
+            if type(value) ~= 'table' then
+                into[key] = value
+            elseif type(into[key]) == 'table' then
+                Merge(into[key], value)
+            else
+                into[key] = CopyTable(value)
+            end
+        end
+    end
+end
+
+-- Store --
+
+-- Own namespace, never exported with the shared settings
+local ANCHORS_DEFAULTS = {
+    global = {
+        Grid = false,
+        Snap = true,
+        ArrowKeys = true, -- Anchors mode
+        BoxArrowKeys = false, -- The box, up as long as its window
+        Show = { ['*'] = 'all' }, -- The Show group picked, per addon
+        Panels = {}, -- Where each addon's panel was left
+    },
+}
+
 function Core.Ace:OnInitialize()
-    -- read before AceDB fills in the defaults: an addon's own settings only count on a fresh store
+    -- Read before AceDB fills in the defaults
+    -- An addon's own settings only count on a fresh store
     local saved = _G.NorskenCoreDB
     hadSavedValues = saved ~= nil and saved.global ~= nil and next(saved.global) ~= nil
-    sharedDB = LibStub('AceDB-3.0'):New('NorskenCoreDB', defaults, true)
-    anchorsDB = sharedDB:RegisterNamespace('Anchors', anchorsDefaults)
+    sharedDB = LibStub('AceDB-3.0'):New('NorskenCoreDB', DEFAULTS, true)
+    anchorsDB = sharedDB:RegisterNamespace('Anchors', ANCHORS_DEFAULTS)
     Rebuild()
 end
 
@@ -169,21 +198,33 @@ function Core:GetAnchorsSettings()
     return anchorsDB.global
 end
 
--- a drag in the shared pages calls in many times a second, re-applying every addon on each one drops frames
+---What only this character needs kept, never exported
+---@return table
+function Core:GetCharacterSettings()
+    return sharedDB.char
+end
+
+---@return table defaults what GetSharedSettings starts from
+function Core:GetSharedDefaults()
+    return DEFAULTS.global
+end
+
+-- Changes --
+
+-- A drag in the shared pages calls in many times a second
+-- Re-applying every addon on each one drops frames
 local SETTLE_DELAY = 0.15
 
--- counts every change, so a look drawn from these (Core:LookStamp) knows it's stale
-Core.SharedVersion = 0
 local settleTimer
--- every part changed while the edits settle, each sent once
+-- Every part changed while the edits settle, each sent once
 local settling = {}
 
----A shared setting changed in any addon's window; once the edits settle, each applies it.
+---A shared setting changed in any addon's window, once the edits settle each applies it
 ---@param part NorskenCore.Apply Text: fonts, duration text; Look: textures; Color; All: an import
 function Core:SharedSettingsChanged(part)
     local Apply = Core.Enum.Apply
     Core.SharedVersion = Core.SharedVersion + 1
-    -- the Blizzard fonts follow at once; they skip a pass that changes nothing
+    -- The Blizzard fonts follow at once, as they skip a pass that changes nothing
     if part == Apply.Text or part == Apply.All then
         Core.Ace:SendMessage('NRSKNUI_PROFILE_FONT_CHANGED')
     end
@@ -192,7 +233,7 @@ function Core:SharedSettingsChanged(part)
     if settleTimer then
         settleTimer:Cancel()
     end
-    settleTimer = C_Timer.NewTimer(SETTLE_DELAY, function()
+    settleTimer = NewTimer(SETTLE_DELAY, function()
         settleTimer = nil
         local parts = settling
         settling = {}
@@ -206,43 +247,13 @@ function Core:SharedSettingsChanged(part)
     end)
 end
 
----@return table defaults what GetSharedSettings starts from
-function Core:GetSharedDefaults()
-    return defaults.global
-end
+-- Adopt --
 
--- a namespace of the skinning addon lives under globalMedia in old saves and isn't shared
-local NOT_SHARED = 'blizzardFonts'
-
-local function Merge(into, from)
-    for key, value in pairs(from) do
-        -- pasted strings land here and these settings reach every addon, so a value can't change type
-        if key ~= NOT_SHARED and (into[key] == nil or type(into[key]) == type(value)) then
-            if type(value) ~= 'table' then
-                into[key] = value
-            elseif type(into[key]) == 'table' then
-                Merge(into[key], value)
-            else
-                into[key] = CopyTable(value)
-            end
-        end
-    end
-end
-
----In place, open pages hold these tables.
-local function Restore(into, from)
-    for key, value in pairs(into) do
-        if from[key] == nil then
-            into[key] = nil
-        elseif type(value) == 'table' and type(from[key]) == 'table' then
-            Restore(value, from[key])
-        end
-    end
-    Merge(into, from)
-end
-
+---@return boolean
 local function Same(one, other)
-    if type(one) ~= 'table' or type(other) ~= 'table' then return one == other end
+    if type(one) ~= 'table' or type(other) ~= 'table' then
+        return one == other
+    end
 
     for key, value in pairs(one) do
         if key ~= NOT_SHARED and not Same(value, other[key]) then return false end
@@ -253,7 +264,16 @@ local function Same(one, other)
     return true
 end
 
----Works on anything with these settings at the top: an old profile, or a block from an export string.
+---@param section table
+---@return boolean
+local function HoldsShared(section)
+    for key in pairs(section) do
+        if key ~= NOT_SHARED then return true end
+    end
+    return false
+end
+
+---Works on anything holding these settings at its top, an old profile or an export block
 ---@param data table
 ---@return boolean
 function Core:HoldsSharedSettings(data)
@@ -262,14 +282,11 @@ function Core:HoldsSharedSettings(data)
     local media = data.globalMedia
     if type(media) ~= 'table' then return false end
 
-    for key in pairs(media) do
-        if key ~= NOT_SHARED then return true end
-    end
-    return false
+    return HoldsShared(media)
 end
 
----Which profile an account's shared settings come from. An alt on an untouched profile mustn't decide
----for everyone, so past the active one it's the customised profile most characters use.
+---Which profile an account's shared settings come from
+---The active one when it holds them, else the customized one most characters use
 ---@param profiles table<string, table>
 ---@param active string
 ---@param profileKeys table<string, string>? character to profile name
@@ -280,8 +297,10 @@ function Core:ChooseSharedSource(profiles, active, profileKeys)
     end
 
     local users = {}
-    for _, name in pairs(profileKeys or {}) do
-        users[name] = (users[name] or 0) + 1
+    if profileKeys then
+        for _, name in pairs(profileKeys) do
+            users[name] = (users[name] or 0) + 1
+        end
     end
 
     local best
@@ -296,8 +315,8 @@ function Core:ChooseSharedSource(profiles, active, profileKeys)
     return best and profiles[best] or nil
 end
 
----Takes one addon's own copy of the shared settings, once per account. It reads them and leaves the
----originals where they are, so the old values stay as a way back.
+---Takes one addon's own copy of the shared settings, once per account
+---The originals stay where they are as a way back
 ---@param globalMedia table?
 ---@param colors table?
 ---@param language string?
@@ -322,34 +341,66 @@ function Core:AdoptSharedSettings(globalMedia, colors, language)
     return true
 end
 
+-- A profile never customised has no section, the same as one holding nothing shared
+---@param one table?
+---@param other table?
+---@return boolean
+local function SameSection(one, other)
+    if not one then
+        return not other or not HoldsShared(other)
+    elseif not other then
+        return not HoldsShared(one)
+    end
+    return Same(one, other)
+end
+
 ---@param profiles table<string, table>
 ---@param source table the profile the settings were copied from
 ---@return boolean differ
 function Core:SharedSettingsDiffer(profiles, source)
     for _, profile in pairs(profiles) do
-        if not Same(profile.globalMedia or {}, source.globalMedia or {})
-            or not Same(profile.Colors or {}, source.Colors or {}) then
+        if not SameSection(profile.globalMedia, source.globalMedia)
+            or not SameSection(profile.Colors, source.Colors) then
             return true
         end
     end
     return false
 end
 
----Takes on the look an export string carries. Old strings only hold what differed from the defaults,
----so everything goes back to the defaults first or the result would be half theirs and half ours.
+-- Import --
+
+---@type ('globalMedia'|'Colors')[]
+local SECTIONS = { 'globalMedia', 'Colors' }
+
+-- In place, as open pages hold these tables
+---@param into table
+---@param from table
+local function Restore(into, from)
+    for key, value in pairs(into) do
+        if from[key] == nil then
+            into[key] = nil
+        elseif type(value) == 'table' and type(from[key]) == 'table' then
+            Restore(value, from[key])
+        end
+    end
+    Merge(into, from)
+end
+
+---Takes on the look an export string carries, from the defaults up
+---Old strings hold only what differed from the defaults, so a merge alone leaves half ours
 ---@param block table
 function Core:ApplySharedSettings(block)
     Core.SharedVersion = Core.SharedVersion + 1
     local shared = Core:GetSharedSettings()
-    for _, section in ipairs({ 'globalMedia', 'Colors' }) do
-        Restore(shared[section], defaults.global[section])
+    for _, section in ipairs(SECTIONS) do
+        Restore(shared[section], DEFAULTS.global[section])
         if type(block[section]) == 'table' then
             Merge(shared[section], block[section])
         end
     end
     Rebuild()
 
-    -- every addon re-applies, not only the one importing; the font may have changed too
+    -- Every addon re-applies, not only the one importing, as the font may have changed too
     Core:SharedSettingsChanged(Core.Enum.Apply.All)
     Core:DeferUntilUnrestricted(0, function() Core:RefreshFontStyles() end)
 end

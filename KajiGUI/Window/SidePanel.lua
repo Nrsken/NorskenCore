@@ -1,51 +1,31 @@
---[[
-# Side panel
-
-A panel docked to a window's right edge, holding a page the caller fills. It belongs to the view it
-opened on and to a key, so the box a card rebuild hands back takes it over, and any other view closes it
-
-## Example
-
-    row:EditBox(L['Display Text'], {
-        value = element.Text,
-        panel = { key = 'text1', title = L['Dynamic Text Replacements'], build = BuildCodes },
-        callback = Save,
-    })
-]]
-
 ---@class NorskenCore
 local Core = select(2, ...)
 ---@class Kaji
 local Kaji = Core.Kaji
 
+--[[
+# Side panel
+
+A panel docked to a window's right edge, holding a page the caller fills. It belongs to the view it
+opened on and to a key, so the box a card rebuild hands back takes it over and any other view closes it
+
+## Example
+
+row:EditBox(L['Display Text'], {
+    value = element.Text,
+    panel = { key = 'text1', title = L['Dynamic Text Replacements'], build = BuildCodes },
+    callback = Save,
+})
+]]
+
 local CreateFrame = CreateFrame
 
 local WIDTH = 300
 
----@class KajiGUISidePanelConfig
----@field key string the box's identity in its view, the same after a card rebuild
----@field title string
----@field tooltip? string the edit box button's, under the title
----@field build fun(page: KajiGUIPage, insert: fun(code: string))
-
----@class KajiGUISidePanel
----@field frame Frame|BackdropTemplate
----@field title FontString
----@field scrollFrame ScrollFrame
----@field scrollChild Frame
----@field scrollbar KajiGUIScrollbarMixin
----@field UpdateScrollbar fun()
-
----@class KajiGUISidePanelState
----@field window KajiGUIWindowMixin
----@field panel KajiGUISidePanel
----@field key string
----@field view? string
----@field box? KajiGUIEditBoxMixin
----@field cursor? number
-
 -- One open panel over every window
 local active ---@type KajiGUISidePanelState?
+
+-- Panel --
 
 local function Close()
     local state = active
@@ -55,7 +35,7 @@ local function Close()
     if state.box then
         state.box:SetPanelOpen(false)
     end
-    Kaji.ClearScrollChild(state.window.gui, state.panel.scrollChild)
+    state.window.gui:ClearScrollChild(state.panel.scrollChild)
     state.panel.frame:Hide()
 end
 
@@ -94,16 +74,16 @@ local function CreatePanel(window)
     -- Edge only, as the window's, so the header and body fills don't stack on a third
     frame:SetBackdrop({ edgeFile = Core.WhiteTexture, edgeSize = edge })
     frame:NCDisablePixelSnap()
-    local RestyleEdge = Kaji.StylePopup(frame, gui)
+    local RestyleEdge = gui:StylePopup(frame)
     RestyleEdge()
-    gui:OnThemeChanged(RestyleEdge)
+    gui.RegisterCallback(frame, 'ThemeChanged', RestyleEdge)
 
-    local header = Kaji.CreateHeaderBar(gui, frame)
+    local header = gui:CreateHeaderBar(frame)
 
     local body = CreateFrame('Frame', nil, frame, 'BackdropTemplate')
     body:NCSetPoint('TOPLEFT', header, 'BOTTOMLEFT', 0, 0)
     body:NCSetPoint('BOTTOMRIGHT', frame, 'BOTTOMRIGHT', 0, 0)
-    Kaji.AddPageGround(body, gui)
+    gui:AddPageGround(body)
 
     local title = header:CreateFontString(nil, 'OVERLAY')
     title:NCSetPoint('CENTER', header, 'CENTER', 0, 0)
@@ -111,14 +91,14 @@ local function CreatePanel(window)
 
     local close = Kaji.HeaderIcon('close')
     close.onClick = Close
-    Kaji.CreateHeaderButton(gui, header, close)
+    gui:CreateHeaderButton(header, close)
 
     local function PaintTitle()
         local accent = theme.accent
         title:SetTextColor(accent[1], accent[2], accent[3], 1)
     end
     PaintTitle()
-    gui:OnThemeChanged(PaintTitle)
+    gui.RegisterCallback(title, 'ThemeChanged', PaintTitle)
 
     local scrollFrame = CreateFrame('ScrollFrame', nil, body)
     scrollFrame:SetClipsChildren(true)
@@ -191,7 +171,7 @@ local function Open(window, box, config)
     box:SetPanelOpen(true)
 end
 
--- Exports --
+-- Boxes --
 
 ---Opens the panel for a box, closing it instead when it's already that box's
 ---@param box KajiGUIEditBoxMixin

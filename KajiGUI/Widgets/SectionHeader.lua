@@ -1,71 +1,70 @@
---[[
-# SectionHeader
-
-* A clickable bar that opens and closes a run of rows inside one card: arrow, title, and an optional
-  right-aligned cluster of icon actions (move up, move down, duplicate, delete).
-* Built for repeating lists that live in a single card rather than a card each, so a list of branches
-  or conditions reads as one thing. Modelled on the WeakAuras Conditions tab.
-* The header owns no rows. Collapsing is the caller omitting the body on the next build, which is why
-  this stays a plain row and needs nothing from the card's layout (see FluentCard:Section).
-
-## Examples
-
-API: card:Section('1. Big Defensives', { collapsed = false, onToggle = fn, onDelete = fn })
-API: GUI:CreateSectionHeader(parent, 'Conditions', { onToggle = fn })
-API: card:SubSection('Anchors', { key = 'anchors', summary = "Anchored to frame's Center" })
-API: card:Section('Text 2', { notice = { text = 'This text stays empty.' } }), so a closed section still shows it
-
---]]
-
 ---@class NorskenCore
 local Core = select(2, ...)
 ---@class Kaji
 local Kaji = Core.Kaji
 ---@class KajiGUIInstanceMixin
 local InstanceMixin = Kaji.InstanceMixin
-local safecall = Kaji.safecall
 local L = Core.L
+
+--[[
+# SectionHeader
+
+A clickable bar that opens and closes a run of rows inside one card, with optional icon actions.
+It owns no rows, the caller leaves the body out of the next build to collapse it
+
+## Example
+
+card:Section(L['Big Defensives'], {
+    collapsed = false,
+    onToggle = function() end,
+    summary = L['3 spells'], -- After the title
+    summaryColor = theme.textSecondary,
+    notice = { level = 'warning', text = L['Nothing loads'] },
+    info = L['A Custom rule ignores this trigger'], -- A hint icon with this tooltip
+    onMoveUp = function() end, -- Each on* adds its icon action
+    onMoveDown = function() end,
+    onDuplicate = function() end,
+    onDelete = function() end,
+})
+]]
 
 local CreateFrame = CreateFrame
 local format = string.format
-local Mixin = Mixin
 local ipairs = ipairs
-local mpi = math.pi
 local min = math.min
-local GetAtlasInfo = C_Texture.GetAtlasInfo
+local Mixin = Mixin
+local PI = math.pi
 
-local WIDGET_TYPE = "SectionHeader"
+local GetAtlasInfo = C_Texture.GetAtlasInfo
+local After = C_Timer.After
+
+local WIDGET_TYPE = 'SectionHeader'
 local HEIGHT = 26
 local ARROW_SIZE = 10
 local ACTION_SIZE = 18
 local ACTION_SPACING = 2
-local ACTION_ALPHA = 0.7
-local ACTION_ALPHA_INERT = 0.2 -- a move with nowhere to go keeps its slot so every row's cluster lines up
 local SUMMARY_GAP = 4
-local SUMMARY_MIN = 24 -- narrower than this the summary would only be an ellipsis
-local TOOLTIP_OPTIONS = { anchor = "ANCHOR_TOP", x = 0, y = 4 }
-local HOVER_CLAIM_WINDOW = 0.05 -- how long a rebuilt row waits for OnEnter before it stops assuming the pointer
+local SUMMARY_MIN = 24 -- Narrower than this the summary would only be an ellipsis
+-- How long a rebuilt row waits for OnEnter before it stops assuming the pointer
+local HOVER_CLAIM_WINDOW = 0.05
 
 -- Right to left so Delete stays rightmost, a hint takes tooltip text in place of a callback
 local ACTIONS = {
-    { key = 'onDelete',    texture = 'crossCustomTexture',    color = 'error',       size = 14,           rotation = 0,                  title = 'Delete',    tooltipKey = 'deleteTooltip' },
-    { key = 'onDuplicate', texture = 'duplicateTexture',      color = 'textPrimary', size = 16,           rotation = 0,                  title = 'Duplicate', tooltipKey = 'duplicateTooltip' },
-    { key = 'onMoveDown',  atlas = 'channels-icon-arrowdown', rotation = 0,          title = 'Move Down', tooltipKey = 'moveDownTooltip' },
-    { key = 'onMoveUp',    atlas = 'channels-icon-arrowup',   rotation = mpi,        title = 'Move Up',   tooltipKey = 'moveUpTooltip' },
-    { key = 'info',        texture = 'infoTexture',           color = 'textPrimary', size = 14,           rotation = 0,                  title = 'Info',      hint = true },
+    { key = 'onDelete', texture = 'crossCustomTexture', color = 'error', size = 14, rotation = 0, title = 'Delete', tooltipKey = 'deleteTooltip' },
+    { key = 'onDuplicate', texture = 'duplicateTexture', size = 16, rotation = 0, title = 'Duplicate', tooltipKey = 'duplicateTooltip' },
+    { key = 'onMoveDown', atlas = 'channels-icon-arrowdown', rotation = 0, title = 'Move Down', tooltipKey = 'moveDownTooltip' },
+    { key = 'onMoveUp', atlas = 'channels-icon-arrowup', rotation = PI, title = 'Move Up', tooltipKey = 'moveUpTooltip' },
+    { key = 'info', texture = 'infoTexture', size = 14, rotation = 0, title = 'Info', hint = true },
 }
 
----Atlas if the client still has one by that name, otherwise fall back to theme media so a button is
----never invisible. Move up/down share one fallback and are told apart by rotation.
+-- The atlas while the client still has it, else theme media so a button is never invisible
 ---@param texture Texture
 ---@param action table
 ---@param theme table
 local function SetIcon(texture, action, theme)
     if action.texture then
-        local color = theme[action.color]
         texture:SetTexture(theme[action.texture])
         texture:SetRotation(action.rotation)
-        texture:SetVertexColor(color[1], color[2], color[3])
         return
     end
     if GetAtlasInfo and GetAtlasInfo(action.atlas) then
@@ -74,37 +73,18 @@ local function SetIcon(texture, action, theme)
         return
     end
 
-    texture:SetTexture(action.key == "onDelete" and theme.crossTexture or theme.stepperTexture)
+    texture:SetTexture(action.key == 'onDelete' and theme.crossTexture or theme.stepperTexture)
     texture:SetRotation(action.rotation or 0)
 end
 
----@class KajiGUISectionHeaderAction : Button
----@field icon Texture
----@field _callback fun()?
----@field _restAlpha number
-
----@class KajiGUISectionHeaderMixin : Button, BackdropTemplate
----@field gui KajiGUIInstance
----@field arrow Texture
----@field hoverBg Texture
----@field _syncHover fun(r: number, g: number, b: number, a?: number)
----@field _setHovered fun(hovered: boolean)
----@field _hovered boolean? the pointer is on the row or one of its buttons
----@field _hoverCard table?
----@field _hoverKey any
----@field label FontString
----@field summary FontString
----@field actions table<string, KajiGUISectionHeaderAction>
----@field _title string
----@field _summary string?
----@field _summaryColor number[]?
----@field _textLeft number
----@field _textRight number negative, the action cluster's left edge from the row's right
+---@class KajiGUISectionHeaderMixin
 local SectionHeaderMixin = {}
+
+-- Look --
 
 ---@param enabled boolean
 function SectionHeaderMixin:SetEnabled(enabled)
-    self:SetAlpha(enabled and 1 or 0.5)
+    self:SetAlpha(enabled and 1 or self.gui.theme.disabledAlpha)
     self:EnableMouse(enabled)
 end
 
@@ -122,25 +102,27 @@ function SectionHeaderMixin:UpdateColors()
     self:SetSummary(self._summary, self._summaryColor)
 end
 
+-- Text --
+
 ---@param title string
 function SectionHeaderMixin:SetTitle(title)
-    self._title = title or ""
+    self._title = title or ''
     self:SetSummary(self._summary, self._summaryColor)
 end
 
----The text after the title, in the secondary text colour unless given one; nil shows the title alone.
+---The text after the title, secondary colored unless given one, nil shows the title alone
 ---@param summary string?
 ---@param color? number[]
 function SectionHeaderMixin:SetSummary(summary, color)
     self._summary, self._summaryColor = summary, color
-    self.summary:SetText(summary or "")
+    self.summary:SetText(summary or '')
     local text = color or self.gui.theme.textSecondary
     self.summary:SetTextColor(text[1], text[2], text[3], 1)
-    Kaji.SetTooltip(self, self.gui, self._title, summary, TOOLTIP_OPTIONS)
+    self.gui:SetTooltip(self, self._title, summary)
     self:LayoutText()
 end
 
----The title takes the width it needs and the summary what's left, so a long list of changes truncates before the name does.
+---The title takes the width it needs and the summary what's left, so that truncates first
 function SectionHeaderMixin:LayoutText()
     local room = self:GetWidth() - self._textLeft + self._textRight - Kaji.NoticeWidth(self)
     local fits = false
@@ -149,17 +131,19 @@ function SectionHeaderMixin:LayoutText()
         local titleWidth = self.label:GetUnboundedStringWidth()
         fits = self._summary ~= nil and room - titleWidth - SUMMARY_GAP >= SUMMARY_MIN
         if fits then
-            self.label:SetText(format("%s:", self._title))
+            self.label:SetText(format('%s:', self._title))
             titleWidth = self.label:GetUnboundedStringWidth()
         end
-        -- one pixel over the measured width since snapping it down truncates a title that fits
+        -- One pixel over the measured width since snapping it down truncates a title that fits
         self.label:NCSetWidth(min(titleWidth + 1, room))
     else
-        -- not laid out yet: the title sizes itself until OnSizeChanged brings the real width
+        -- Not laid out yet, so the title sizes itself until OnSizeChanged brings the real width
         self.label:SetWidth(0)
     end
     self.summary:SetShown(fits)
 end
+
+-- Pool --
 
 ---@param parent Frame
 ---@param labelText? string
@@ -171,20 +155,20 @@ function SectionHeaderMixin:OnAcquire(parent, labelText, config)
     self:ClearAllPoints()
     self:NCSetHeight(HEIGHT)
     -- Read by FluentCard:Section, so the card lays the row out to a known height rather than
-    -- whatever GetHeight happens to report before the frame has been drawn.
+    -- whatever GetHeight happens to report before the frame has been drawn
     self.layoutHeight = HEIGHT
-    self:NCSetPoint("TOPLEFT", parent, "TOPLEFT", 0, 0)
-    self:NCSetPoint("TOPRIGHT", parent, "TOPRIGHT", 0, 0)
+    self:NCSetPoint('TOPLEFT', parent, 'TOPLEFT', 0, 0)
+    self:NCSetPoint('TOPRIGHT', parent, 'TOPRIGHT', 0, 0)
 
     self._onToggle = config.onToggle
-    -- Collapsed points right, expanded points down, matching the main sidebar's headers.
-    self.arrow:SetRotation(config.collapsed and mpi / 2 or 0)
+    -- Collapsed points right and expanded points down, as the main sidebar's headers do
+    self.arrow:SetRotation(config.collapsed and PI / 2 or 0)
 
-    self.gui:ApplyFont(self.label, "normal")
-    self.gui:ApplyFont(self.summary, "normal")
-    self._title, self._summary, self._summaryColor = labelText or "", config.summary, config.summaryColor
+    self.gui:ApplyFont(self.label, 'normal')
+    self.gui:ApplyFont(self.summary, 'normal')
+    self._title, self._summary, self._summaryColor = labelText or '', config.summary, config.summaryColor
 
-    -- Actions are laid out right to left, so an omitted one leaves no gap; in a list both moves keep a slot.
+    -- Right to left so an omitted action leaves no gap, but in a list both moves keep a slot
     local inList = config.onMoveUp ~= nil or config.onMoveDown ~= nil
     local x = -theme.paddingSmall
     for _, action in ipairs(ACTIONS) do
@@ -195,34 +179,33 @@ function SectionHeaderMixin:OnAcquire(parent, labelText, config)
 
         button:SetShown(shown)
         button._callback = callback
-        button._restAlpha = value ~= nil and ACTION_ALPHA or ACTION_ALPHA_INERT
-        button.icon:SetAlpha(button._restAlpha)
+        button:SetEnabled(value ~= nil)
         -- An inert slot lets clicks and hover through to the row
         button:EnableMouse(value ~= nil)
         if action.hint and value then
-            Kaji.SetTooltip(button, self.gui, L[action.title], value, TOOLTIP_OPTIONS)
+            self.gui:SetTooltip(button, L[action.title], value)
         elseif callback then
-            Kaji.SetTooltip(button, self.gui, L[action.title], config[action.tooltipKey], TOOLTIP_OPTIONS)
+            self.gui:SetTooltip(button, L[action.title], config[action.tooltipKey])
         else
             Kaji.ClearTooltip(button)
         end
 
         if shown then
             button:ClearAllPoints()
-            button:NCSetPoint("RIGHT", self, "RIGHT", x, 0)
+            button:NCSetPoint('RIGHT', self, 'RIGHT', x, 0)
             x = x - ACTION_SIZE - ACTION_SPACING
         end
     end
 
-    -- The text stops where the action cluster starts, so it truncates instead of running under it.
+    -- The text stops where the action cluster starts, so it truncates instead of running under
     self._textLeft, self._textRight = theme.paddingSmall + ARROW_SIZE + 6, x - theme.paddingSmall
     self.label:ClearAllPoints()
-    self.label:NCSetPoint("LEFT", self, "LEFT", self._textLeft, 0)
-    -- right after the title, which LayoutText sizes to its text
-    Kaji.SetNotice(self, self.gui, self.label, config.notice)
+    self.label:NCSetPoint('LEFT', self, 'LEFT', self._textLeft, 0)
+    -- Right after the title, which LayoutText sizes to its text
+    self.gui:SetNotice(self, self.label, config.notice)
     self.summary:ClearAllPoints()
-    self.summary:NCSetPoint("LEFT", self.label, "RIGHT", SUMMARY_GAP + Kaji.NoticeWidth(self), 0)
-    self.summary:NCSetPoint("RIGHT", self, "RIGHT", self._textRight, 0)
+    self.summary:NCSetPoint('LEFT', self.label, 'RIGHT', SUMMARY_GAP + Kaji.NoticeWidth(self), 0)
+    self.summary:NCSetPoint('RIGHT', self, 'RIGHT', self._textRight, 0)
 
     self:SetAlpha(1)
     self:EnableMouse(true)
@@ -230,7 +213,7 @@ function SectionHeaderMixin:OnAcquire(parent, labelText, config)
     self:Show()
 end
 
----Ties the row to its section, and starts it lit when it replaces a hovered row, as a rebuild under the pointer does.
+---Ties the row to its section and starts it lit when it replaces a hovered row
 ---@param card table
 ---@param key any
 function SectionHeaderMixin:ClaimHover(card, key)
@@ -242,9 +225,9 @@ function SectionHeaderMixin:ClaimHover(card, key)
     self._syncHover(0, 0, 0, 1)
     self.hoverBg:SetAlpha(1)
 
-    -- the new row hears OnEnter a frame later, or never if the pointer left during a collapse
+    -- The new row hears OnEnter a frame later or never if the pointer left during a collapse
     local alive = Kaji.Generation(self)
-    C_Timer.After(HOVER_CLAIM_WINDOW, function()
+    After(HOVER_CLAIM_WINDOW, function()
         if alive() and not self._hovered then
             self._setHovered(false)
         end
@@ -253,9 +236,9 @@ end
 
 function SectionHeaderMixin:OnRelease()
     self._onToggle, self._summary = nil, nil
-    Kaji.SetNotice(self, self.gui, nil, nil)
-    self.label:SetText("")
-    self.summary:SetText("")
+    self.gui:SetNotice(self, nil, nil)
+    self.label:SetText('')
+    self.summary:SetText('')
     Kaji.ClearTooltip(self)
     if self._hovered then
         self.gui._releasedHoverCard, self.gui._releasedHoverKey = self._hoverCard, self._hoverKey
@@ -271,21 +254,20 @@ function SectionHeaderMixin:OnRelease()
     end
 end
 
----@class KajiGUISectionHeader : KajiGUISectionHeaderMixin
-
 Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
-    local header = CreateFrame("Button", nil, gui._poolHost, "BackdropTemplate") --[[@as KajiGUISectionHeader]]
+    ---@type KajiGUISectionHeader
+    local header = CreateFrame('Button', nil, gui._poolHost, 'BackdropTemplate')
     header.gui = gui
     header._textLeft, header._textRight = 0, 0 -- OnSizeChanged can come before the first OnAcquire sets them
-    header:RegisterForClicks("LeftButtonUp")
+    header:RegisterForClicks('LeftButtonUp')
 
-    local hoverBg = header:CreateTexture(nil, "BACKGROUND")
+    local hoverBg = header:CreateTexture(nil, 'BACKGROUND')
     hoverBg:SetAllPoints()
     hoverBg:SetColorTexture(1, 1, 1, 0.04)
     hoverBg:SetAlpha(0)
     header.hoverBg = hoverBg
 
-    -- only the tween's alpha channel is used
+    -- Only the tween's alpha channel is used
     local fadeHover, syncHover = Core.Animations:CreateColorAnimator(header, function(_, _, _, alpha)
         hoverBg:SetAlpha(alpha)
     end, { 0, 0, 0, 0 }, gui.theme.animDuration)
@@ -297,76 +279,72 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
     end
     header._setHovered = SetHovered
 
-    -- the full text only when the row can't show it
-    header:SetScript("OnEnter", function(self)
+    -- The full text only when the row can't show it
+    header:SetScript('OnEnter', function(self)
         SetHovered(true)
         if self.label:IsTruncated() or self.summary:IsTruncated() or self._summary and not self.summary:IsShown() then
             Kaji.ShowTooltip(self)
         end
     end)
-    header:SetScript("OnLeave", function()
+    header:SetScript('OnLeave', function()
         SetHovered(false)
         Kaji.HideTooltip()
     end)
-    header:SetScript("OnSizeChanged", function(self)
+    header:SetScript('OnSizeChanged', function(self)
         self:LayoutText()
     end)
-    header:SetScript("OnClick", function(self)
-        if self._onToggle then safecall(self._onToggle) end
+    header:SetScript('OnClick', function(self)
+        if self._onToggle then
+            Core:SafeCall(self._onToggle)
+        end
     end)
 
-    local arrow = header:CreateTexture(nil, "OVERLAY")
+    local arrow = header:CreateTexture(nil, 'OVERLAY')
     arrow:NCSetSize(ARROW_SIZE, ARROW_SIZE)
     arrow:SetTexture(gui.theme.stepperTexture)
     arrow:NCDisablePixelSnap()
     header.arrow = arrow
 
-    local label = header:CreateFontString(nil, "OVERLAY")
-    label:SetJustifyH("LEFT")
+    local label = header:CreateFontString(nil, 'OVERLAY')
+    label:SetJustifyH('LEFT')
     label:SetWordWrap(false)
     header.label = label
 
-    local summary = header:CreateFontString(nil, "OVERLAY")
-    summary:SetJustifyH("LEFT")
+    local summary = header:CreateFontString(nil, 'OVERLAY')
+    summary:SetJustifyH('LEFT')
     summary:SetWordWrap(false)
     header.summary = summary
 
-    -- The arrow is placed after the label so both exist before anchoring.
-    arrow:NCSetPoint("LEFT", header, "LEFT", gui.theme.paddingSmall, 0)
+    -- The arrow is placed after the label so both exist before anchoring
+    arrow:NCSetPoint('LEFT', header, 'LEFT', gui.theme.paddingSmall, 0)
 
-    -- Every action button is created up front and hidden when unused, so a recycled header never
-    -- finds itself missing one.
+    -- Every action is made up front and hidden when unused, so a recycled header has them all
     header.actions = {}
     for _, action in ipairs(ACTIONS) do
-        local button = CreateFrame("Button", nil, header) --[[@as KajiGUISectionHeaderAction]]
-        button:NCSetSize(ACTION_SIZE, ACTION_SIZE)
-
-        local icon = button:CreateTexture(nil, "ARTWORK")
+        ---@type KajiGUISectionHeaderAction
+        local button = gui:CreateIconButton(header, nil, ACTION_SIZE)
         if action.size then
-            icon:NCSetSize(action.size, action.size)
-            icon:SetPoint("CENTER")
-        else
-            icon:SetAllPoints()
+            button.icon:ClearAllPoints()
+            button.icon:NCSetSize(action.size, action.size)
+            button.icon:SetPoint('CENTER')
         end
-        icon:NCDisablePixelSnap()
-        SetIcon(icon, action, gui.theme)
-        button.icon = icon
+        SetIcon(button.icon, action, gui.theme)
+        -- Delete keeps its warning red at rest
+        if action.color then
+            button:SetRestColor(gui.theme[action.color])
+        end
 
-        -- entering a child fires the row's OnLeave, the row stays lit because the pointer is still on it
-        button:SetScript("OnEnter", function(self)
+        -- Entering a child fires the row's OnLeave, so the button lights the row again
+        button._onEnter = function()
             SetHovered(true)
-            if self._callback then
-                icon:SetAlpha(1)
-            end
-            Kaji.ShowTooltip(self)
-        end)
-        button:SetScript("OnLeave", function(self)
+        end
+        button._onLeave = function()
             SetHovered(false)
-            icon:SetAlpha(self._restAlpha)
-            Kaji.HideTooltip()
-        end)
-        button:SetScript("OnClick", function(self)
-            if self._callback then safecall(self._callback) end
+        end
+        button:SetScript('OnClick', function(self)
+            if self._callback then
+                Core:SafeCall(self._callback)
+            end
         end)
 
         button:Hide()
@@ -376,9 +354,11 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
     return Mixin(header, SectionHeaderMixin)
 end)
 
+-- Create --
+
 ---@param parent Frame
 ---@param labelText? string
----@param config? { collapsed?: boolean, summary?: string, notice?: KajiGUINotice, onToggle?: fun(), onMoveUp?: fun(), onMoveDown?: fun(), onDuplicate?: fun(), onDelete?: fun(), info?: string }
+---@param config? KajiGUISectionHeaderConfig
 ---@return KajiGUISectionHeader
 function InstanceMixin:CreateSectionHeader(parent, labelText, config)
     return self:BuildWidget(WIDGET_TYPE, parent, labelText, config)

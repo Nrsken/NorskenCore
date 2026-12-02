@@ -305,7 +305,7 @@ local function OnDragStart(overlay)
     if not Anchors.isActive or Core:InCombat() then return end
 
     local entry = overlay.entry
-    if entry.locked then return end
+    if entry.locked or entry.fixedX then return end
     local frame = GetEntryFrame(entry)
     if not frame then return end
 
@@ -397,10 +397,10 @@ local function OnOverlayEnter(overlay)
 
     -- What a box does that its look doesn't say
     local entry = overlay.entry
-    if entry.locked then
+    if entry.locked or entry.fixedX then
         GameTooltip:SetOwner(overlay, 'ANCHOR_TOP')
         GameTooltip:SetText(entry.displayName, 1, 1, 1)
-        local why = entry.locked
+        local why = entry.fixedX or entry.locked
         if type(why) ~= 'string' then
             why = L['Its group places it, move the group instead.']
         end

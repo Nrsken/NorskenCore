@@ -277,6 +277,7 @@ end
 ---@field shown (fun(module: table): boolean)? whether it means anything right now
 ---@field bounds (fun(module: table): number?, number?, number?, number?)? what a handle carries
 ---@field locked (string|boolean)? something else places it, a string says what
+---@field fixedX string? something else places it across but Y nudges, the string says what
 ---@field groups (string|string[])? the panel's Show groups it's listed under
 
 ---Registers a frame as a draggable anchor
@@ -321,6 +322,7 @@ function Anchors:Register(aceModule, key, frame, guiPath, opts)
     -- Left, bottom, right, top in UIParent's units, the box shows that but hangs off the frame
     entry.bounds = opts.bounds
     entry.locked = opts.locked
+    entry.fixedX = opts.fixedX
 
     -- The panel's Show groups it's listed under, one name or several
     local groups = opts.groups
@@ -366,7 +368,13 @@ end
 ---@return NorskenCore.Anchors
 function Core:NewAnchors(addon)
     addons[#addons + 1] = addon
-    return setmetatable({ addon = addon }, { __index = Anchors })
+    local handle = setmetatable({ addon = addon }, { __index = Anchors })
+    addon.GUI.RegisterCallback(handle, 'ThemeChanged', function()
+        if handle:IsActive() then
+            handle:RefreshTheme()
+        end
+    end)
+    return handle
 end
 
 -- Exports --

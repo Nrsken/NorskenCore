@@ -1,23 +1,25 @@
 ---@class NorskenCore
 local Core = select(2, ...)
+local CenterOffset = Core.Pixel.CenterOffset
 
-local tinsert, tremove, tsort = table.insert, table.remove, table.sort
-local max, min, floor = math.max, math.min, math.floor
 local CreateObjectPool = CreateObjectPool
-local ipairs, type = ipairs, type
 local CreateFrame = CreateFrame
-local tostring = tostring
+local format = string.format
+local tinsert = table.insert
+local tremove = table.remove
+local UIParent = UIParent
+local floor = math.floor
+local sort = table.sort
+local wipe = table.wipe
+local ipairs = ipairs
 local select = select
+local max = math.max
+local min = math.min
 local error = error
 local Mixin = Mixin
-local wipe = wipe
-
----@class NorskenCore.DynamicGroup
----@field onLayout fun(group: NorskenCore.DynamicGroup)? runs after every layout pass
-local GroupMixin = {}
-
----@type table<string, NorskenCore.DynamicGroupGrower>
-local growers = {}
+local pairs = pairs
+local type = type
+local _G = _G
 
 local GROW_POINTS = {
     DOWN = { CENTER = 'TOP', LEFT = 'TOPLEFT', RIGHT = 'TOPRIGHT', },
@@ -28,6 +30,15 @@ local GROW_POINTS = {
     HORIZONTAL = { CENTER = 'CENTER', TOP = 'TOP', BOTTOM = 'BOTTOM' },
 }
 
+---@type table<string, NorskenCore.DynamicGroupGrower>
+local growers = {}
+
+---@class NorskenCore.DynamicGroup
+---@field onLayout fun(group: NorskenCore.DynamicGroup)? runs after every layout pass
+local GroupMixin = {}
+
+-- Growers --
+
 local LINEAR_DIRS = {
     RIGHT = { horizontal = true, sign = 1, },
     LEFT = { horizontal = true, sign = -1, },
@@ -35,20 +46,6 @@ local LINEAR_DIRS = {
     DOWN = { horizontal = false, sign = -1, },
 }
 
----Provides default values for optional config fields.
----@param value number|nil
----@param fallback number
----@return number
-local function Default(value, fallback)
-    if value == nil then
-        return fallback
-    end
-    return value
-end
-
--- Growers --
-
----Resolve the anchor point for a grow type and config.
 ---@param grow string
 ---@return fun(config: NorskenCore.DynamicGroupConfig): string
 local function ResolveAlignPoint(grow)
@@ -58,12 +55,10 @@ local function ResolveAlignPoint(grow)
     end
 end
 
----Returns a closure that computes positions for a linear grow direction.
 ---@param dir { horizontal: boolean, sign: number }
----@return fun(config: NorskenCore.DynamicGroupConfig): fun(positions: table, active: table, numVisible: number): (number, number)
 local function LinearFactory(dir)
     return function(config)
-        local spacing = Default(config.Spacing, 1)
+        local spacing = config.Spacing or 1
         return function(positions, active, numVisible)
             local main, cross = 0, 0
             for i = 1, numVisible do
@@ -76,49 +71,74 @@ local function LinearFactory(dir)
                     positions[rec] = { 0, main * dir.sign }
                 end
                 main = main + mainDim + spacing
-                if crossDim > cross then cross = crossDim end
+                if crossDim > cross then
+                    cross = crossDim
+                end
             end
             local total = numVisible > 0 and (main - spacing) or 0
-            if dir.horizontal then return total, cross end
+            if dir.horizontal then
+                return total, cross
+            end
             return cross, total
         end
     end
 end
 
----Returns a closure that computes positions for a centered grow direction.
+-- From the group's top left, as offsets from its middle put an odd row on a half pixel
 ---@param horizontal boolean
----@return fun(config: NorskenCore.DynamicGroupConfig): fun(positions: table, active: table, numVisible: number): (number, number)
 local function CenteredFactory(horizontal)
     return function(config)
-        local spacing = Default(config.Spacing, 1)
+        local spacing = config.Spacing or 1
+        local align = config.Align
+        local near = horizontal and 'TOP' or 'LEFT'
+        local far = horizontal and 'BOTTOM' or 'RIGHT'
+        local minWidth = config.MinWidth or 1
+        local minHeight = config.MinHeight or 1
+        local minMain = horizontal and minWidth or minHeight
+        local minCross = horizontal and minHeight or minWidth
         return function(positions, active, numVisible)
             local total, cross = 0, 0
             for i = 1, numVisible do
                 local rec = active[i]
                 total = total + (horizontal and rec.width or rec.height)
                 local crossDim = horizontal and rec.height or rec.width
-                if crossDim > cross then cross = crossDim end
-            end
-            if numVisible > 0 then total = total + (numVisible - 1) * spacing end
-
-            local cursor = total / 2
-            for i = 1, numVisible do
-                local rec = active[i]
-                if horizontal then
-                    positions[rec] = { rec.width / 2 - cursor, 0 }
-                    cursor = cursor - rec.width - spacing
-                else
-                    positions[rec] = { 0, cursor - rec.height / 2 }
-                    cursor = cursor - rec.height - spacing
+                if crossDim > cross then
+                    cross = crossDim
                 end
             end
-            if horizontal then return total, cross end
+            if numVisible > 0 then
+                total = total + (numVisible - 1) * spacing
+            end
+
+            -- The group takes at least its minimum size, which the row centres in
+            local cursor = CenterOffset(max(total, minMain), total)
+            local crossSize = max(cross, minCross)
+            for i = 1, numVisible do
+                local rec = active[i]
+                local size = horizontal and rec.height or rec.width
+                local across = 0
+                if align == far then
+                    across = crossSize - size
+                elseif align ~= near then
+                    across = CenterOffset(crossSize, size)
+                end
+                if horizontal then
+                    positions[rec] = { cursor, -across }
+                    cursor = cursor + rec.width + spacing
+                else
+                    positions[rec] = { across, -cursor }
+                    cursor = cursor + rec.height + spacing
+                end
+            end
+            if horizontal then
+                return total, cross
+            end
             return cross, total
         end
     end
 end
 
----Parse a grid type string into its row/column orientation, axis signs and anchor point.
+---Parse a grid type string into its row/column orientation, axis signs and anchor point
 ---@param gridType string|nil
 ---@return boolean rowFirst, number xSign, number ySign, string point
 function Core:ParseGridType(gridType)
@@ -136,13 +156,11 @@ function Core:ParseGridType(gridType)
     return rowFirst, xSign, ySign, point
 end
 
----Returns a closure that computes positions for a grid layout.
 ---@param config NorskenCore.DynamicGroupConfig
----@return fun(positions: table, active: table, numVisible: number): (number, number)
 local function GridFactory(config)
-    local spacing = Default(config.Spacing, 1)
-    local rowSpacing = Default(config.RowSpacing, spacing)
-    local gridWidth = max(1, floor(Default(config.GridWidth, 5)))
+    local spacing = config.Spacing or 1
+    local rowSpacing = config.RowSpacing or spacing
+    local gridWidth = max(1, floor(config.GridWidth or 5))
     local rowFirst, xSign, ySign = Core:ParseGridType(config.GridType)
 
     return function(positions, active, numVisible)
@@ -158,8 +176,12 @@ local function GridFactory(config)
             else
                 positions[rec] = { secondary * xSign, primary * ySign }
             end
-            if primary + primaryDim > maxPrimary then maxPrimary = primary + primaryDim end
-            if secondaryDim > runMax then runMax = secondaryDim end
+            if primary + primaryDim > maxPrimary then
+                maxPrimary = primary + primaryDim
+            end
+            if secondaryDim > runMax then
+                runMax = secondaryDim
+            end
             count = count + 1
             if count >= gridWidth and i < numVisible then
                 count, primary = 0, 0
@@ -170,7 +192,9 @@ local function GridFactory(config)
             end
         end
         local totalSecondary = secondary + runMax
-        if rowFirst then return maxPrimary, totalSecondary end
+        if rowFirst then
+            return maxPrimary, totalSecondary
+        end
         return totalSecondary, maxPrimary
     end
 end
@@ -193,10 +217,12 @@ growers.DOWN = {
 }
 growers.HORIZONTAL = {
     point = ResolveAlignPoint('HORIZONTAL'),
+    childPoint = 'TOPLEFT',
     factory = CenteredFactory(true),
 }
 growers.VERTICAL = {
     point = ResolveAlignPoint('VERTICAL'),
+    childPoint = 'TOPLEFT',
     factory = CenteredFactory(false),
 }
 growers.GRID = {
@@ -207,7 +233,10 @@ growers.GRID = {
     factory = GridFactory,
 }
 
----Register a custom grow type entry.
+-- The built-in ones in the order the options list them in
+Core.GROW_TYPES = { 'DOWN', 'UP', 'RIGHT', 'LEFT', 'HORIZONTAL', 'VERTICAL', 'GRID' }
+
+---Register a custom grow type entry
 ---@param growType string
 ---@param entry NorskenCore.DynamicGroupGrower
 function Core:RegisterDynamicGroupGrower(growType, entry)
@@ -223,7 +252,7 @@ end
 
 -- Sorting --
 
----Sort by order, then attach index.
+-- By order, then attach index
 ---@param a NorskenCore.DynamicGroupChildRecord
 ---@param b NorskenCore.DynamicGroupChildRecord
 ---@return boolean
@@ -234,9 +263,7 @@ local function DefaultCompare(a, b)
     return a.index < b.index
 end
 
----Wrap a user-provided comparator to ensure deterministic results.
----@param fn fun(a: NorskenCore.DynamicGroupChildRecord, b: NorskenCore.DynamicGroupChildRecord): boolean?
----@return fun(a: NorskenCore.DynamicGroupChildRecord, b: NorskenCore.DynamicGroupChildRecord): boolean
+-- Ties under a caller's comparator fall back to order, so every sort comes out the same
 local function WrapComparator(fn)
     return function(a, b)
         if fn(a, b) then
@@ -251,22 +278,19 @@ end
 
 -- Layout pipeline --
 
----Position all active children according to the current grow closure and config.
 ---@param group NorskenCore.DynamicGroup
 local function PositionChildren(group)
     local config = group._config
     local numVisible = #group._active
-
-    -- If a limit is set, we only position up to that many children.
     if config.UseLimit then
-        numVisible = min(numVisible, Default(config.Limit, 5))
+        numVisible = min(numVisible, config.Limit or 5)
     end
 
     local positions = wipe(group._positions)
     local width, height = group._growFunc(positions, group._active, numVisible)
     group._contentW, group._contentH = width, height
 
-    local point = group._growPoint
+    local point = group._childPoint
     for _, rec in ipairs(group._active) do
         local controlPoint = rec.controlPoint
         local pos = positions[rec]
@@ -280,52 +304,38 @@ local function PositionChildren(group)
         end
     end
 
-    group:NCSetSize(max(width, Default(config.MinWidth, 1)), max(height, Default(config.MinHeight, 1)))
-    -- the grid snap was worked out for the old size
+    group:NCSetSize(max(width, config.MinWidth or 1), max(height, config.MinHeight or 1))
+    -- The grid snap was worked out for the old size
     group:NCRefreshGridPoint()
 end
 
----Run a full layout pass and sort active children, compute positions and apply them.
 ---@param group NorskenCore.DynamicGroup
 local function RunLayout(group)
     if group._needSort then
-        tsort(group._active, group._comparator or DefaultCompare)
+        sort(group._active, group._comparator or DefaultCompare)
         group._needSort = false
     end
     group._needPosition = false
     PositionChildren(group)
-    if group.onLayout then group.onLayout(group) end
-end
-
----Request a layout pass, either immediately or via the scheduled update if available.
----@param group NorskenCore.DynamicGroup
-local function RequestLayout(group)
-    if group.NCScheduleUpdate then
-        group:NCScheduleUpdate()
-    else
-        RunLayout(group)
+    if group.onLayout then
+        group.onLayout(group)
     end
 end
 
----Mark the group as needing layout.
 ---@param group NorskenCore.DynamicGroup
 ---@param needSort boolean?
 local function MarkDirty(group, needSort)
-    -- If the group is already marked as needing layout, we don't need to do anything.
     if needSort then
         group._needSort = true
     end
-
     group._needPosition = true
 
-    -- If the group is suspended, we don't trigger a layout pass until Resume is called.
-    if group._suspend > 0 then
-        return
-    end
-    RequestLayout(group)
+    -- Resume lays out what piled up while suspended
+    if group._suspend > 0 then return end
+
+    group:NCScheduleUpdate()
 end
 
----Resolve a child record by child frame or keyed handle.
 ---@param group NorskenCore.DynamicGroup
 ---@param childOrKey Frame|string
 ---@return NorskenCore.DynamicGroupChildRecord?
@@ -338,16 +348,15 @@ end
 
 -- Public API --
 
----Attach a child frame to the group. It is not part of the layout until ActivateChild is called.
+---Attach a child frame to the group, laid out only once ActivateChild is called
 ---@param child Frame
 ---@param key? string keyed lookup handle for the other methods
 ---@param order? number sort priority (default = attach sequence)
 function GroupMixin:AttachChild(child, key, order)
     if self._byChild[child] then return end
 
-    -- The key is optional, but if provided it must be unique.
     if key ~= nil and self._byKey[key] then
-        error('DynamicGroup: key already in use: ' .. tostring(key))
+        error(format('DynamicGroup: key already in use: %s', key), 2)
     end
 
     self._counter = self._counter + 1
@@ -358,8 +367,8 @@ function GroupMixin:AttachChild(child, key, order)
         key = key or false,
         order = order or self._counter,
         index = self._counter,
-        width = child:GetWidth() or 0,
-        height = child:GetHeight() or 0,
+        width = child:GetWidth(),
+        height = child:GetHeight(),
         controlPoint = controlPoint,
         active = false,
     }
@@ -370,14 +379,12 @@ function GroupMixin:AttachChild(child, key, order)
 
     tinsert(self._children, rec)
     self._byChild[child] = rec
-
-    -- If the key is nil, we don't store it in _byKey.
     if key ~= nil then
         self._byKey[key] = rec
     end
 end
 
----Detach a child frame from the group. It is removed from the layout and hidden.
+---Detach a child frame from the group, which takes it out of the layout and hides it
 ---@param childOrKey Frame|string
 function GroupMixin:DetachChild(childOrKey)
     local rec = ResolveRecord(self, childOrKey)
@@ -404,33 +411,23 @@ function GroupMixin:DetachChild(childOrKey)
     end
 end
 
----Activate a child and include it in the layout.
+---Activate a child and include it in the layout
 ---@param childOrKey Frame|string
 function GroupMixin:ActivateChild(childOrKey)
     local rec = ResolveRecord(self, childOrKey)
-
-    -- If the child is already active, do nothing.
-    if not rec or rec.active then
-        return
-    end
+    if not rec or rec.active then return end
 
     rec.active = true
-
-    -- Reset the control point to a clean state before layout.
     rec.controlPoint:ClearAllPoints()
     tinsert(self._active, rec)
     MarkDirty(self, true)
 end
 
----Deactivate a child and remove it from the layout.
+---Deactivate a child and remove it from the layout
 ---@param childOrKey Frame|string
 function GroupMixin:DeactivateChild(childOrKey)
     local rec = ResolveRecord(self, childOrKey)
-
-    -- If the child is already inactive, do nothing.
-    if not rec or not rec.active then
-        return
-    end
+    if not rec or not rec.active then return end
 
     rec.active = false
     rec.controlPoint:Hide()
@@ -440,80 +437,63 @@ function GroupMixin:DeactivateChild(childOrKey)
             break
         end
     end
-
-    -- Mark the group as dirty to trigger a relayout.
     MarkDirty(self)
 end
 
----Indicate whether a child is currently active in the layout.
+---Whether a child is currently active in the layout
 ---@param childOrKey Frame|string
 ---@return boolean
 function GroupMixin:IsChildActive(childOrKey)
     local rec = ResolveRecord(self, childOrKey)
-
     return rec ~= nil and rec.active
 end
 
----Get a child frame by its keyed handle.
+---Get a child frame by its keyed handle
 ---@param key string
 ---@return Frame?
 function GroupMixin:GetChild(key)
     local rec = self._byKey[key]
-
     return rec and rec.child
 end
 
----Update a child's sort priority.
+---Update a child's sort priority
 ---@param childOrKey Frame|string
 ---@param order number
 function GroupMixin:SetChildOrder(childOrKey, order)
     local rec = ResolveRecord(self, childOrKey)
-
-    -- If the child is not found or the order is unchanged, do nothing.
-    if not rec or rec.order == order then
-        return
-    end
+    if not rec or rec.order == order then return end
 
     rec.order = order
-
-    -- If the child is active, mark the group as dirty to trigger a relayout.
     if rec.active then
         MarkDirty(self, true)
     end
 end
 
----Notify the group that a child has been resized and updates the stored width and height.
+---Tell the group a child was resized, reading the size off the child when none is passed
 ---@param childOrKey Frame|string
 ---@param w? number
 ---@param h? number
 function GroupMixin:NotifyChildResized(childOrKey, w, h)
     local rec = ResolveRecord(self, childOrKey)
+    if not rec then return end
 
-    -- If the child is not found, do nothing.
-    if not rec then
-        return
-    end
-
-    rec.width = w or rec.child:GetWidth() or 0
-    rec.height = h or rec.child:GetHeight() or 0
-
-    -- If the child is active, mark the group as dirty to trigger a relayout.
+    rec.width = w or rec.child:GetWidth()
+    rec.height = h or rec.child:GetHeight()
     if rec.active then
         MarkDirty(self)
     end
 end
 
----Set a custom comparator function for sorting active children.
----@param fn? fun(a: NorskenCore.DynamicGroupChildRecord, b: NorskenCore.DynamicGroupChildRecord): boolean?
+---Set a custom comparator function for sorting active children
+---@param fn? NorskenCore.DynamicGroupComparator
 function GroupMixin:SetSortComparator(fn)
     self._comparator = fn and WrapComparator(fn) or nil
     MarkDirty(self, true)
 end
 
----Set the layout configuration for the group.
+---Set the layout configuration for the group
 ---@param config NorskenCore.DynamicGroupConfig
 function GroupMixin:SetConfig(config)
-    config = config or {}
     self._config = config
 
     local entry = growers[config.Grow] or growers.DOWN
@@ -524,12 +504,13 @@ function GroupMixin:SetConfig(config)
     else
         self._growPoint = point
     end
+    self._childPoint = entry.childPoint or self._growPoint
 
     self._comparator = config.Comparator and WrapComparator(config.Comparator) or nil
     MarkDirty(self, true)
 end
 
----Set the maximum number of active children to position. Pass nil to remove the limit.
+---Set the most active children to position, nil for no limit
 ---@param limit? number
 function GroupMixin:SetLimit(limit)
     self._config.UseLimit = limit ~= nil
@@ -537,33 +518,33 @@ function GroupMixin:SetLimit(limit)
     MarkDirty(self)
 end
 
----Force an immediate layout pass, bypassing any scheduled update.
+---Force an immediate layout pass, bypassing any scheduled update
 function GroupMixin:ForceLayout()
     self._needSort = true
     RunLayout(self)
 end
 
----Request a layout pass, either immediately or via the scheduled update if available.
+---Lay the group out on the next frame, unless it's suspended
 function GroupMixin:ScheduleLayout()
     MarkDirty(self)
 end
 
----Suspend layout updates.
+---Suspend layout updates
 function GroupMixin:Suspend()
     self._suspend = self._suspend + 1
 end
 
----Resume layout updates. If the suspend count reaches zero, a layout pass is triggered if needed.
+---Resume layout updates, laying out what changed once the last Suspend is resumed
 function GroupMixin:Resume()
     if self._suspend > 0 then
         self._suspend = self._suspend - 1
     end
     if self._suspend == 0 and (self._needSort or self._needPosition) then
-        RequestLayout(self)
+        self:NCScheduleUpdate()
     end
 end
 
----Iterate all active children in attach order: i, child, record.
+---Iterate the active children in layout order, as i, child, record
 ---@return fun(): number?, Frame?, NorskenCore.DynamicGroupChildRecord?
 function GroupMixin:IterateActive()
     local i = 0
@@ -576,7 +557,7 @@ function GroupMixin:IterateActive()
     end
 end
 
----Iterate all attached children in attach order: i, child, record.
+---Iterate all attached children in attach order, as i, child, record
 ---@return fun(): number?, Frame?, NorskenCore.DynamicGroupChildRecord?
 function GroupMixin:IterateChildren()
     local i = 0
@@ -589,82 +570,71 @@ function GroupMixin:IterateChildren()
     end
 end
 
----Get the current content size of the group, which is the bounding box of all active children.
+---Get the current content size of the group, the bounding box of all active children
 ---@return number width, number height
 function GroupMixin:GetContentSize()
     return self._contentW, self._contentH
 end
 
----The control points at the left and right ends of the laid out children; the group's own edges are snapped apart from them.
+---The control points at the left and right ends of the laid out children
+---as the group's own edges are snapped apart from them
 ---@return Frame? left, Frame? right
 function GroupMixin:GetHorizontalEnds()
-    local point = self._growPoint
-    if not point then return nil, nil end
+    local point = self._childPoint
     local shift = point:find('LEFT') and 0 or point:find('RIGHT') and 1 or 0.5
     local left, right, minX, maxX
     for rec, pos in pairs(self._positions) do
         local x = pos[1] - rec.width * shift
-        if not minX or x < minX then minX, left = x, rec.controlPoint end
-        if not maxX or x + rec.width > maxX then maxX, right = x + rec.width, rec.controlPoint end
+        if not minX or x < minX then
+            minX, left = x, rec.controlPoint
+        end
+        if not maxX or x + rec.width > maxX then
+            maxX, right = x + rec.width, rec.controlPoint
+        end
     end
     return left, right
 end
 
----Resolve the anchor point for the current grow type.
+---Resolve the anchor point for a grow type
 ---@param grow string
 ---@return string|nil
 function GroupMixin:GetResolvedAnchor(grow)
-    if grow == 'DOWN' then
-        return 'TOP'
-    elseif grow == 'UP' then
-        return 'BOTTOM'
-    elseif grow == 'RIGHT' then
-        return 'LEFT'
-    elseif grow == 'LEFT' then
-        return 'RIGHT'
-    elseif grow == 'HORIZONTAL' then
-        return 'CENTER'
-    elseif grow == 'VERTICAL' then
-        return 'CENTER'
-    elseif grow == 'GRID' then
+    if grow == 'GRID' then
         local point = select(4, Core:ParseGridType(self._config.GridType))
         return point
     end
+    local points = GROW_POINTS[grow]
+    return points and points.CENTER
 end
 
----Update the group's position based on its configuration and optional grow direction.
----@param source table placement config (Position/Strata/anchorFrameType/ParentFrame), same shape Frame:ApplyPosition takes
----@param grow? string
+---Update the group's position from its settings and an optional grow direction
+---@param source NorskenCore.PositionedSettings
+---@param grow string
 ---@param extraX? number added to the saved offset, not stored
 ---@param extraY? number
 function GroupMixin:UpdateGroupPosition(source, grow, extraX, extraY)
     local posConfig = source.Position
-    if not posConfig then return end
 
-    local parent
-    if source.anchorFrameType == 'SCREEN' or source.anchorFrameType == 'UIPARENT' then
-        parent = UIParent
-    elseif source.anchorFrameType == 'SELECTFRAME' and source.ParentFrame then
-        local frame = _G[source.ParentFrame]
-        parent = frame or UIParent
+    -- A picked frame that doesn't exist yet leaves the group on UIParent
+    local parent = UIParent
+    if source.anchorFrameType == 'SELECTFRAME' and source.ParentFrame then
+        parent = _G[source.ParentFrame] or UIParent
     end
-    parent = parent or UIParent
 
-    local point = posConfig.SelfPoint or self:GetResolvedAnchor(grow or source.Grow)
-    local x, y = (posConfig.XOffset or 0) + (extraX or 0), (posConfig.YOffset or 0) + (extraY or 0)
+    local point = posConfig.SelfPoint or self:GetResolvedAnchor(grow)
+    local x, y = posConfig.XOffset + (extraX or 0), posConfig.YOffset + (extraY or 0)
     self:ClearAllPoints()
-    self:NCSetGridPoint(point, parent, posConfig.AnchorTo or 'CENTER', x, y)
+    self:NCSetGridPoint(point, parent, posConfig.AnchorTo, x, y)
     self:SetFrameStrata(source.Strata or 'MEDIUM')
 end
 
 -- Constructor --
 
----Create a new DynamicGroup frame with optional name, parent and configuration.
+---Create a new DynamicGroup frame, laid out DOWN until its owner calls SetConfig
 ---@param name? string global frame name
 ---@param parent? Frame defaults to UIParent
----@param config? NorskenCore.DynamicGroupConfig
 ---@return NorskenCore.DynamicGroup
-function Core:CreateDynamicGroup(name, parent, config)
+function Core:CreateDynamicGroup(name, parent)
     ---@class NorskenCore.DynamicGroup
     local group = CreateFrame('Frame', name, parent or UIParent)
     Mixin(group, GroupMixin)
@@ -687,15 +657,13 @@ function Core:CreateDynamicGroup(name, parent, config)
         controlPoint:ClearAllPoints()
     end)
 
-    if group.NCSetScheduledUpdate then
-        group:NCSetScheduledUpdate(function()
-            if group._needSort or group._needPosition then
-                RunLayout(group)
-            end
-        end)
-    end
+    group:NCSetScheduledUpdate(function()
+        if group._needSort or group._needPosition then
+            RunLayout(group)
+        end
+    end)
 
-    group:SetConfig(config)
+    group:SetConfig({ Grow = 'DOWN' })
     group:ForceLayout()
 
     return group

@@ -4,22 +4,13 @@ local Core = select(2, ...)
 local CreateColor = CreateColor
 local unpack = unpack
 
-local CreateCurve = C_CurveUtil.CreateCurve
 local CreateColorCurve = C_CurveUtil.CreateColorCurve
+local CreateCurve = C_CurveUtil.CreateCurve
 
 local Step = Enum.LuaCurveType.Step
 
-local DEFAULT_DURATION_CURVE_COLORS = {
-    colorOne = { 1, 0.25, 0.25, 1 },
-    colorTwo = { 1, 0.56, 0.25, 1 },
-    colorThree = { 1, 0.7, 0.38, 1 },
-    colorFour = { 1, 0.76, 0.61, 1 },
-    colorFive = { 1, 1, 1, 1 },
-    colorSix = { 1, 1, 1, 1 },
-}
-
--- if the duration is < 3 seconds then we want 1 decimal point, otherwise 0
--- offset this by 0.2 because of weird calculation timings making it flash 1.x
+-- One decimal below 3 seconds
+-- Pulled in by 0.2, as odd timings made it flash 1.x
 local DurationDecimals = CreateCurve()
 DurationDecimals:SetType(Step)
 DurationDecimals:AddPoint(0.09, 0)
@@ -27,52 +18,38 @@ DurationDecimals:AddPoint(0.1, 1)
 DurationDecimals:AddPoint(2.8, 1)
 DurationDecimals:AddPoint(2.9, 0)
 
--- Decimal places for a percentage: 2 below 10%, 1 below 100%, 0 at full
+-- Decimal places for a percentage, 2 below 10%, 1 below 100% and 0 at full
 local PercentDecimals = CreateCurve()
 PercentDecimals:SetType(Step)
 PercentDecimals:AddPoint(0, 2)
 PercentDecimals:AddPoint(0.1, 1)
 PercentDecimals:AddPoint(1, 0)
 
--- Curve that yields data for SetDesaturation based on cooldown remaining
+-- Desaturated while a cooldown has time left
 local ActionDesaturation = CreateCurve()
 ActionDesaturation:SetType(Step)
 ActionDesaturation:AddPoint(0, 0)
 ActionDesaturation:AddPoint(0.001, 1)
 
--- Curve that yields alpha based on health percent (0 at full, 1 when missing)
+-- Alpha from health percent, 0 at full and 1 when missing
 local HealthMissingAlpha = CreateCurve()
 HealthMissingAlpha:SetType(Step)
 HealthMissingAlpha:AddPoint(0, 1)
 HealthMissingAlpha:AddPoint(0.999, 1)
 HealthMissingAlpha:AddPoint(1, 0)
 
--- Curve that yields a bar spark's alpha from its fill: hidden when empty or full
+-- A bar spark's alpha from its fill, hidden when empty or full
 local BarSparkAlpha = CreateCurve()
 BarSparkAlpha:SetType(Step)
 BarSparkAlpha:AddPoint(0, 0)
 BarSparkAlpha:AddPoint(0.001, 1)
 BarSparkAlpha:AddPoint(1, 0)
 
--- Curve that yields a countdown text's alpha from its cooldown's total duration: hidden for a GCD or cast lockout
+-- A countdown text's alpha from its cooldown's duration, hidden for a GCD or lockout
 local CountdownAlpha = CreateCurve()
 CountdownAlpha:SetType(Step)
 CountdownAlpha:AddPoint(0, 0)
 CountdownAlpha:AddPoint(1.5, 1)
-
-local function BuildAuraDurationColorCurve()
-    local db = Core:GetSharedSettings().globalMedia
-    local c, points = db.profileColorCurve, db.profileBreakPoints
-
-    local curve = CreateColorCurve()
-    curve:AddPoint(points.pointOne.threshold, CreateColor(unpack(c.colorOne or DEFAULT_DURATION_CURVE_COLORS.colorOne)))
-    curve:AddPoint(points.pointTwo.threshold, CreateColor(unpack(c.colorTwo or DEFAULT_DURATION_CURVE_COLORS.colorTwo)))
-    curve:AddPoint(points.pointThree.threshold, CreateColor(unpack(c.colorThree or DEFAULT_DURATION_CURVE_COLORS.colorThree)))
-    curve:AddPoint(points.pointFour.threshold, CreateColor(unpack(c.colorFour or DEFAULT_DURATION_CURVE_COLORS.colorFour)))
-    curve:AddPoint(points.pointFive.threshold, CreateColor(unpack(c.colorFive or DEFAULT_DURATION_CURVE_COLORS.colorFive)))
-    curve:AddPoint(points.pointSix.threshold, CreateColor(unpack(c.colorSix or DEFAULT_DURATION_CURVE_COLORS.colorSix)))
-    return curve
-end
 
 ---@class NorskenCore.Curves
 ---@field DurationDecimals CurveObject
@@ -92,5 +69,16 @@ Core.curves = {
 }
 
 function Core:RefreshCurves()
-    self.curves.AuraDurationColor = BuildAuraDurationColorCurve()
+    local db = Core:GetSharedSettings().globalMedia
+    local colors = db.profileColorCurve
+    local points = db.profileBreakPoints
+
+    local curve = CreateColorCurve()
+    curve:AddPoint(points.pointOne.threshold, CreateColor(unpack(colors.colorOne)))
+    curve:AddPoint(points.pointTwo.threshold, CreateColor(unpack(colors.colorTwo)))
+    curve:AddPoint(points.pointThree.threshold, CreateColor(unpack(colors.colorThree)))
+    curve:AddPoint(points.pointFour.threshold, CreateColor(unpack(colors.colorFour)))
+    curve:AddPoint(points.pointFive.threshold, CreateColor(unpack(colors.colorFive)))
+    curve:AddPoint(points.pointSix.threshold, CreateColor(unpack(colors.colorSix)))
+    self.curves.AuraDurationColor = curve
 end

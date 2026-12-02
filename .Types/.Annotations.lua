@@ -5,15 +5,21 @@
 ---@field libs table<string, table>
 ---@field minors table<string, number>
 
--- Dynamic groups (see Core/DynamicGroup.lua; methods are documented at their definitions)
+-- Dynamic groups, their methods are typed where Core/DynamicGroup.lua defines them
+
+---@alias NorskenCore.DynamicGroupComparator fun(a: NorskenCore.DynamicGroupChildRecord, b: NorskenCore.DynamicGroupChildRecord): boolean?
+
+---Places the first numVisible records and returns the content width and height
+---@alias NorskenCore.DynamicGroupLayout fun(positions: table<NorskenCore.DynamicGroupChildRecord, number[]>, active: NorskenCore.DynamicGroupChildRecord[], numVisible: number): number, number
 
 ---A grow-type entry for NRSKNUI:RegisterDynamicGroupGrower. The factory closes over a
 ---config and returns the layout closure; the layout fills positions[record] = { x, y }
 ---(raw offsets from the resolved anchor point) for the first numVisible records and
 ---returns the content extents totalW, totalH.
 ---@class NorskenCore.DynamicGroupGrower
----@field point string|fun(config: NorskenCore.DynamicGroupConfig): string anchor point used for every control point
----@field factory fun(config: NorskenCore.DynamicGroupConfig): fun(positions: table<NorskenCore.DynamicGroupChildRecord, number[]>, active: NorskenCore.DynamicGroupChildRecord[], numVisible: number): number, number
+---@field point string|fun(config: NorskenCore.DynamicGroupConfig): string the group's own anchor point
+---@field childPoint? string the point every control point hangs from, point by default
+---@field factory fun(config: NorskenCore.DynamicGroupConfig): NorskenCore.DynamicGroupLayout
 
 ---@class NorskenCore.DynamicGroupConfig
 ---@field Grow? string "LEFT"|"RIGHT"|"UP"|"DOWN"|"HORIZONTAL"|"VERTICAL"|"GRID" (default "DOWN")
@@ -26,7 +32,7 @@
 ---@field Limit? number max visible when UseLimit (default 5)
 ---@field MinWidth? number container minimum width (default 1)
 ---@field MinHeight? number container minimum height (default 1)
----@field Comparator? fun(a: NorskenCore.DynamicGroupChildRecord, b: NorskenCore.DynamicGroupChildRecord): boolean? custom sort, ties fall through to order/index
+---@field Comparator? NorskenCore.DynamicGroupComparator custom sort, ties fall through to order/index
 
 ---@class NorskenCore.DynamicGroupChildRecord
 ---@field child Frame
@@ -40,15 +46,16 @@
 
 ---@class NorskenCore.DynamicGroup : Frame
 ---@field _config NorskenCore.DynamicGroupConfig
----@field _growFunc fun(positions: table<NorskenCore.DynamicGroupChildRecord, number[]>, active: NorskenCore.DynamicGroupChildRecord[], numVisible: number): number, number
+---@field _growFunc NorskenCore.DynamicGroupLayout
 ---@field _growPoint string
+---@field _childPoint string
 ---@field _children NorskenCore.DynamicGroupChildRecord[]
 ---@field _byKey table<string, NorskenCore.DynamicGroupChildRecord>
 ---@field _byChild table<Frame, NorskenCore.DynamicGroupChildRecord>
 ---@field _active NorskenCore.DynamicGroupChildRecord[]
 ---@field _positions table
 ---@field _pool ObjectPool
----@field _comparator? fun(a: NorskenCore.DynamicGroupChildRecord, b: NorskenCore.DynamicGroupChildRecord): boolean
+---@field _comparator? NorskenCore.DynamicGroupComparator
 ---@field _suspend number
 ---@field _counter number
 ---@field _needSort boolean

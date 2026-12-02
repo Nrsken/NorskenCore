@@ -2,7 +2,7 @@
 local Core = _G.NorskenCore
 local Shared = Core.GUISharedPages
 local L = Core.L
-local rowHL = Core.Kaji.DEFAULT_THEME.rowHeightLast
+local ROW_HEIGHT_LAST = Core.Kaji.ROW_HEIGHT_LAST
 
 local format = string.format
 
@@ -23,21 +23,21 @@ function Shared:BuildLanguage(page, addon)
     end
 
     local card = page:Card(L['Language'])
-    card:Row(rowHL, 0):Dropdown(L['Language'], {
+    card:Row(ROW_HEIGHT_LAST, 0):Dropdown(L['Language'], {
         width = 0.5,
         options = options,
         value = db.Language,
         tooltip = L['Auto follows the game client. Used on every character.'],
         callback = function(key)
             db.Language = key
-            addon:CreateReloadPrompt(L['The new language shows after a reload.'])
+            addon.GUI:ReloadPrompt(L['The new language shows after a reload.'])
         end,
     })
 
     card:Separator()
 
     local infoHeight = 50
-    card:Row(infoHeight, 0):Text(page.gui:ColorText(L['Language Info']), {
+    card:Row(infoHeight, 0):Text(page.gui:AccentText(L['Language Info']), {
         width = 1,
         height = infoHeight,
         autoHeight = true,

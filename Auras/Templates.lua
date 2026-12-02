@@ -6,6 +6,7 @@ What an icon style and its sub elements start from, and a saved look seeded and 
 ]]
 
 local setmetatable = setmetatable
+local tremove = table.remove
 local CopyTable = CopyTable
 local select = select
 local pairs = pairs
@@ -218,14 +219,48 @@ function Core:ReadStyle(saved, template)
     })
 end
 
----An aura group's settings ready to draw or edit, its elements seeded and style read
+---A saved table given every key its template has, a wrongly typed one the template's too
+---@param saved table<string, any>
+---@param template table<string, any>
+function Core:ConformTable(saved, template)
+    for key, value in pairs(template) do
+        local have = saved[key]
+        if type(value) == 'table' then
+            if type(have) ~= 'table' then
+                saved[key] = CopyTable(value)
+            else
+                Core:ConformTable(have, value)
+            end
+        elseif type(have) ~= type(value) then
+            saved[key] = value
+        end
+    end
+end
+
+---Complete each sub element from its kind's template, dropping one no template knows
+---@param subRegions table[]
+function Core:ConformSubRegions(subRegions)
+    for i = #subRegions, 1, -1 do
+        local element = subRegions[i]
+        local template = type(element) == 'table' and Core.SUBREGION_TEMPLATES[element.type]
+        if template then
+            Core:ConformTable(element, template)
+        else
+            tremove(subRegions, i)
+        end
+    end
+end
+
+---An aura group's settings ready to draw or edit, elements seeded or filled, style read
 ---Seeded rather than a default, since AceDB would put a deleted element back
 ---@param db NorskenCore.AuraGroupLook
 ---@param seed fun(): AuraGroupSeed for a group with no elements yet
 ---@return NorskenCore.IconStyle style
 function Core:PrepareAuraGroup(db, seed)
-    if not db.SubRegions then
+    if type(db.SubRegions) ~= 'table' then
         db.SubRegions = Core:DefaultAuraGroupSubRegions(seed())
     end
+    -- An import can carry an element missing keys its template has
+    Core:ConformSubRegions(db.SubRegions)
     return Core:ReadStyle(db.Style, Core.ICON_STYLE_TEMPLATE)
 end

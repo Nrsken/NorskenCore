@@ -1,22 +1,3 @@
---[[
-# MultiLineEditBox
-
-* A scrollable multi-line text input with a label above it.
-* The container, scroll frame, edit box and scrollbar share hover and focus handling so
-  the whole widget reads as one hit area.
-
-## Examples
-
-    row:MultiLineEditBox('Script', {
-        width = 1,
-        height = 120,
-        value = db.Script,
-        callback = function(text) db.Script = text end, -- on focus lost
-        onTextChanged = function(text) Preview(text) end, -- every keystroke and paste
-    })
-
---]]
-
 ---@class NorskenCore
 local Core = select(2, ...)
 ---@class Kaji
@@ -24,41 +5,49 @@ local Kaji = Core.Kaji
 ---@class KajiGUIInstanceMixin
 local InstanceMixin = Kaji.InstanceMixin
 local Animations = Core.Animations
-local safecall = Kaji.safecall
 
+--[[
+# MultiLineEditBox
+
+A scrolling multi-line text input with a label above it, one hit area for hover and focus
+
+## Example
+
+row:MultiLineEditBox(L['Script'], {
+    height = 80,
+    value = db.Script,
+    callback = Save, -- Once focus leaves
+    onTextChanged = Preview, -- Every keystroke and paste
+    tooltip = L['Runs on every update'],
+    notice = { level = 'error', text = L['Script errors are printed to chat'] },
+    mixed = { { name = 'Display 1', value = 'return true' }, { name = 'Display 2', value = '' } },
+})
+]]
+
+local CreateFrame = CreateFrame
 local tostring = tostring
 local Mixin = Mixin
-local CreateFrame = CreateFrame
-local C_Timer = C_Timer
 
-local WIDGET_TYPE = "MultiLineEditBox"
+local After = C_Timer.After
+
+local WIDGET_TYPE = 'MultiLineEditBox'
 local LABEL_HEIGHT = 14
 
----An unset value lists as blank, not "nil".
+-- An unset value lists as blank, not as nil
 ---@param value any
 ---@return string
 local function DescribeValue(value)
-    return (value == nil or value == false) and "" or tostring(value)
+    return (value == nil or value == false) and '' or tostring(value)
 end
 
----@class KajiGUIMultiLineEditBoxMixin : Frame
----@field gui KajiGUIInstance
----@field editBox EditBox
----@field container Frame|BackdropTemplate
----@field scrollFrame ScrollFrame
----@field scrollbar table
----@field label FontString
----@field rowHeight number
----@field _callback? fun(text: string)
----@field _onTextChanged? fun(text: string)
----@field _animateBorder fun(isHover: boolean)
----@field _syncBorder fun(r: number, g: number, b: number, a?: number)
----@field _paintGlow fun()
+---@class KajiGUIMultiLineEditBoxMixin
 local MultiLineEditBoxMixin = {}
+
+-- State --
 
 ---@param val string
 function MultiLineEditBoxMixin:SetValue(val)
-    self.editBox:SetText(val or "")
+    self.editBox:SetText(val or '')
     self.editBox:SetCursorPosition(0)
 end
 
@@ -69,7 +58,7 @@ end
 
 ---@param enabled boolean
 function MultiLineEditBoxMixin:SetEnabled(enabled)
-    self:SetAlpha(enabled and 1 or 0.4)
+    self:SetAlpha(enabled and 1 or self.gui.theme.disabledAlpha)
     self.editBox:EnableMouse(enabled)
     self.editBox:EnableKeyboard(enabled)
     self.container:EnableMouse(enabled)
@@ -93,6 +82,8 @@ function MultiLineEditBoxMixin:UpdateColors()
     Kaji.PaintMixed(self, self.label)
 end
 
+-- Pool --
+
 ---@param parent Frame
 ---@param labelText? string
 ---@param config table
@@ -105,19 +96,19 @@ function MultiLineEditBoxMixin:OnAcquire(parent, labelText, config)
     self:NCSetHeight(self.rowHeight)
     self.container:NCSetHeight(containerHeight)
 
-    self.label:SetText(labelText or "")
+    self.label:SetText(labelText or '')
     self._callback = config.callback
     self._onTextChanged = config.onTextChanged
 
     self.editBox:EnableMouse(true)
     self.editBox:EnableKeyboard(true)
     Kaji.SetMixed(self, config.mixed, DescribeValue)
-    self.editBox:SetText(not config.mixed and tostring(config.value or "") or "") -- mixed is blank, as WA's
+    self.editBox:SetText(not config.mixed and tostring(config.value or '') or '') -- Mixed is blank, as WA's
     self.editBox:SetCursorPosition(0)
     self.container:EnableMouse(true)
 
-    Kaji.SetTooltip(self, self.gui, config.tooltip, nil, { owner = self.container, anchor = "ANCHOR_TOP" })
-    Kaji.SetNotice(self, self.gui, self.label, config.notice)
+    self.gui:SetTooltip(self, config.tooltip, nil, self.container)
+    self.gui:SetNotice(self, self.label, config.notice)
 
     self:SetAlpha(1)
     self:UpdateColors()
@@ -131,42 +122,34 @@ function MultiLineEditBoxMixin:OnRelease()
     self._callback = nil
     self._onTextChanged = nil
     self.editBox:ClearFocus()
-    self.editBox:SetText("")
-    self.label:SetText("")
+    self.editBox:SetText('')
+    self.label:SetText('')
     Kaji.ClearTooltip(self)
 end
-
----@class KajiGUIMultiLineEditBox : KajiGUIMultiLineEditBoxMixin
-
----@class KajiGUIMultiLineEditBoxConfig
----@field value? string
----@field height? number
----@field tooltip? string
----@field callback? fun(text: string)
----@field notice? KajiGUINotice a marker after the label, see Kaji.SetNotice
----@field mixed? KajiGUIMixedEntry[] the things it edits disagree: blank until typed in, see Kaji.SetMixed
 
 Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
     local theme = gui.theme
 
-    local row = CreateFrame("Frame", nil, gui._poolHost) --[[@as KajiGUIMultiLineEditBox]]
+    ---@type KajiGUIMultiLineEditBox
+    local row = CreateFrame('Frame', nil, gui._poolHost)
+    row._tooltipAnchor = 'beside'
     row.gui = gui
 
-    local label = row:CreateFontString(nil, "OVERLAY")
-    label:NCSetPoint("TOPLEFT", row, "TOPLEFT", 0, 1)
-    label:SetJustifyH("LEFT")
-    gui:ApplyFont(label, "small")
+    local label = row:CreateFontString(nil, 'OVERLAY')
+    label:NCSetPoint('TOPLEFT', row, 'TOPLEFT', 0, 1)
+    label:SetJustifyH('LEFT')
+    gui:ApplyFont(label, 'small')
     row.label = label
 
-    local container = CreateFrame("Frame", nil, row, "BackdropTemplate")
-    container:NCSetPoint("TOPLEFT", row, "TOPLEFT", 0, -LABEL_HEIGHT)
-    container:NCSetPoint("TOPRIGHT", row, "TOPRIGHT", 0, -LABEL_HEIGHT)
-    Kaji.SetBackdrop(container, gui, { bg = "bgDark", bgAlpha = 0.9, border = "widgetBorder", borderAlpha = 1 })
+    local container = CreateFrame('Frame', nil, row, 'BackdropTemplate')
+    container:NCSetPoint('TOPLEFT', row, 'TOPLEFT', 0, -LABEL_HEIGHT)
+    container:NCSetPoint('TOPRIGHT', row, 'TOPRIGHT', 0, -LABEL_HEIGHT)
+    gui:SetBackdrop(container, { bg = 'bgDark', bgAlpha = 0.9, border = 'widgetBorder', borderAlpha = 1 })
     row.container = container
 
-    local scrollFrame = CreateFrame("ScrollFrame", nil, container)
-    scrollFrame:NCSetPoint("TOPLEFT", container, "TOPLEFT", 6, -6)
-    scrollFrame:NCSetPoint("BOTTOMRIGHT", container, "BOTTOMRIGHT", -18, 6)
+    local scrollFrame = CreateFrame('ScrollFrame', nil, container)
+    scrollFrame:NCSetPoint('TOPLEFT', container, 'TOPLEFT', 6, -6)
+    scrollFrame:NCSetPoint('BOTTOMRIGHT', container, 'BOTTOMRIGHT', -18, 6)
     row.scrollFrame = scrollFrame
 
     local scrollbar = gui:CreateScrollbar(scrollFrame, {
@@ -177,10 +160,10 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
     })
     row.scrollbar = scrollbar
 
-    local editBox = CreateFrame("EditBox", nil, scrollFrame)
+    local editBox = CreateFrame('EditBox', nil, scrollFrame)
     editBox:SetMultiLine(true)
     editBox:SetAutoFocus(false)
-    editBox:SetFontObject(ChatFontNormal)
+    gui:ApplyFont(editBox, 'normal')
     editBox:SetCountInvisibleLetters(false)
     editBox:EnableMouse(true)
     scrollFrame:SetScrollChild(editBox)
@@ -192,16 +175,16 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
         function(r, g, b, a) container:SetBackdropBorderColor(r, g, b, a) end,
         theme.widgetBorder, theme.accent, theme.animDuration)
 
-    -- Neon: the field glows faintly while hovered, fully while focused.
-    local fieldGlow = Kaji.CreateFrameGlow(container, gui, Kaji.FIELD_GLOW_REACH, row)
+    -- The field glows faintly while hovered and fully while focused
+    local fieldGlow = gui:CreateFrameGlow(container, gui.theme.glowReach, row)
     row._paintGlow = function()
-        Kaji.SetFrameGlow(fieldGlow, gui, editBox:HasFocus() and Kaji.GLOW_ACTIVE or (row._hovered and Kaji.GLOW_HOVER or 0))
+        gui:SetFrameGlow(fieldGlow, editBox:HasFocus() and Kaji.GLOW_ACTIVE or (row._hovered and Kaji.GLOW_HOVER or 0))
     end
 
     local scrollWidth = scrollFrame:GetWidth()
     editBox:NCSetWidth(scrollWidth > 0 and scrollWidth - 14 or 186)
 
-    editBox:SetScript("OnCursorChanged", function(_, _, y, _, cursorHeight)
+    editBox:SetScript('OnCursorChanged', function(_, _, y, _, cursorHeight)
         local _, maxVal = scrollbar:GetMinMaxValues()
         if maxVal <= 0 then return end
         local offset = scrollbar:GetValue()
@@ -215,75 +198,82 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
         end
     end)
 
-    editBox:SetScript("OnTextChanged", function(eb, userInput)
+    editBox:SetScript('OnTextChanged', function(eb, userInput)
         if userInput then
-            Kaji.ClearMixed(row) -- typed text is the one value they all get
-            safecall(row._onTextChanged, eb:GetText())
+            Kaji.ClearMixed(row) -- Typed text is the one value they all get
+            Core:SafeCall(row._onTextChanged, eb:GetText())
         end
-        -- Deferred one frame so the edit box has resized first. Guarded because the
-        -- widget may have been released and re-acquired by something else by then.
+        -- A frame later so the edit box has resized, guarded as the widget may be re-pooled by then
         local alive = Kaji.Generation(row)
-        C_Timer.After(0, function()
-            if alive() then row:UpdateScrollbar() end
+        After(0, function()
+            if alive() then
+                row:UpdateScrollbar()
+            end
         end)
     end)
 
-    scrollFrame:SetScript("OnSizeChanged", function(_, width)
+    scrollFrame:SetScript('OnSizeChanged', function(_, width)
         editBox:NCSetWidth(width - 14)
         row:UpdateScrollbar()
     end)
 
-    editBox:SetScript("OnEscapePressed", function(eb) eb:ClearFocus() end)
-    editBox:SetScript("OnEditFocusLost", function(eb)
+    editBox:SetScript('OnEscapePressed', function(eb) eb:ClearFocus() end)
+    editBox:SetScript('OnEditFocusLost', function(eb)
         eb:HighlightText(0, 0)
         local border = row.gui.theme.widgetBorder
         container:SetBackdropBorderColor(border[1], border[2], border[3], 1)
         row._paintGlow()
-        -- a mixed box nobody typed in stays as it was, rather than giving them all an empty value
+        -- A mixed box nobody typed in stays as it was, rather than giving them all an empty value
         if row._mixed then return end
-        safecall(row._callback, eb:GetText())
+        Core:SafeCall(row._callback, eb:GetText())
     end)
-    editBox:SetScript("OnEditFocusGained", function()
+    editBox:SetScript('OnEditFocusGained', function()
         local accent = row.gui.theme.accent
         container:SetBackdropBorderColor(accent[1], accent[2], accent[3], 1)
         row._paintGlow()
     end)
 
-    -- One hover pair shared by every hit area in the widget.
+    -- One hover pair shared by every hit area in the widget
     local function OnEnter()
         row._hovered = true
         row._paintGlow()
-        if not editBox:HasFocus() then row._animateBorder(true) end
+        if not editBox:HasFocus() then
+            row._animateBorder(true)
+        end
         Kaji.ShowTooltip(row)
     end
     local function OnLeave()
         row._hovered = container:IsMouseOver()
         row._paintGlow()
-        if not editBox:HasFocus() and not row._hovered then row._animateBorder(false) end
+        if not editBox:HasFocus() and not row._hovered then
+            row._animateBorder(false)
+        end
         Kaji.HideTooltip()
     end
     local function FocusEditBox() editBox:SetFocus() end
 
-    editBox:SetScript("OnEnter", OnEnter)
-    editBox:SetScript("OnLeave", OnLeave)
+    editBox:SetScript('OnEnter', OnEnter)
+    editBox:SetScript('OnLeave', OnLeave)
 
     container:EnableMouse(true)
-    container:SetScript("OnMouseDown", FocusEditBox)
-    container:SetScript("OnEnter", OnEnter)
-    container:SetScript("OnLeave", OnLeave)
+    container:SetScript('OnMouseDown', FocusEditBox)
+    container:SetScript('OnEnter', OnEnter)
+    container:SetScript('OnLeave', OnLeave)
 
     scrollFrame:EnableMouse(true)
-    scrollFrame:SetScript("OnMouseDown", FocusEditBox)
-    scrollFrame:SetScript("OnEnter", OnEnter)
-    scrollFrame:SetScript("OnLeave", OnLeave)
+    scrollFrame:SetScript('OnMouseDown', FocusEditBox)
+    scrollFrame:SetScript('OnEnter', OnEnter)
+    scrollFrame:SetScript('OnLeave', OnLeave)
 
-    -- HookScript accumulates, so this must stay in the constructor: hooking it per
-    -- acquire would add a layer on every reuse.
-    scrollbar:HookScript("OnEnter", OnEnter)
-    scrollbar:HookScript("OnLeave", OnLeave)
+    -- HookScript accumulates, so this stays in the constructor as hooking it per acquire
+    -- would add a layer on every reuse
+    scrollbar:HookScript('OnEnter', OnEnter)
+    scrollbar:HookScript('OnLeave', OnLeave)
 
     return row
 end)
+
+-- Create --
 
 ---@param parent Frame
 ---@param labelText? string

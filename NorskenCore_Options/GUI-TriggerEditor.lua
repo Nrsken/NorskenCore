@@ -4,7 +4,7 @@ local Core = _G.NorskenCore
 local TriggerEditor = {}
 Core.GUITriggerEditor = TriggerEditor
 local L = Core.L
-local rowH = Core.Kaji.DEFAULT_THEME.rowHeight
+local ROW_HEIGHT = Core.Kaji.ROW_HEIGHT
 
 local AuraTriggers = Core.AuraTriggers
 local Premade = Core.AuraFiltersPremade
@@ -255,15 +255,42 @@ function TriggerEditor:Label(theme, trigger, index)
     return format('%s  %s', format(L['Trigger %d'], index), Muted(theme, auraType))
 end
 
----The Load Preset dropdown: it replaces every trigger, or only the one at `index`.
+---@alias TriggerRemap fun(map: fun(index: number): number?)
+
+-- What a display keeps by trigger number follows a move, delete or preset load
+---@param remap TriggerRemap?
+---@param map fun(index: number): number?
+local function Remap(remap, map)
+    if remap then
+        remap(map)
+    end
+end
+
+---Trigger numbers after two triggers swap places
+---@param a number
+---@param b number
+---@return fun(index: number): number
+function TriggerEditor.SwapIndices(a, b)
+    return function(n) return n == a and b or n == b and a or n end
+end
+
+---Trigger numbers after one is deleted, nil for the deleted one
+---@param index number
+---@return fun(n: number): number?
+function TriggerEditor.DropIndex(index)
+    return function(n) return n < index and n or n > index and n - 1 or nil end
+end
+
+---The Load Preset dropdown, which replaces every trigger or only the one at index
 ---@param gui table
 ---@param trigger table
 ---@param changed fun(picked: number)
 ---@param refresh fun() puts the dropdown back when the prompt is cancelled
 ---@param index number?
 ---@param single boolean? only presets of one trigger, for a display that shows one
+---@param remap TriggerRemap?
 ---@return table config
-function TriggerEditor:LoadPresetConfig(gui, trigger, changed, refresh, index, single)
+function TriggerEditor:LoadPresetConfig(gui, trigger, changed, refresh, index, single, remap)
     local options = {}
     for _, preset in ipairs(Premade:GetList()) do
         local branches = Premade:Get(preset.key).branches
@@ -286,7 +313,11 @@ function TriggerEditor:LoadPresetConfig(gui, trigger, changed, refresh, index, s
                     or format(L['Replace every trigger with %s?\nThis cannot be undone.'], name),
                 onAccept = function()
                     if index then
+                        local before = #trigger.branches
                         TriggerEditor:LoadPresetInto(trigger, index, key)
+                        -- A preset of several triggers pushes the ones after it down
+                        local added = #trigger.branches - before
+                        Remap(remap, function(n) return n <= index and n or n + added end)
                     else
                         AuraTriggers:LoadPreset(trigger, key)
                     end
@@ -308,7 +339,7 @@ end
 ---@param changed fun()
 local function BuildGroupRows(card, branch, group, changed)
     if group.duration then
-        card:Row(rowH):EditBox(L['Max Duration (seconds)'], {
+        card:Row(ROW_HEIGHT):EditBox(L['Max Duration (seconds)'], {
             width = 0.5,
             value = tostring(branch.candidates and branch.candidates.maxDuration or ''),
             callback = function(text)
@@ -324,7 +355,7 @@ local function BuildGroupRows(card, branch, group, changed)
 
     local fields = group.fields
     for index = 1, #fields, 2 do
-        local row = card:Row(rowH)
+        local row = card:Row(ROW_HEIGHT)
         for i = index, index + 1 do
             local field = fields[i]
             if field then
@@ -392,7 +423,7 @@ local function BuildBranch(c, trigger, index, apply, changed, retype, nest)
     local branch = trigger.branches[index]
     local separator = { useLabel = true, inSection = nest ~= nil, centered = true } -- a plain separator would end the caller's section
 
-    local row = c:Row(rowH)
+    local row = c:Row(ROW_HEIGHT)
     row:Dropdown(L['Aura Type'], {
         width = 0.5,
         options = AURA_TYPES,
@@ -446,9 +477,10 @@ end
 ---@param changed fun() after any edit, which rebuilds the rows
 ---@param nest { key: string } the section's key
 ---@param single boolean? see BuildSections
-function TriggerEditor:BuildBranch(c, trigger, index, changed, nest, single)
+---@param remap TriggerRemap?
+function TriggerEditor:BuildBranch(c, trigger, index, changed, nest, single, remap)
     local refresh = function() c:Rebuild() end
-    c:Row(rowH):Dropdown(L['Load Preset'], self:LoadPresetConfig(c.page.gui, trigger, changed, refresh, index, single))
+    c:Row(ROW_HEIGHT):Dropdown(L['Load Preset'], self:LoadPresetConfig(c.page.gui, trigger, changed, refresh, index, single, remap))
     BuildBranch(c, trigger, index, nop, changed, changed, nest) -- changed applies too, so a retype runs it once
 end
 
@@ -501,14 +533,22 @@ function TriggerEditor:RemoveBranch(trigger, index)
     Rebase(trigger)
 end
 
--- which trigger sections are open, by index; a lone trigger starts open
+-- Which trigger sections are open by index, a lone trigger starts open
 local sectionOpen = {}
+
+---@class KajiGUITriggerSectionsConfig
+---@field title string
+---@field apply fun(part: NorskenCore.Apply)
+---@field open table? keeps the sections' state
+---@field top fun(card: table, edit: fun(fn: fun()?))? draws what every trigger shares
+---@field single boolean?
+---@field remap TriggerRemap? follows triggers that moved, nil for a deleted one
 
 ---An aura group's triggers, a section each, in the order its container shows them.
 ---`single` shows one trigger; an old save with more can delete down to it.
 ---@param page table
 ---@param trigger table
----@param opts { title: string, apply: fun(part: NorskenCore.Apply), open: table?, top: fun(card: table, edit: fun(fn: fun()?))?, single: boolean? } `open` keeps the sections' state, `top` draws what every trigger shares
+---@param opts KajiGUITriggerSectionsConfig
 function TriggerEditor:BuildSections(page, trigger, opts)
     self:Prepare(trigger)
     local theme = page.gui.theme
@@ -534,7 +574,7 @@ function TriggerEditor:BuildSections(page, trigger, opts)
             opts.top(card, Edit)
         end
         if opts.single and branches[2] then
-            card:Row(rowH):Text(nil, { width = 1, text = L['Only Trigger 1 is used here. Delete the others.'], bgMode = 'hide' })
+            card:Row(ROW_HEIGHT):Text(nil, { width = 1, text = L['Only Trigger 1 is used here. Delete the others.'], bgMode = 'hide' })
         end
 
         for index = 1, #branches do
@@ -553,22 +593,31 @@ function TriggerEditor:BuildSections(page, trigger, opts)
                 end,
                 -- the last one stays: a display without any matches everything its aura type allows
                 onDelete = #branches > 1 and function()
-                    Edit(function() self:RemoveBranch(trigger, index) end)
+                    Edit(function()
+                        self:RemoveBranch(trigger, index)
+                        Remap(opts.remap, self.DropIndex(index))
+                    end)
                 end or nil,
             }
             if not opts.single then
                 section.onMoveUp = index > 1 and function()
-                    Edit(function() self:MoveBranch(trigger, index, index - 1) end)
+                    Edit(function()
+                        self:MoveBranch(trigger, index, index - 1)
+                        Remap(opts.remap, self.SwapIndices(index, index - 1))
+                    end)
                 end or nil
                 section.onMoveDown = index < #branches and function()
-                    Edit(function() self:MoveBranch(trigger, index, index + 1) end)
+                    Edit(function()
+                        self:MoveBranch(trigger, index, index + 1)
+                        Remap(opts.remap, self.SwapIndices(index, index + 1))
+                    end)
                 end or nil
                 section.onDuplicate = function()
                     Edit(function() self:DuplicateBranch(trigger, index) end)
                 end
             end
             if card:Section(self:Label(theme, trigger, index), section) then
-                self:BuildBranch(card, trigger, index, Changed, { key = key }, opts.single)
+                self:BuildBranch(card, trigger, index, Changed, { key = key }, opts.single, opts.remap)
             end
         end
         card:EndSection()

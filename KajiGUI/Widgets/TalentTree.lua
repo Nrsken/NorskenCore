@@ -1,63 +1,88 @@
---[[
-# TalentTree
-
-* One section of a spec's talents as clickable icons on Blizzard's node grid: `main` (class and spec trees
-  side by side), `apex` or `hero` (the hero trees side by side). Every section of a spec shares one scale,
-  so a card stacking them under labels keeps one icon size. Read through Blizzard's view loadout so any
-  spec can be shown; `Kaji.TalentTreeSections` lists a spec's sections and `Kaji.TalentTreeHeight` sizes each row.
-* Each talent cycles must have -> must not have -> ignore. The picks live in `config.entries`
-  ([C_Traits entryID] = true | false) and every click calls `config.onChange`.
-
-## Example
-
-    for _, section in ipairs(Kaji.TalentTreeSections(263)) do
-        card:Row(Kaji.TalentTreeHeight(263, width, section)):Widget('TalentTree', nil, { width = 1, specID = 263, section = section, entries = picks, onChange = Apply })
-    end
-
---]]
-
 ---@class NorskenCore
 local Core = select(2, ...)
 ---@class Kaji
 local Kaji = Core.Kaji
 ---@class KajiGUIInstanceMixin
 local InstanceMixin = Kaji.InstanceMixin
-local safecall = Kaji.safecall
 local pixel = Core.Pixel
 local L = Core.L
 
-local CreateFrame = CreateFrame
-local Mixin = Mixin
-local ipairs, pairs = ipairs, pairs
-local min, max, ceil, huge = math.min, math.max, math.ceil, math.huge
-local GameTooltip = GameTooltip
+--[[
+# TalentTree
 
-local WIDGET_TYPE = "TalentTree"
-local UNIT = 600 -- Blizzard's distance between neighbouring talent columns and rows
-local CELL = 34 -- pixels per UNIT at full size
+One section of a spec's talents on Blizzard's node grid, main (class and spec trees), apex or hero.
+A click cycles must have, must not have and ignore. Every section of a spec shares one scale
+
+## Example
+
+local height = Kaji.TalentTreeHeight(specID, width, 'main')
+card:Row(height):Widget('TalentTree', nil, {
+    specID = specID,
+    section = 'main', -- 'main', 'hero' or 'apex'
+    entries = picks, -- By entryID, true must have and false must not
+    onChange = Apply,
+})
+]]
+
+local GetMaxLevelForPlayerExpansion = GetMaxLevelForPlayerExpansion
+local GameTooltip_Hide = GameTooltip_Hide
+local CreateFrame = CreateFrame
+local GameTooltip = GameTooltip
+local floor = math.floor
+local sort = table.sort
+local ceil = math.ceil
+local ipairs = ipairs
+local max = math.max
+local min = math.min
+local Mixin = Mixin
+local pairs = pairs
+
+local InitializeViewLoadout = C_ClassTalents.InitializeViewLoadout
+local GetDefinitionInfo = C_Traits.GetDefinitionInfo
+local GetSpellTexture = C_Spell.GetSpellTexture
+local GetSubTreeInfo = C_Traits.GetSubTreeInfo
+local ViewLoadout = C_ClassTalents.ViewLoadout
+local GetConfigInfo = C_Traits.GetConfigInfo
+local GetEntryInfo = C_Traits.GetEntryInfo
+local GetTreeNodes = C_Traits.GetTreeNodes
+local GetNodeInfo = C_Traits.GetNodeInfo
+
+local TraitNodeEntryType = Enum.TraitNodeEntryType
+
+local TraitConsts = Constants.TraitConsts
+local huge = math.huge
+
+local WIDGET_TYPE = 'TalentTree'
+-- Blizzard's distance between neighboring talent columns and rows
+local UNIT = 600
+local CELL = 34 -- Pixels per UNIT at full size
 local MIN_CELL = 16
-local ICON_SHARE = 0.7 -- of a cell, the rest is the gap between icons
-local CHOICE_SHARE = 0.75 -- a choice node's two icons, each this share of a full icon, as long as the pair fits its cell
+-- Share of a cell, the rest is the gap between icons
+local ICON_SHARE = 0.7
+-- Each of a choice node's two icons, as a share of a full icon while the pair fits
+local CHOICE_SHARE = 0.75
 local CHOICE_GAP = 2
-local APEX_SHARE = 1.25 -- of a cell: the apex talents are one node's entries, drawn as a row of large icons
+-- Share of a cell, the apex talents are one node's entries drawn as a row of large icons
+local APEX_SHARE = 1.25
 local APEX_GAP = 8
-local TREE_GAP = 1.5 -- cells between trees side by side
-local WHITE = Core.WhiteTexture
+local TREE_GAP = 1.5 -- In cells, between trees side by side
 local RED = { 0.95, 0.25, 0.25, 1 }
 
-local function Snap(value) return pixel.ToPixelGrid(value) end
+---@class KajiGUITalentTreeMixin
+local TalentTreeMixin = {}
+
 ---@param value number
----@return number size the even whole-pixel size at or under value, so a centred icon's edges stay whole
+---@return number size even whole pixels, so a centered icon's edges stay whole
 local function Even(value)
-    local size = math.floor(value)
+    local size = floor(value)
     return max(2, size - size % 2)
 end
 
 -- Tree data --
 
 local cache = {}
-local SECTIONS = { "main", "apex", "hero" }
-local entryType = Enum.TraitNodeEntryType
+local SECTIONS = { 'main', 'apex', 'hero' }
+local entryType = TraitNodeEntryType
 local CAPSTONE = { [entryType.SpendCapstoneCircle or -1] = true, [entryType.SpendCapstoneSquare or -1] = true } -- Blizzard's apex nodes
 
 ---@return number
@@ -65,7 +90,7 @@ local function MaxLevel()
     return GetMaxLevelForPlayerExpansion and GetMaxLevelForPlayerExpansion() or 90
 end
 
----The class and spec trees share one Blizzard tree; they're the two sides of its widest gap between columns.
+-- Class and spec share one Blizzard tree, split at its widest gap between columns
 ---@param main table
 ---@return table class, table? spec
 local function SplitMain(main)
@@ -76,17 +101,23 @@ local function SplitMain(main)
             columns[#columns + 1] = node.x
         end
     end
-    table.sort(columns)
+    sort(columns)
     local split, widest = nil, UNIT * 2
     for i = 2, #columns do
         local gap = columns[i] - columns[i - 1]
-        if gap > widest then split, widest = columns[i], gap end
+        if gap > widest then
+            split, widest = columns[i], gap
+        end
     end
-    if not split then return main end
+    if not split then
+        return main
+    end
 
-    local class = { key = "class", entries = {}, nodes = {} }
-    local spec = { key = "spec", entries = {}, nodes = {} }
-    for nodeID, node in pairs(main.nodes) do (node.x < split and class or spec).nodes[nodeID] = node end
+    local class = { key = 'class', entries = {}, nodes = {} }
+    local spec = { key = 'spec', entries = {}, nodes = {} }
+    for nodeID, node in pairs(main.nodes) do
+        (node.x < split and class or spec).nodes[nodeID] = node
+    end
     for _, entry in ipairs(main.entries) do
         local tree = class.nodes[entry.nodeID] and class or spec
         tree.entries[#tree.entries + 1] = entry
@@ -94,16 +125,18 @@ local function SplitMain(main)
     return class, spec
 end
 
----Every talent of a spec, grouped by tree: class, spec, apex, then one per hero subtree, each with its section. Kept for the session.
+---A spec's talents by tree (class, spec, apex, each hero subtree), kept for the session
 ---@param specID number
 ---@return table? data { trees = { { key, name?, section, entries = {...}, nodes = {...} } } }
 function Kaji.GetTalentTreeData(specID)
-    if cache[specID] then return cache[specID] end
+    if cache[specID] then
+        return cache[specID]
+    end
 
-    local configID = Constants.TraitConsts.VIEW_TRAIT_CONFIG_ID
-    C_ClassTalents.InitializeViewLoadout(specID, MaxLevel())
-    C_ClassTalents.ViewLoadout({})
-    local config = C_Traits.GetConfigInfo(configID)
+    local configID = TraitConsts.VIEW_TRAIT_CONFIG_ID
+    InitializeViewLoadout(specID, MaxLevel())
+    ViewLoadout({})
+    local config = GetConfigInfo(configID)
     if not config then return nil end
 
     local trees, byKey = {}, {}
@@ -116,26 +149,30 @@ function Kaji.GetTalentTreeData(specID)
         end
         return tree
     end
-    Tree("main")
+    Tree('main')
 
     for _, treeID in ipairs(config.treeIDs) do
-        for _, nodeID in ipairs(C_Traits.GetTreeNodes(treeID)) do
-            local node = C_Traits.GetNodeInfo(configID, nodeID)
+        for _, nodeID in ipairs(GetTreeNodes(treeID)) do
+            local node = GetNodeInfo(configID, nodeID)
             if node and node.ID ~= 0 and node.isVisible then
                 local tree, ox, oy = byKey.main, 0, 0
                 if node.subTreeID then
-                    local sub = C_Traits.GetSubTreeInfo(configID, node.subTreeID)
+                    local sub = GetSubTreeInfo(configID, node.subTreeID)
                     tree = Tree(node.subTreeID, sub and sub.name)
                     ox, oy = sub and sub.posX or 0, sub and sub.posY or 0
                 end
                 local spells = {}
                 for _, entryID in ipairs(node.entryIDs) do
-                    local entry = C_Traits.GetEntryInfo(configID, entryID)
-                    if entry and CAPSTONE[entry.type] and tree == byKey.main then tree = Tree("apex") end
-                    local definition = entry and entry.definitionID and C_Traits.GetDefinitionInfo(entry.definitionID)
-                    -- overriddenSpellID is the spell a talent replaces; Blizzard's buttons show spellID and overrideIcon.
+                    local entry = GetEntryInfo(configID, entryID)
+                    if entry and CAPSTONE[entry.type] and tree == byKey.main then
+                        tree = Tree('apex')
+                    end
+                    local definition = entry and entry.definitionID and GetDefinitionInfo(entry.definitionID)
+                    -- Blizzard's buttons show spellID and overrideIcon, not the replaced spell
                     local spellID = definition and definition.spellID
-                    if spellID then spells[#spells + 1] = { entryID = entryID, spellID = spellID, icon = definition.overrideIcon } end
+                    if spellID then
+                        spells[#spells + 1] = { entryID = entryID, spellID = spellID, icon = definition.overrideIcon }
+                    end
                 end
                 if #spells > 0 then
                     tree.nodes[nodeID] = { x = node.posX - ox, y = node.posY - oy, edges = node.visibleEdges }
@@ -150,21 +187,22 @@ function Kaji.GetTalentTreeData(specID)
         end
     end
 
-    if #byKey.main.entries == 0 then return nil end -- the view loadout wasn't ready, try again next time
+    -- The view loadout wasn't ready, try again next time
+    if #byKey.main.entries == 0 then return nil end
     local class, spec = SplitMain(byKey.main)
-    class.section = "main"
+    class.section = 'main'
     local ordered = { class }
     if spec then
-        spec.section = "main"
+        spec.section = 'main'
         ordered[2] = spec
     end
     if byKey.apex then
-        byKey.apex.section = "apex"
+        byKey.apex.section = 'apex'
         ordered[#ordered + 1] = byKey.apex
     end
     for _, tree in ipairs(trees) do
         if tree ~= byKey.main and tree ~= byKey.apex then
-            tree.section = "hero"
+            tree.section = 'hero'
             ordered[#ordered + 1] = tree
         end
     end
@@ -173,7 +211,7 @@ function Kaji.GetTalentTreeData(specID)
     return data
 end
 
----A tree's node bounds in Blizzard units, kept on the tree.
+-- A tree's node bounds in Blizzard units, kept on the tree
 ---@param tree table
 ---@return table bounds { minX, maxX, minY, maxY }
 local function Bounds(tree)
@@ -188,23 +226,27 @@ local function Bounds(tree)
     return tree.bounds
 end
 
----A tree's size in cells, icon extents included.
+-- A tree's size in cells, icon extents included
 ---@param tree table
 ---@return number width, number height
 local function CellSize(tree)
     local bounds = Bounds(tree)
-    if bounds.minX == huge then return 0, 0 end
+    if bounds.minX == huge then
+        return 0, 0
+    end
     return (bounds.maxX - bounds.minX) / UNIT + 1, (bounds.maxY - bounds.minY) / UNIT + 1
 end
 
----A section's trees, side by side.
+-- A section's trees, side by side
 ---@param data table
 ---@param section string
 ---@return table[]
 local function SectionRow(data, section)
     local row = {}
     for _, tree in ipairs(data.trees) do
-        if tree.section == section then row[#row + 1] = tree end
+        if tree.section == section then
+            row[#row + 1] = tree
+        end
     end
     return row
 end
@@ -221,49 +263,51 @@ local function RowSize(row)
     return width, height
 end
 
----The cell size that fits the widest section in a width, shared by every section of the spec.
+-- The cell size that fits the widest section, shared by every section of the spec
 ---@param data table
 ---@param width number
 ---@return number cell
 local function FitCell(data, width)
     local widest = 1
-    for _, section in ipairs(SECTIONS) do widest = max(widest, (RowSize(SectionRow(data, section)))) end
-    return max(MIN_CELL, math.floor(min(CELL, width / widest)))
+    for _, section in ipairs(SECTIONS) do
+        widest = max(widest, (RowSize(SectionRow(data, section))))
+    end
+    return max(MIN_CELL, floor(min(CELL, width / widest)))
 end
 
----The sections a spec has, in order: `main`, then `apex` and `hero` when it has them.
+---The sections a spec has in order, main then apex and hero when it has them
 ---@param specID number
 ---@return string[]
 function Kaji.TalentTreeSections(specID)
     local data = Kaji.GetTalentTreeData(specID)
     local sections = {}
     for _, section in ipairs(SECTIONS) do
-        if data and #SectionRow(data, section) > 0 then sections[#sections + 1] = section end
+        if data and #SectionRow(data, section) > 0 then
+            sections[#sections + 1] = section
+        end
     end
     return sections
 end
 
----Height a section needs at a width, for the row holding it.
+---Height a section needs at a width, for the row holding it
 ---@param specID number
 ---@param width number
 ---@param section string
 ---@return number
 function Kaji.TalentTreeHeight(specID, width, section)
     local data = Kaji.GetTalentTreeData(specID)
-    if not data then return 40 end
+    if not data then
+        return 40
+    end
     local cell = FitCell(data, width)
-    if section == "apex" then return Even(cell * APEX_SHARE) end
+    if section == 'apex' then
+        return Even(cell * APEX_SHARE)
+    end
     local _, height = RowSize(SectionRow(data, section))
     return ceil(height * cell)
 end
 
--- Widget --
-
----@class KajiGUITalentTreeMixin : Frame
----@field gui KajiGUIInstance
----@field buttons Button[]
----@field lines Line[]
-local TalentTreeMixin = {}
+-- Buttons --
 
 ---@param button Button|BackdropTemplate
 local function PaintButton(button)
@@ -294,43 +338,57 @@ end
 local function AcquireButton(self, index)
     local button = self.buttons[index]
     if not button then
-        button = CreateFrame("Button", nil, self, "BackdropTemplate")
+        button = CreateFrame('Button', nil, self, 'BackdropTemplate')
         button.owner = self
-        button:SetBackdrop({ edgeFile = WHITE, edgeSize = 1 })
-        local icon = button:CreateTexture(nil, "ARTWORK")
-        icon:NCSetPoint("TOPLEFT", button, "TOPLEFT", 1, -1)
-        icon:NCSetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", -1, 1)
-        Kaji.SetTextureZoom(icon)
+        button:SetBackdrop(Core.EdgeBackdrop)
+        local icon = button:CreateTexture(nil, 'ARTWORK')
+        icon:NCSetPoint('TOPLEFT', button, 'TOPLEFT', 1, -1)
+        icon:NCSetPoint('BOTTOMRIGHT', button, 'BOTTOMRIGHT', -1, 1)
+        icon:NCSetZoom()
         icon:NCDisablePixelSnap()
         button.icon = icon
-        button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-        button:SetScript("OnClick", function(clicked, mouse)
+        button:RegisterForClicks('LeftButtonUp', 'RightButtonUp')
+        button:SetScript('OnClick', function(clicked, mouse)
             local owner = clicked.owner
             local entries = owner._entries
             if not entries then return end
             local state = entries[clicked.entryID]
-            -- Left steps forward, right steps back: ignore -> must have -> must not have -> ignore.
-            if mouse == "RightButton" then
-                if state == nil then state = false elseif state == false then state = true else state = nil end
+            -- Left steps forward and right steps back through ignore, must have and must not have
+            if mouse == 'RightButton' then
+                if state == nil then
+                    state = false
+                elseif state == false then
+                    state = true
+                else
+                    state = nil
+                end
             else
-                if state == nil then state = true elseif state == true then state = false else state = nil end
+                if state == nil then
+                    state = true
+                elseif state == true then
+                    state = false
+                else
+                    state = nil
+                end
             end
             entries[clicked.entryID] = state
             PaintButton(clicked)
-            if owner._onChange then safecall(owner._onChange) end
+            if owner._onChange then
+                Core:SafeCall(owner._onChange)
+            end
         end)
-        button:SetScript("OnEnter", function(hovered)
-            GameTooltip:SetOwner(hovered, "ANCHOR_RIGHT")
+        button:SetScript('OnEnter', function(hovered)
+            Kaji.AnchorTooltip(hovered)
             GameTooltip:SetSpellByID(hovered.spellID)
             local theme = hovered.owner.gui.theme
             local state = hovered.owner._entries and hovered.owner._entries[hovered.entryID]
-            local text = state == true and L["Must be talented"] or state == false and L["Must not be talented"] or L["Ignored"]
-            GameTooltip:AddLine(" ")
+            local text = state == true and L['Must be talented'] or state == false and L['Must not be talented'] or L['Ignored']
+            GameTooltip:AddLine(' ')
             GameTooltip:AddLine(text, theme.accent[1], theme.accent[2], theme.accent[3])
-            GameTooltip:AddLine(L["Left-click: next state, right-click: previous"], theme.textSecondary[1], theme.textSecondary[2], theme.textSecondary[3])
+            GameTooltip:AddLine(L['Left-click: next state, right-click: previous'], theme.textSecondary[1], theme.textSecondary[2], theme.textSecondary[3])
             GameTooltip:Show()
         end)
-        button:SetScript("OnLeave", GameTooltip_Hide)
+        button:SetScript('OnLeave', GameTooltip_Hide)
         self.buttons[index] = button
     end
     button:Show()
@@ -343,7 +401,7 @@ end
 local function AcquireLine(self, index)
     local line = self.lines[index]
     if not line then
-        line = self:CreateLine(nil, "BACKGROUND")
+        line = self:CreateLine(nil, 'BACKGROUND')
         line:NCDisablePixelSnap()
         self.lines[index] = line
     end
@@ -357,29 +415,34 @@ end
 ---@param size number
 local function PlaceButton(self, button, entry, size, x, y)
     button.entryID, button.spellID = entry.entryID, entry.spellID
-    button.icon:SetTexture(entry.icon or C_Spell.GetSpellTexture(entry.spellID))
+    button.icon:SetTexture(entry.icon or GetSpellTexture(entry.spellID))
     button:ClearAllPoints()
     button:NCSetSize(size, size)
-    button:NCSetPoint("CENTER", self, "TOPLEFT", x, y)
+    button:NCSetPoint('CENTER', self, 'TOPLEFT', x, y)
     PaintButton(button)
 end
 
----Lay one tree out from its top-left corner at a cell size: nodes on the cell grid, choice nodes split in two.
+-- Layout --
+
+-- One tree from its top-left corner, nodes on the cell grid and choice nodes split in two
 ---@return number buttonsUsed, number linesUsed
 local function LayoutTree(self, tree, left, top, cell, icon, buttonIndex, lineIndex)
     local bounds = Bounds(tree)
-    if bounds.minX == huge then return buttonIndex, lineIndex end
+    if bounds.minX == huge then
+        return buttonIndex, lineIndex
+    end
 
-    -- Whole-pixel centres with even icon sizes keep every edge on a pixel.
+    -- Whole-pixel centers with even icon sizes keep every edge on a pixel
     local centers = {}
     for nodeID, node in pairs(tree.nodes) do
         centers[nodeID] = {
-            Snap(left + ((node.x - bounds.minX) / UNIT + 0.5) * cell),
-            Snap(top - ((node.y - bounds.minY) / UNIT + 0.5) * cell),
+            pixel.ToPixelGrid(left + ((node.x - bounds.minX) / UNIT + 0.5) * cell),
+            pixel.ToPixelGrid(top - ((node.y - bounds.minY) / UNIT + 0.5) * cell),
         }
     end
     local muted = self.gui.theme.textSecondary
-    local half = pixel.GetMult() / 2 -- a 1px line drawn on a pixel edge would smear across two
+    -- A 1px line drawn on a pixel edge would smear across two
+    local half = pixel.GetMult() / 2
     for nodeID, node in pairs(tree.nodes) do
         for _, edge in ipairs(node.edges or {}) do
             local to = centers[edge.targetNode]
@@ -388,8 +451,8 @@ local function LayoutTree(self, tree, left, top, cell, icon, buttonIndex, lineIn
                 local line = AcquireLine(self, lineIndex)
                 local from = centers[nodeID]
                 line:SetColorTexture(muted[1], muted[2], muted[3], 0.35)
-                line:SetStartPoint("TOPLEFT", self, from[1] + half, from[2] - half)
-                line:SetEndPoint("TOPLEFT", self, to[1] + half, to[2] - half)
+                line:SetStartPoint('TOPLEFT', self, from[1] + half, from[2] - half)
+                line:SetEndPoint('TOPLEFT', self, to[1] + half, to[2] - half)
             end
         end
     end
@@ -401,7 +464,7 @@ local function LayoutTree(self, tree, left, top, cell, icon, buttonIndex, lineIn
         if entry.choices > 1 then
             local step = choice + CHOICE_GAP
             local shift = (entry.choice - (entry.choices + 1) / 2) * step
-            PlaceButton(self, AcquireButton(self, buttonIndex), entry, choice, center[1] + Snap(shift), center[2])
+            PlaceButton(self, AcquireButton(self, buttonIndex), entry, choice, center[1] + pixel.ToPixelGrid(shift), center[2])
         else
             PlaceButton(self, AcquireButton(self, buttonIndex), entry, icon, center[1], center[2])
         end
@@ -409,25 +472,27 @@ local function LayoutTree(self, tree, left, top, cell, icon, buttonIndex, lineIn
     return buttonIndex, lineIndex
 end
 
----Lay a row of trees out side by side, centred in the width.
+-- A row of trees side by side, centered in the width
 local function LayoutRow(self, row, width, top, cell, icon, buttonIndex, lineIndex)
     local rowW = RowSize(row)
-    local left = Snap((width - rowW * cell) / 2)
+    local left = pixel.ToPixelGrid((width - rowW * cell) / 2)
     for _, tree in ipairs(row) do
         buttonIndex, lineIndex = LayoutTree(self, tree, left, top, cell, icon, buttonIndex, lineIndex)
-        left = left + Snap((CellSize(tree) + TREE_GAP) * cell)
+        left = left + pixel.ToPixelGrid((CellSize(tree) + TREE_GAP) * cell)
     end
     return buttonIndex, lineIndex
 end
 
----The apex entries in one centred row, each a large icon.
+-- The apex entries in one centered row, each a large icon
 ---@return number buttonsUsed
 local function LayoutApex(self, row, width, height, cell, buttonIndex)
     local size = min(Even(cell * APEX_SHARE), Even(height))
     local count = 0
-    for _, tree in ipairs(row) do count = count + #tree.entries end
+    for _, tree in ipairs(row) do
+        count = count + #tree.entries
+    end
     local step = size + APEX_GAP
-    local x = Snap((width - (count * step - APEX_GAP)) / 2 + size / 2)
+    local x = pixel.ToPixelGrid((width - (count * step - APEX_GAP)) / 2 + size / 2)
     for _, tree in ipairs(row) do
         for _, entry in ipairs(tree.entries) do
             buttonIndex = buttonIndex + 1
@@ -444,56 +509,72 @@ function TalentTreeMixin:Layout()
 
     local buttonIndex, lineIndex = 0, 0
     local row = SectionRow(self._data, self._section)
-    if self._section == "apex" then
+    if self._section == 'apex' then
         buttonIndex = LayoutApex(self, row, width, height, FitCell(self._data, width), buttonIndex)
-        for i = buttonIndex + 1, #self.buttons do self.buttons[i]:Hide() end
-        for i = 1, #self.lines do self.lines[i]:Hide() end
+        for i = buttonIndex + 1, #self.buttons do
+            self.buttons[i]:Hide()
+        end
+        for i = 1, #self.lines do
+            self.lines[i]:Hide()
+        end
         return
     end
     local _, rowH = RowSize(row)
-    -- The row's height was set at build, so a resize since can't grow the icons past it.
-    local cell = max(MIN_CELL, min(FitCell(self._data, width), math.floor(height / max(rowH, 1))))
+    -- The row's height was set at build, so a resize since can't grow the icons past it
+    local cell = max(MIN_CELL, min(FitCell(self._data, width), floor(height / max(rowH, 1))))
     buttonIndex, lineIndex = LayoutRow(self, row, width, 0, cell, Even(cell * ICON_SHARE), buttonIndex, lineIndex)
 
-    for i = buttonIndex + 1, #self.buttons do self.buttons[i]:Hide() end
-    for i = lineIndex + 1, #self.lines do self.lines[i]:Hide() end
+    for i = buttonIndex + 1, #self.buttons do
+        self.buttons[i]:Hide()
+    end
+    for i = lineIndex + 1, #self.lines do
+        self.lines[i]:Hide()
+    end
 end
+
+-- Pool --
 
 ---@param parent Frame
 ---@param _ any unused
----@param config table
+---@param config KajiGUITalentTreeConfig
 function TalentTreeMixin:OnAcquire(parent, _, config)
     self:SetParent(parent)
     self:ClearAllPoints()
     self._data = config.specID and Kaji.GetTalentTreeData(config.specID)
     self._entries = config.entries
     self._onChange = config.onChange
-    self._section = config.section or "main"
-    self:SetScript("OnSizeChanged", self.Layout)
+    self._section = config.section or 'main'
+    self:SetScript('OnSizeChanged', self.Layout)
     self:Show()
     self:Layout()
 end
 
 function TalentTreeMixin:OnRelease()
-    self:SetScript("OnSizeChanged", nil)
+    self:SetScript('OnSizeChanged', nil)
     self._data, self._entries, self._onChange = nil, nil, nil
-    for _, button in ipairs(self.buttons) do button:Hide() end
-    for _, line in ipairs(self.lines) do line:Hide() end
+    for _, button in ipairs(self.buttons) do
+        button:Hide()
+    end
+    for _, line in ipairs(self.lines) do
+        line:Hide()
+    end
 end
 
----@class KajiGUITalentTree : KajiGUITalentTreeMixin
-
 Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
-    local frame = CreateFrame("Frame", nil, gui._poolHost) --[[@as KajiGUITalentTree]]
+    ---@type KajiGUITalentTree
+    local frame = CreateFrame('Frame', nil, gui._poolHost)
     frame.gui = gui
     frame.buttons = {}
     frame.lines = {}
     return Mixin(frame, TalentTreeMixin)
 end)
 
+-- Create --
+
 ---@param parent Frame
----@param config table { specID, section?, entries, onChange? }
+---@param label? string
+---@param config KajiGUITalentTreeConfig
 ---@return KajiGUITalentTree
-function InstanceMixin:CreateTalentTree(parent, config)
-    return self:BuildWidget(WIDGET_TYPE, parent, nil, config)
+function InstanceMixin:CreateTalentTree(parent, label, config)
+    return self:BuildWidget(WIDGET_TYPE, parent, label, config)
 end

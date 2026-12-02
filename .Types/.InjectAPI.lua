@@ -7,45 +7,43 @@
 local Font
 
 ---@class EditBox ---@diagnostic disable-line: class-shadows-builtin
+---@field NCSetTextInsets fun(self: EditBox, left: number, right: number, top: number, bottom: number) Pixel-snapped SetTextInsets, the text a quarter pixel right and up
 local EditBox
 
----Style a FontString / Font / EditBox in one call. Resolves the font face (DB block, explicit LSM
----name/path, or the global font when `source` is nil), size, outline, and shadow, then registers the
----object so `NRSKNUI:RefreshFontStyles` re-applies it on a profile or global-font change.
+---Font face, size, outline and shadow in one call, applied again on a profile or global font change
 ---
 ---[Documentation](https://github.com/Nrsken/NorskenUI/blob/PTR/Docs/API.md#setfontstyle)
----@param source? string|table DB block, explicit LSM name / path, or nil for the global font
----@param size? number explicit size, or a size override when `source` is a DB block
----@param outline? string explicit outline, or an outline override when `source` is a DB block
----@param shadow? table explicit shadow, or a shadow override when `source` is a DB block
----@param skip? boolean internal: set during RefreshFontStyles to avoid re-registering
+---@param source? string|table settings block, LSM name or path, nil for the global font
+---@param size? number overrides the block's
+---@param outline? string overrides the block's
+---@param shadow? table overrides the block's
+---@param skip? boolean set by RefreshFontStyles so it doesn't register again
 ---@param setOwner? boolean point an owning Button/CheckButton's state font objects at ours
 ---@return boolean applied
 function Font:SetFontStyle(source, size, outline, shadow, skip, setOwner) end
 
----Anchor a string to its config anchor and align both axes from that same point, then register it so
----`NRSKNUI:RefreshFontStyles` re-applies it — must run after the font pass since SetFontObject resets
----justify. AnchorFrom encodes both axes: TOPRIGHT -> point TOPRIGHT, H RIGHT, V TOP.
+---Anchor a string to its config anchor and justify both axes from it, TOPRIGHT as RIGHT and TOP
+---Runs after SetFontStyle, as SetFontObject resets the justify
 ---
 ---[Documentation](https://github.com/Nrsken/NorskenUI/blob/PTR/Docs/API.md#setfontjustify)
----@param source table|string DB block with a Position.AnchorFrom, or a string anchor
----@param parent? Frame anchor parent, defaults to self:GetParent()
+---@param source table|string settings block with a Position.AnchorFrom or an anchor point
+---@param parent? Frame its parent by default
 ---@param offsetX? number
 ---@param offsetY? number
----@param skip? boolean internal: set during RefreshFontStyles to avoid re-registering
----@param bound? table a second edge { relTo, point, relPoint, offsetX, offsetY } so the string gets a fixed width and truncates, or a list of such edges that replaces the anchor point
----@param flip? boolean true to flip the X offset when the anchor is on the right side of the parent
+---@param skip? boolean set by RefreshFontStyles so it doesn't register again
+---@param bound? table a second SetPoint argument list for a fixed width or a list of them
+---@param flip? boolean flips the X offset for an anchor on the parent's right
 ---@return boolean applied
 function Font:SetFontJustify(source, parent, offsetX, offsetY, skip, bound, flip) end
 
 ---Style a FontString / Font / EditBox in one call. See `Font:SetFontStyle`.
 ---
 ---[Documentation](https://github.com/Nrsken/NorskenUI/blob/PTR/Docs/API.md#setfontstyle)
----@param source? string|table DB block, explicit LSM name / path, or nil for the global font
----@param size? number explicit size, or a size override when `source` is a DB block
----@param outline? string explicit outline, or an outline override when `source` is a DB block
----@param shadow? table explicit shadow, or a shadow override when `source` is a DB block
----@param skip? boolean internal: set during RefreshFontStyles to avoid re-registering
+---@param source? string|table settings block, LSM name or path, nil for the global font
+---@param size? number overrides the block's
+---@param outline? string overrides the block's
+---@param shadow? table overrides the block's
+---@param skip? boolean set by RefreshFontStyles so it doesn't register again
 ---@param setOwner? boolean point an owning Button/CheckButton's state font objects at ours
 ---@return boolean applied
 function EditBox:SetFontStyle(source, size, outline, shadow, skip, setOwner) end
@@ -53,13 +51,13 @@ function EditBox:SetFontStyle(source, size, outline, shadow, skip, setOwner) end
 ---Anchor a string to its config anchor and align both axes. See `Font:SetFontJustify`.
 ---
 ---[Documentation](https://github.com/Nrsken/NorskenUI/blob/PTR/Docs/API.md#setfontjustify)
----@param source table|string DB block with a Position.AnchorFrom, or a string anchor
----@param parent? Frame anchor parent, defaults to self:GetParent()
+---@param source table|string settings block with a Position.AnchorFrom or an anchor point
+---@param parent? Frame its parent by default
 ---@param offsetX? number
 ---@param offsetY? number
----@param skip? boolean internal: set during RefreshFontStyles to avoid re-registering
----@param bound? table a second edge { relTo, point, relPoint, offsetX, offsetY } so the string gets a fixed width and truncates, or a list of such edges that replaces the anchor point
----@param flip? boolean true to flip the X offset when the anchor is on the right side of the parent
+---@param skip? boolean set by RefreshFontStyles so it doesn't register again
+---@param bound? table a second SetPoint argument list for a fixed width or a list of them
+---@param flip? boolean flips the X offset for an anchor on the parent's right
 ---@return boolean applied
 function EditBox:SetFontJustify(source, parent, offsetX, offsetY, skip, bound, flip) end
 
@@ -378,6 +376,7 @@ local MaskTexture
 
 ---@class Line ---@diagnostic disable-line: class-shadows-builtin
 ---@field NCDisablePixelSnap fun(self: Line) Disable Blizzard's grid snapping / texel bias on this line
+---@field NCSetDiagonal fun(self: Line, relativeTo: Region|Frame, startX: number, startY: number, endX: number, endY: number) One pixel thick between two hairlines, each y the bottom edge of its hairline
 local Line
 
 -- FontStrings receive the pixel-perfect widget methods too (injected in InjectionAPI).
@@ -395,11 +394,11 @@ local FontString
 ---Style this FontString in one call (font face, size, outline, shadow). See `Font:SetFontStyle`.
 ---
 ---[Documentation](https://github.com/Nrsken/NorskenUI/blob/PTR/Docs/API.md#setfontstyle)
----@param source? string|table DB block, explicit LSM name / path, or nil for the global font
----@param size? number explicit size, or a size override when `source` is a DB block
----@param outline? string explicit outline, or an outline override when `source` is a DB block
----@param shadow? table explicit shadow, or a shadow override when `source` is a DB block
----@param skip? boolean internal: set during RefreshFontStyles to avoid re-registering
+---@param source? string|table settings block, LSM name or path, nil for the global font
+---@param size? number overrides the block's
+---@param outline? string overrides the block's
+---@param shadow? table overrides the block's
+---@param skip? boolean set by RefreshFontStyles so it doesn't register again
 ---@param setOwner? boolean point an owning Button/CheckButton's state font objects at ours
 ---@return boolean applied
 function FontString:SetFontStyle(source, size, outline, shadow, skip, setOwner) end
@@ -407,13 +406,13 @@ function FontString:SetFontStyle(source, size, outline, shadow, skip, setOwner) 
 ---Anchor this FontString to its config anchor and align both axes. See `Font:SetFontJustify`.
 ---
 ---[Documentation](https://github.com/Nrsken/NorskenUI/blob/PTR/Docs/API.md#setfontjustify)
----@param source table|string DB block with a Position.AnchorFrom, or a string anchor
----@param parent? Frame anchor parent, defaults to self:GetParent()
+---@param source table|string settings block with a Position.AnchorFrom or an anchor point
+---@param parent? Frame its parent by default
 ---@param offsetX? number
 ---@param offsetY? number
----@param skip? boolean internal: set during RefreshFontStyles to avoid re-registering
----@param bound? table a second edge { relTo, point, relPoint, offsetX, offsetY } so the string gets a fixed width and truncates, or a list of such edges that replaces the anchor point
----@param flip? boolean true to flip the X offset when the anchor is on the right side of the parent
+---@param skip? boolean set by RefreshFontStyles so it doesn't register again
+---@param bound? table a second SetPoint argument list for a fixed width or a list of them
+---@param flip? boolean flips the X offset for an anchor on the parent's right
 ---@return boolean applied
 function FontString:SetFontJustify(source, parent, offsetX, offsetY, skip, bound, flip) end
 

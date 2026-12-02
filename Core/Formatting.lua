@@ -1,26 +1,25 @@
 ---@class NorskenCore
 local Core = select(2, ...)
 
-local math_floor = math.floor
-local math_max = math.max
-local string_format = string.format
-local tostring = tostring
-local tconcat = table.concat
 local CreateColor = CreateColor
-local tonumber = tonumber
+local format = string.format
+local tconcat = table.concat
+local tostring = tostring
+local floor = math.floor
+local ipairs = ipairs
 local unpack = unpack
-
-local enumUp = Enum.NumericRuleFormatRounding.Up
-local enumDown = Enum.NumericRuleFormatRounding.Down
-local enumNearest = Enum.NumericRuleFormatRounding.Nearest
-
-Core.MINUTES_SECONDS_FORMAT = '%d:%02d' -- the one breakpoint format with two numbers, 2:10
+local max = math.max
 
 local CreateNumericRuleFormatter = C_StringUtil.CreateNumericRuleFormatter
+local CreateColorCurve = C_CurveUtil.CreateColorCurve
 
-local TOKEN_NORMAL, TOKEN_PERCENT, TOKEN_PLACEHOLDER = 0, 1, 2
+local NumericRuleFormatRounding = Enum.NumericRuleFormatRounding
+local LuaCurveType = Enum.LuaCurveType
 
--- the styles FormatTime knows, with a sample for the pickers; MM:SS.f is left out, only a timer refreshing fast enough for tenths offers it
+Core.MINUTES_SECONDS_FORMAT = '%d:%02d' -- The one breakpoint format with two numbers, 2:10
+
+-- The styles FormatTime knows, with a sample for the pickers
+-- MM:SS.f is left out, as only a timer refreshing fast enough for tenths offers it
 Core.TimeFormats = {
     ['MM:SS']  = '01:30',
     ['M:SS']   = '1:30',
@@ -31,7 +30,7 @@ Core.TimeFormats = {
     ['Smart']  = '1m / 30s',
 }
 
--- what can sit between two parts of a text; filled in place, GUI files keep it from load
+-- What can sit between two parts of a text, filled in place as GUI files keep it from load
 Core.Separators = {}
 Core:OnLanguageSet(function()
     local separators = Core.Separators
@@ -45,70 +44,89 @@ Core:OnLanguageSet(function()
     separators['»'] = '»'
 end)
 
----Format a duration in seconds into one of the TimeFormats styles.
----@param seconds number
----@param format? string a TimeFormats key or 'MM:SS.f' (defaults to "MM:SS")
----@return string
-function Core:FormatTime(seconds, format)
-    seconds = seconds or 0
-    if seconds < 0 then seconds = 0 end
+-- Time --
 
-    if format == 'MM:SS.f' then
-        -- Sub-second display, so keep the fraction instead of rounding to whole seconds.
-        local whole = math_floor(seconds)
-        local tenths = math_floor((seconds - whole) * 10)
-        return string_format('%02d:%02d.%d', math_floor(whole / 60), whole % 60, tenths)
+---Format a duration in seconds into one of the TimeFormats styles
+---@param seconds number
+---@param style? string a TimeFormats key or 'MM:SS.f', MM:SS when left out
+---@return string
+function Core:FormatTime(seconds, style)
+    if seconds < 0 then
+        seconds = 0
     end
 
-    local total = math_floor(seconds + 0.5)
-    local mins = math_floor(total / 60)
+    if style == 'MM:SS.f' then
+        -- Keep the fraction instead of rounding to whole seconds
+        local whole = floor(seconds)
+        local tenths = floor((seconds - whole) * 10)
+        return format('%02d:%02d.%d', floor(whole / 60), whole % 60, tenths)
+    end
+
+    local total = floor(seconds + 0.5)
+    local mins = floor(total / 60)
     local secs = total % 60
 
-    if format == 'M:SS' then
-        return string_format('%d:%02d', mins, secs)
-    elseif format == 'MmSs' then
-        return string_format('%02dm %02ds', mins, secs)
-    elseif format == 'MmSs_c' then
-        if mins > 0 then return string_format('%dm %ds', mins, secs) end
-        return string_format('%ds', secs)
-    elseif format == 'Ss' then
-        return string_format('%ds', total)
-    elseif format == 'S' then
+    if style == 'M:SS' then
+        return format('%d:%02d', mins, secs)
+    elseif style == 'MmSs' then
+        return format('%02dm %02ds', mins, secs)
+    elseif style == 'MmSs_c' then
+        if mins > 0 then
+            return format('%dm %ds', mins, secs)
+        end
+        return format('%ds', secs)
+    elseif style == 'Ss' then
+        return format('%ds', total)
+    elseif style == 'S' then
         return tostring(total)
-    elseif format == 'Smart' then
-        if total >= 60 then return string_format('%dm', mins) end
-        return string_format('%ds', total)
+    elseif style == 'Smart' then
+        if total >= 60 then
+            return format('%dm', mins)
+        end
+        return format('%ds', total)
     end
 
-    return string_format('%02d:%02d', mins, secs)
+    return format('%02d:%02d', mins, secs)
 end
 
----Turn tokens in a format string into their replacements, idea based on WA patterns where %p becomes a timer.
----@param formatStr string
----@param replacements table<string, string> Token name without the leading "%" -> replacement text, may already contain color codes.
----@param wrapLiteral? fun(text: string): string Wrap each literal run, e.g. to color it, omit to leave literals untouched.
----@return string
-function Core:FormatTokens(formatStr, replacements, wrapLiteral)
-    if not formatStr or formatStr == "" then return "" end
+-- Tokens --
 
+local TOKEN_NORMAL = 0
+local TOKEN_PERCENT = 1
+local TOKEN_PLACEHOLDER = 2
+
+-- Add the literal run from first to before stop, wrapped when asked
+---@param result string[]
+---@param template string
+---@param first integer
+---@param stop integer
+---@param wrapLiteral? fun(text: string): string
+local function FlushLiteral(result, template, first, stop, wrapLiteral)
+    if stop > first then
+        local text = template:sub(first, stop - 1)
+        result[#result + 1] = wrapLiteral and wrapLiteral(text) or text
+    end
+end
+
+---Turn tokens in a format string into their texts, in the WA style where %p is a timer
+---@param template string
+---@param replacements table<string, string> token name without its %, to its text
+---@param wrapLiteral? fun(text: string): string wraps each literal run, to color it
+---@return string
+function Core:FormatTokens(template, replacements, wrapLiteral)
     local result = {}
     local state = TOKEN_NORMAL
-    local pos, len = 1, #formatStr
-    local literalStart = 1 -- First char of the pending literal run
-    local percentStart     -- Position of the '%' that opened the current token attempt
-    local nameStart        -- First char of the current token name
+    local pos, len = 1, #template
     local braced = false
-
-    -- Emit sub(literalStart, endExclusive - 1) as one literal run, color-wrapped if requested.
-    local function FlushLiteral(endExclusive)
-        if endExclusive > literalStart then
-            local text = formatStr:sub(literalStart, endExclusive - 1)
-            result[#result + 1] = wrapLiteral and wrapLiteral(text) or text
-        end
-    end
+    -- First char of the pending literal run
+    local literalStart = 1
+    -- The % that opened the current token
+    local percentStart
+    -- First char of the current token name
+    local nameStart
 
     while pos <= len do
-        local byte = formatStr:byte(pos)
+        local byte = template:byte(pos)
 
         if state == TOKEN_NORMAL then
             if byte == 37 then -- %
@@ -116,11 +134,12 @@ function Core:FormatTokens(formatStr, replacements, wrapLiteral)
                 percentStart = pos
             end
         elseif state == TOKEN_PERCENT then
-            if byte == 37 then             -- %% -> a single literal %
-                FlushLiteral(percentStart) -- Text before the first %
-                literalStart = pos         -- Keep the second % as the start of the next run
+            if byte == 37 then
+                -- %% is one literal %, so the second starts the next run
+                FlushLiteral(result, template, literalStart, percentStart, wrapLiteral)
+                literalStart = pos
                 state = TOKEN_NORMAL
-            elseif byte == 123 then        -- %{  braced token
+            elseif byte == 123 then -- %{
                 nameStart = pos + 1
                 braced = true
                 state = TOKEN_PLACEHOLDER
@@ -129,13 +148,13 @@ function Core:FormatTokens(formatStr, replacements, wrapLiteral)
                 braced = false
                 state = TOKEN_PLACEHOLDER
             else
-                -- % followed by punctuation/space, the % stays part of the literal run.
+                -- A % before punctuation or a space stays part of the literal run
                 state = TOKEN_NORMAL
             end
         elseif state == TOKEN_PLACEHOLDER then
             local finished, nameEnd, consumeTerminator
             if braced then
-                if byte == 125 then -- } closes the braced token
+                if byte == 125 then -- }
                     finished, nameEnd, consumeTerminator = true, pos - 1, true
                 end
             elseif not ((byte >= 97 and byte <= 122) or (byte >= 65 and byte <= 90) or (byte >= 48 and byte <= 57)) then
@@ -143,9 +162,9 @@ function Core:FormatTokens(formatStr, replacements, wrapLiteral)
             end
 
             if finished then
-                local seg = replacements[formatStr:sub(nameStart, nameEnd)]
+                local seg = replacements[template:sub(nameStart, nameEnd)]
                 if seg then
-                    FlushLiteral(percentStart) -- Text before the token
+                    FlushLiteral(result, template, literalStart, percentStart, wrapLiteral)
                     result[#result + 1] = seg
                     literalStart = consumeTerminator and pos + 1 or pos
                 end
@@ -164,18 +183,17 @@ function Core:FormatTokens(formatStr, replacements, wrapLiteral)
         pos = pos + 1
     end
 
-    -- An unbraced token can run to the end of the string, no terminating char.
+    -- An unbraced token can run to the end of the string
     if state == TOKEN_PLACEHOLDER and not braced then
-        local seg = replacements[formatStr:sub(nameStart, len)]
+        local seg = replacements[template:sub(nameStart, len)]
         if seg then
-            FlushLiteral(percentStart)
+            FlushLiteral(result, template, literalStart, percentStart, wrapLiteral)
             result[#result + 1] = seg
             literalStart = len + 1
         end
     end
 
-    -- Flush any remaining literal run at the end of the string.
-    FlushLiteral(len + 1)
+    FlushLiteral(result, template, literalStart, len + 1, wrapLiteral)
 
     return tconcat(result)
 end
@@ -184,31 +202,50 @@ end
 
 local POINT_KEYS = { 'pointOne', 'pointTwo', 'pointThree', 'pointFour', 'pointFive', 'pointSix' }
 local COLOR_KEYS = { 'colorOne', 'colorTwo', 'colorThree', 'colorFour', 'colorFive', 'colorSix' }
+
 local formatterCache = {}
 
----Minutes, hours and days round to nearest, seconds round up so a running timer never reads 0.
+local stepCurve
+local stepCurveKey
+
+---Minutes, hours and days round to nearest, seconds round up so a timer never reads 0
 ---@param fmt string
 ---@return number div seconds per displayed unit
 ---@return number step
 ---@return boolean nearest
 function Core:GetDurationFormatUnit(fmt)
-    if fmt:find('dd$') then return 86400, 1, true end -- '%dd'; a bare d$ would also match seconds' '%d'
-    if fmt:find('h$') then return 3600, 1, true end
-    if fmt:find('m$') then return 60, 1, true end
+    -- Days end in dd, as a bare d$ would also match the seconds' %d
+    if fmt:find('dd$') then
+        return 86400, 1, true
+    end
+    if fmt:find('h$') then
+        return 3600, 1, true
+    end
+    if fmt:find('m$') then
+        return 60, 1, true
+    end
     return 1, fmt:find('%.1f') and 0.1 or 1, false
 end
 
+---@param fmt string
+---@return table component
 local function DurationComponent(fmt)
     local div, step, nearest = Core:GetDurationFormatUnit(fmt)
-    -- Seconds leave div out, as the formatter was always fed them.
-    return { div = div ~= 1 and div or nil, step = step, rounding = nearest and enumNearest or enumUp }
+    -- Seconds leave div out, as the formatter was always fed them
+    local rounding = nearest and NumericRuleFormatRounding.Nearest or NumericRuleFormatRounding.Up
+    return { div = div ~= 1 and div or nil, step = step, rounding = rounding }
 end
 
----Ordered rgba per breakpoint, nil when the format strings should stay uncolored.
+-- Each breakpoint's rgba, nil when the format strings stay uncolored
+---@param useBreakpointColors? boolean
+---@param singleColor? number[]
+---@return number[][]?
 local function ResolveBreakpointColors(useBreakpointColors, singleColor)
     if singleColor then
         local colors = {}
-        for i = 1, #COLOR_KEYS do colors[i] = singleColor end
+        for i = 1, #COLOR_KEYS do
+            colors[i] = singleColor
+        end
         return colors
     elseif not useBreakpointColors then
         return nil
@@ -216,23 +253,26 @@ local function ResolveBreakpointColors(useBreakpointColors, singleColor)
 
     local stored = Core:GetSharedSettings().globalMedia.profileColorBreakPoint
     local colors = {}
-    for i = 1, #COLOR_KEYS do colors[i] = stored[COLOR_KEYS[i]] end
+    for i = 1, #COLOR_KEYS do
+        colors[i] = stored[COLOR_KEYS[i]]
+    end
     return colors
 end
 
----Where each breakpoint starts, in seconds.
+-- Where each breakpoint starts, in seconds
 ---@return number[]
 local function BreakpointStarts()
     local points = Core:GetSharedSettings().globalMedia.profileBreakPoints
     local starts = {}
     for i = 1, #POINT_KEYS do
-        -- point one starts at 0 so short durations are covered; the rest only stay ascending
-        starts[i] = (i == 1) and 0 or math_max(tonumber(points[POINT_KEYS[i]].threshold) or 0, starts[i - 1] + 1)
+        -- Point one starts at 0 so short durations are covered, the rest only stay ascending
+        starts[i] = (i == 1) and 0 or max(points[POINT_KEYS[i]].threshold, starts[i - 1] + 1)
     end
     return starts
 end
 
----@param colors? number[][] Per-breakpoint rgba from ResolveBreakpointColors.
+---@param colors? number[][] each breakpoint's rgba
+---@return table[]
 local function BuildDurationBreakpoints(colors)
     local points = Core:GetSharedSettings().globalMedia.profileBreakPoints
     local starts = BreakpointStarts()
@@ -241,21 +281,24 @@ local function BuildDurationBreakpoints(colors)
     for i = 1, #POINT_KEYS do
         local point = points[POINT_KEYS[i]]
         local threshold = starts[i]
-        local format = colors and CreateColor(unpack(colors[i])):WrapTextInColorCode(point.format) or point.format
+        local pattern = colors and CreateColor(unpack(colors[i])):WrapTextInColorCode(point.format) or point.format
 
         if point.format == Core.MINUTES_SECONDS_FORMAT then
-            -- Whole seconds rounded up first, like the seconds formats, then split into minutes and the rest.
+            -- Whole seconds rounded up first, like the seconds formats, then split into minutes
             breakpoints[i] = {
                 threshold = threshold,
                 step = 1,
-                rounding = enumUp,
-                format = format,
-                components = { { div = 60, step = 1, rounding = enumDown }, { mod = 60, step = 1, rounding = enumDown } },
+                rounding = NumericRuleFormatRounding.Up,
+                format = pattern,
+                components = {
+                    { div = 60, step = 1, rounding = NumericRuleFormatRounding.Down },
+                    { mod = 60, step = 1, rounding = NumericRuleFormatRounding.Down },
+                },
             }
         else
             breakpoints[i] = {
                 threshold = threshold,
-                format = format,
+                format = pattern,
                 components = { DurationComponent(point.format) },
             }
         end
@@ -264,7 +307,7 @@ local function BuildDurationBreakpoints(colors)
     return breakpoints
 end
 
----A text's own Time Format: `precision` decimals below `below` seconds, whole seconds to a minute, then m / h / d.
+---A text's own Time Format, decimals under a threshold, then whole seconds, m, h and d
 ---@param below number seconds, 0 for no decimals
 ---@param precision number decimals, 1 or 2
 ---@return table formatter
@@ -274,7 +317,8 @@ function Core:GetPrecisionDurationFormatter(below, precision)
     if not formatter then
         local breakpoints = {}
         if below > 0 then
-            breakpoints[1] = { threshold = 0, format = '%.' .. precision .. 'f', components = { { step = 10 ^ -precision, rounding = enumUp } } }
+            local component = { step = 10 ^ -precision, rounding = NumericRuleFormatRounding.Up }
+            breakpoints[1] = { threshold = 0, format = '%.' .. precision .. 'f', components = { component } }
         end
         if below < 60 then
             breakpoints[#breakpoints + 1] = { threshold = below, format = '%d', components = { DurationComponent('%d') } }
@@ -293,10 +337,10 @@ function Core:RefreshAuraDurationFormatter()
     formatterCache = {}
 end
 
----Formatter for aura duration text, tenths below the second breakpoint, whole seconds, then m / h / d.
----@param useBreakpointColors? boolean Use per-breakpoint colorized format strings for instant threshold color changes.
----@param singleColor? number[] Optional single RGBA color to apply across all breakpoints.
----@return table formatter A NumericFormatter usable as SetDurationText's `textFormatter` option.
+---Aura duration text formatter, tenths below the second breakpoint, then seconds, m, h and d
+---@param useBreakpointColors? boolean color each breakpoint's format, so it changes color at once
+---@param singleColor? number[] one rgba for every breakpoint
+---@return table formatter for SetDurationText's textFormatter option
 function Core:GetAuraDurationFormatter(useBreakpointColors, singleColor)
     local key = singleColor and tconcat(singleColor, ':') or useBreakpointColors and 'breakpoint' or 'plain'
 
@@ -310,7 +354,7 @@ function Core:GetAuraDurationFormatter(useBreakpointColors, singleColor)
     return formatter
 end
 
----How the shared Duration Text colours a time left; with none picked it fades.
+---How the shared Duration Text colors a time left, fading when none is picked
 ---@return 'single'|'breakpoint'|'curve'
 function Core:GetSharedDurationMode()
     local media = Core:GetSharedSettings().globalMedia
@@ -322,9 +366,7 @@ function Core:GetSharedDurationMode()
     return 'curve'
 end
 
-local stepCurve, stepCurveKey
-
----The shared Duration Text colours as one curve on the time left, whichever the mode.
+---The shared Duration Text colors as one curve on the time left, whichever the mode
 ---@return ColorCurveObject
 function Core:GetSharedDurationColorCurve()
     local mode = Core:GetSharedDurationMode()
@@ -332,20 +374,21 @@ function Core:GetSharedDurationColorCurve()
         return Core.curves.AuraDurationColor
     end
 
-    -- every shared change bumps SharedVersion, so nothing has to refresh this
+    -- Every shared change bumps SharedVersion, so nothing has to refresh this
     local key = mode .. Core.SharedVersion
     if stepCurveKey ~= key then
         local media = Core:GetSharedSettings().globalMedia
         local colors = ResolveBreakpointColors(true, mode == 'single' and media.durationSingleColorValue or nil)
         ---@cast colors -nil
-        local curve = C_CurveUtil.CreateColorCurve()
-        curve:SetType(Enum.LuaCurveType.Step)
-        -- the first step reaches below zero, where nothing reads
+        local curve = CreateColorCurve()
+        curve:SetType(LuaCurveType.Step)
+        -- The first step reaches below zero, where nothing reads
         curve:AddPoint(-1, CreateColor(unpack(colors[1])))
         for i, start in ipairs(BreakpointStarts()) do
             curve:AddPoint(start, CreateColor(unpack(colors[i])))
         end
-        stepCurve, stepCurveKey = curve, key
+        stepCurve = curve
+        stepCurveKey = key
     end
     return stepCurve
 end

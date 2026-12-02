@@ -5,7 +5,7 @@ Core.Enum = {}
 
 ---@enum NorskenCore.DispelType
 local DispelType = {
-    -- Source: https://wago.tools/db2/SpellDispelType
+    -- From https://wago.tools/db2/SpellDispelType
     None = 0,
     Magic = 1,
     Curse = 2,

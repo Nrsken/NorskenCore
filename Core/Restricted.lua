@@ -3,49 +3,42 @@ local Core = select(2, ...)
 ---@class RestrictedModule
 local Restricted = Core.Ace:NewModule('Restricted', 'AceEvent-3.0')
 
-local type = type
-local pcall = pcall
-local pairs = pairs
+local UnitGroupRolesAssigned = UnitGroupRolesAssigned
+local UnitAffectingCombat = UnitAffectingCombat
+local InCombatLockdown = InCombatLockdown
+local geterrorhandler = geterrorhandler
+local canaccessvalue = canaccessvalue
+local issecretvalue = issecretvalue
+local CreateFrame = CreateFrame
+local UnitExists = UnitExists
+local UnitIsAFK = UnitIsAFK
+local UnitIsDND = UnitIsDND
+local wipe = table.wipe
 local ipairs = ipairs
 local xpcall = xpcall
-local wipe = wipe
-local CreateFrame = CreateFrame
-local geterrorhandler = geterrorhandler
-local UnitIsDND = UnitIsDND
-local UnitIsAFK = UnitIsAFK
-local UnitExists = UnitExists
-local issecretvalue = issecretvalue
-local canaccessvalue = canaccessvalue
-local InCombatLockdown = InCombatLockdown
-local UnitAffectingCombat = UnitAffectingCombat
-local UnitGroupRolesAssigned = UnitGroupRolesAssigned
+local pairs = pairs
+local pcall = pcall
+local type = type
 
 local GetAddOnRestrictionState = C_RestrictedActions.GetAddOnRestrictionState
+local IsEncounterInProgress = C_InstanceEncounter.IsEncounterInProgress
+local ShouldCooldownsBeSecret = C_Secrets.ShouldCooldownsBeSecret
 local GetSpellAuraSecrecy = C_Secrets.GetSpellAuraSecrecy
 local ShouldAurasBeSecret = C_Secrets.ShouldAurasBeSecret
-local ShouldCooldownsBeSecret = C_Secrets.ShouldCooldownsBeSecret
 
+local RestrictionInactive = Enum.AddOnRestrictionState.Inactive
 local NeverSecret = Enum.SecrecyLevel.NeverSecret
 local RestrictionType = Enum.AddOnRestrictionType
-local RestrictionState = Enum.AddOnRestrictionState
-local RestrictionInactive = RestrictionState and RestrictionState.Inactive
 
-function Restricted:OnInitialize()
-    self.debug = false
-    self:SetEnabledState(true)
-end
-
--- Reverse map of the restriction type enum.
-local typeName = {}
-if RestrictionType then
-    for name, i in pairs(RestrictionType) do
-        typeName[i] = name
-    end
+-- The restriction type enum the other way round
+local TYPE_NAMES = {}
+for name, i in pairs(RestrictionType) do
+    TYPE_NAMES[i] = name
 end
 
 -- Secrets --
 
----Value exists and is not a secret, i.e. safe to read/compare.
+---Value exists and isn't a secret, so it's safe to read and compare
 ---@secret-guard value accessible
 ---@param value any
 ---@return boolean
@@ -54,7 +47,8 @@ function Core:IsSafeValue(value)
     return type(value) ~= 'nil'
 end
 
----May the current (possibly tainted) context touch this frame? Forbidden or access-restricted ones (aura buttons while auras are secret) say no.
+---Whether the current context may touch this frame, forbidden or restricted ones say no
+---Aura buttons are restricted while auras are secret
 ---@param object table
 ---@return boolean
 function Core:CanAccessObject(object)
@@ -69,21 +63,21 @@ function Core:IsSpellAuraSecret(spellID)
     return GetSpellAuraSecrecy(spellID) ~= NeverSecret
 end
 
----Do aura queries hand back secrets in the current context? A secret answer counts as yes.
+---Do aura queries hand back secrets now? A secret answer counts as yes
 ---@return boolean
 function Core:AreAurasSecret()
     local secret = ShouldAurasBeSecret()
     return issecretvalue(secret) or secret == true
 end
 
----Do cooldown queries hand back secrets in the current context? A secret answer counts as yes.
+---Do cooldown queries hand back secrets now? A secret answer counts as yes
 ---@return boolean
 function Core:AreCooldownsSecret()
     local secret = ShouldCooldownsBeSecret()
     return issecretvalue(secret) or secret == true
 end
 
----Safely get a value if it is not secret and can be accessed, otherwise return nil.
+---The value when it can be accessed, otherwise nil
 ---@param value any
 ---@return any|nil
 function Core:SafeValue(value)
@@ -112,7 +106,7 @@ end
 ---@param unit string
 ---@return string|nil
 function Core:GetSafeRole(unit)
-    if not unit or not UnitExists(unit) then return nil end
+    if not UnitExists(unit) then return nil end
     local role = UnitGroupRolesAssigned(unit)
 
     return not issecretvalue(role) and role or nil
@@ -120,7 +114,7 @@ end
 
 -- Unit Token Validation --
 
--- Own frame, never a live handler, probing registers and unregisters UNIT_HEALTH on it.
+-- Its own frame, as probing registers and unregisters UNIT_HEALTH on it
 local unitValidator = CreateFrame('Frame')
 local validTokens = {}
 
@@ -131,7 +125,9 @@ function Core:IsValidUnitToken(unit)
     if type(unit) ~= 'string' then return false end
 
     local cached = validTokens[unit]
-    if cached ~= nil then return cached end
+    if cached ~= nil then
+        return cached
+    end
 
     local valid = false
     if pcall(unitValidator.RegisterUnitEvent, unitValidator, 'UNIT_HEALTH', unit) then
@@ -144,21 +140,33 @@ function Core:IsValidUnitToken(unit)
     return valid
 end
 
+-- Callbacks --
+
+---Run fn through the game's error handler so a broken one can't stop its caller
+---@param fn function?
+---@return boolean? ok
+---@return any ... what fn returned
+function Core:SafeCall(fn, ...)
+    if not fn then return end
+
+    return xpcall(fn, geterrorhandler(), ...)
+end
+
 -- Combat Queue --
 
 local combatQueue = {}
 local queuedFns = {}
--- Combat lockdown only, never the Combat restriction: a reload in combat may still do protected setup until
--- PLAYER_REGEN_DISABLED, which follows PLAYER_ENTERING_WORLD (warcraft.wiki.gg, AddOn loading process).
+-- Lockdown only, not the Combat restriction, as a reload in combat may still do protected
+-- setup until PLAYER_REGEN_DISABLED, which follows PLAYER_ENTERING_WORLD
 local lockdown = false
 
----Run fn now if out of combat lockdown, otherwise defer to PLAYER_REGEN_ENABLED.
----Used for any protected function call.
+---Run fn now unless in combat lockdown, then once it ends
 ---@param fn function
 function Core:RunWhenSafe(fn)
-    if not fn then return end
     if lockdown or InCombatLockdown() then
-        if queuedFns[fn] then return end -- the same function queued twice would only redo the same work
+        -- The same function queued twice would only redo the same work
+        if queuedFns[fn] then return end
+
         queuedFns[fn] = true
         combatQueue[#combatQueue + 1] = fn
     else
@@ -172,39 +180,32 @@ local active = {}
 local restrictionState = 0
 local pending = {}
 
----Check combat state, including the active.Combat flag which is set by PLAYER_REGEN_DISABLED/ENABLED events.
+---Could queries hand back secrets now? Read live, ours may not have run yet
 ---@return boolean
-function Core:InCombat()
-    return active.Combat or InCombatLockdown()
-end
-
----Whether any restriction is on. Read live: a handler for the same event can run before ours sets the flags.
----@return boolean
-function Core:IsRestricted()
-    for i, name in pairs(typeName) do
+function Core:AreSecretsActive()
+    for i, name in pairs(TYPE_NAMES) do
         -- Chat only limits addon messages, it's no restriction on what we show
         if name ~= 'Chat' and GetAddOnRestrictionState(i) ~= RestrictionInactive then return true end
     end
     return false
 end
 
----Current restriction state (0 none, 1 partial, 2 full).
+---Current restriction state, 0 none, 1 partial and 2 full
 ---@return integer
 function Core:GetRestrictionState()
     return restrictionState
 end
 
----Fully restricted i.e combat, encounter, M+, or PvP?
+---Fully restricted, as in combat, an encounter, M+ or PvP
 ---@return boolean
 function Core:IsFullyRestricted()
     return restrictionState == 2
 end
 
----Defer fn until the restriction state is at or below targetState (0 none, 1 partial, 2 full).
----@param targetState integer
+---Defer fn until the restriction state is at or below targetState
+---@param targetState integer 0 none, 1 partial, 2 full
 ---@param fn function
 function Core:DeferUntilUnrestricted(targetState, fn)
-    if not fn then return end
     if restrictionState <= targetState then
         fn()
         return
@@ -212,7 +213,7 @@ function Core:DeferUntilUnrestricted(targetState, fn)
     pending[#pending + 1] = { target = targetState, fn = fn }
 end
 
--- Recompute the overall state from the active type flags and flush eligible pending callbacks.
+-- Work the state out from the active flags and run the callbacks it now allows
 local function Recompute()
     local newState =
         (active.Combat or
@@ -227,7 +228,8 @@ local function Recompute()
     local old = restrictionState
     restrictionState = newState
 
-    if newState < old then -- Restrictions released, run anything now eligible.
+    -- Run what the released restrictions now allow
+    if newState < old then
         local run, keep = {}, {}
         for _, e in ipairs(pending) do
             if e.target >= newState then
@@ -236,63 +238,91 @@ local function Recompute()
                 keep[#keep + 1] = e
             end
         end
-        pending = keep -- Swap first so callbacks may re-queue safely.
-        -- One erroring callback must not abandon the rest of the queue.
-        for i = 1, #run do xpcall(run[i], geterrorhandler()) end
+        -- Swap first so callbacks may queue again safely
+        pending = keep
+        -- One erroring callback must not abandon the rest of the queue
+        for i = 1, #run do
+            Core:SafeCall(run[i])
+        end
     end
+end
+
+-- Combat and Encounter --
+
+local inEncounter = false
+
+---Is the player fighting? Protected work asks InCombatLockdown, which starts a frame later
+---@return boolean
+function Core:InCombat()
+    return UnitAffectingCombat('player')
+end
+
+---Is a boss encounter running? It stays on from its start to its end, through a combat drop
+---@return boolean
+function Core:InEncounter()
+    return inEncounter
+end
+
+---@param running boolean
+local function SetEncounter(running)
+    if running == inEncounter then return end
+    inEncounter = running
+    Restricted:SendMessage('NRSKNUI_ENCOUNTER_CHANGED', running)
 end
 
 -- Lifecycle --
 
 function Restricted:PLAYER_REGEN_DISABLED()
     lockdown = true
-    active.Combat = true
-    Recompute()
+    self:SendMessage('NRSKNUI_COMBAT_CHANGED', true)
 end
 
 function Restricted:PLAYER_REGEN_ENABLED()
     lockdown = false
-    active.Combat = false
-    Recompute()
 
-    -- Flush protected work queued during combat.
+    -- Flush protected work queued during combat
     if #combatQueue > 0 then
         local snapshot = combatQueue
         combatQueue = {}
         wipe(queuedFns)
-        -- One erroring callback must not strand the protected work queued behind it.
+        -- One erroring callback must not strand the protected work queued behind it
         for i = 1, #snapshot do
-            xpcall(snapshot[i], geterrorhandler())
+            Core:SafeCall(snapshot[i])
         end
     end
+
+    self:SendMessage('NRSKNUI_COMBAT_CHANGED', false)
+end
+
+-- IsEncounterInProgress lags ENCOUNTER_START and ENCOUNTER_END, this doesn't
+function Restricted:ENCOUNTER_STATE_CHANGED(_, isInProgress)
+    SetEncounter(isInProgress)
+end
+
+-- Hearthing out of a pull is the one way to leave without an ENCOUNTER_END
+function Restricted:PLAYER_ENTERING_WORLD()
+    SetEncounter(IsEncounterInProgress())
 end
 
 function Restricted:ADDON_RESTRICTION_STATE_CHANGED(_, restrictionType, state)
-    -- Activating(1) and Active(2) both count as 'on', only Inactive(0) is off.
-    active[typeName[restrictionType]] = state ~= RestrictionInactive
+    -- Activating and Active both count as on, only Inactive is off
+    active[TYPE_NAMES[restrictionType]] = state ~= RestrictionInactive
     Recompute()
-end
-
-function Restricted:OnActionViolation(event, source, funcName)
-    print(('|cffff0000Protected violation:|r %s (%s, %s)'):format(funcName or '?', event, source or '?'))
 end
 
 function Restricted:OnEnable()
-    -- Seed from the live state so an Encounter/M+/PvP already active on /reload is caught.
-    for i, name in pairs(typeName) do
+    -- Seed from the live state so an encounter or M+ already on at a reload is caught
+    for i, name in pairs(TYPE_NAMES) do
         active[name] = GetAddOnRestrictionState(i) ~= RestrictionInactive
     end
 
-    active.Combat = active.Combat or InCombatLockdown() or UnitAffectingCombat('Player')
     lockdown = InCombatLockdown()
+    inEncounter = IsEncounterInProgress()
     Recompute()
 
     self:RegisterEvent('ADDON_RESTRICTION_STATE_CHANGED')
+    self:RegisterEvent('ENCOUNTER_STATE_CHANGED')
+    self:RegisterEvent('PLAYER_ENTERING_WORLD')
     self:RegisterEvent('PLAYER_REGEN_DISABLED')
     self:RegisterEvent('PLAYER_REGEN_ENABLED')
-
-    if self.debug then
-        self:RegisterEvent('ADDON_ACTION_BLOCKED', 'OnActionViolation')
-        self:RegisterEvent('ADDON_ACTION_FORBIDDEN', 'OnActionViolation')
-    end
 end

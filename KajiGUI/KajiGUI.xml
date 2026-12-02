@@ -5,7 +5,17 @@
     <Script file="Kaji.lua" />
 
     <Script file="Core\Theme.lua" />
-    <Script file="Core\Util.lua" />
+    <Script file="Core\Backdrop.lua" />
+    <Script file="Core\Tooltip.lua" />
+    <Script file="Core\LabelMarks.lua" />
+    <Script file="Core\Surface.lua" />
+    <Script file="Core\Selection.lua" />
+    <Script file="Core\FrameGlow.lua" />
+    <Script file="Core\IconButton.lua" />
+    <Script file="Core\PopupList.lua" />
+    <Script file="Core\RenameBox.lua" />
+    <Script file="Core\ListDrag.lua" />
+    <Script file="Core\Fold.lua" />
     <Script file="Core\Pool.lua" />
     <Script file="Core\Dialog.lua" />
     <Script file="Core\FrameChooser.lua" />
@@ -15,10 +25,12 @@
     <Script file="Layout\StateManager.lua" />
     <Script file="Layout\CardStack.lua" />
     <Script file="Layout\Card.lua" />
+    <Script file="Layout\Row.lua" />
     <Script file="Layout\Page.lua" />
 
     <!-- Window shell -->
     <Script file="Window\Scrollbar.lua" />
+    <Script file="Window\TabStrip.lua" />
     <Script file="Window\ContentArea.lua" />
     <Script file="Window\Sidebar.lua" />
     <Script file="Window\MiniSidebar.lua" />
@@ -36,6 +48,7 @@
     <Script file="Widgets\Radio.lua" />
     <Script file="Widgets\Slider.lua" />
     <Script file="Widgets\ColorPicker.lua" />
+    <Script file="Widgets\DropdownItems.lua" />
     <Script file="Widgets\Dropdown.lua" />
     <Script file="Widgets\EditBox.lua" />
     <Script file="Widgets\MultiLineEditBox.lua" />
@@ -49,12 +62,12 @@
 
     <!-- Premade cards -->
     <Script file="PremadeCards\PositionCard.lua" />
-    <Script file="PremadeCards\TextFormatCard.lua" />
     <Script file="PremadeCards\FontSettingsCard.lua" />
     <Script file="PremadeCards\SparkSettingsCard.lua" />
     <Script file="PremadeCards\BackdropColorsCard.lua" />
     <Script file="PremadeCards\DynamicGroupCard.lua" />
     <Script file="PremadeCards\GlowSettingsCard.lua" />
+    <Script file="PremadeCards\LoadConditionsData.lua" />
     <Script file="PremadeCards\LoadConditionsCard.lua" />
 
 </Ui>

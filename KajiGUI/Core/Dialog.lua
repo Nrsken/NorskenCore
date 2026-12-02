@@ -1,67 +1,3 @@
---[[
-# Dialog
-
-* Themed messages and modal prompts for FlashMessage / Prompt / CopyDialog.
-
-Every addon's `GUI` object carries them: `addon.GUI:Prompt(opts)`.
-
-# Dialog APIs
-
-A! Displays a message that fades in, holds, then fades out.
-API: GUI:FlashMessage(text, opts)
-* `text`           - The message to display.
-* `opts`           - An optional table of options:
-  * `duration`     - How long to hold the message before fading out (default 2 seconds).
-  * `size`         - Font size: 'small', 'normal', 'large' or a numeric value (default 'large').
-  * `parent`       - Parent frame to anchor the message to (default UIParent).
-  * `x`            - X offset from the center of the parent (default 0).
-  * `y`            - Y offset from the center of the parent (default 250).
-  * `anchorFrom`   - Anchor point on the message frame (default 'CENTER').
-  * `anchorTo`     - Anchor point on the parent frame (default 'CENTER').
-
-
-A! Opens a modal prompt with a header, optional edit box or message body and Accept/Cancel buttons. Only one prompt is active per instance at a time.
-API: GUI:Prompt(opts)
-* `opts`           - An optional table of options:
-  * `title`        - The header text (default 'Confirm').
-  * `text`         - The message text (optional).
-  * `width`        - The dialog width in pixels (default 300).
-  * `editBox`      - If true, shows an edit box instead of a message body.
-  * `editBoxLabel` - Optional label above the edit box.
-  * `texture`      - Optional table with texture info for a header icon:
-    * `path`       - Texture path.
-    * `width`      - Texture width in pixels (default 20).
-    * `height`     - Texture height in pixels (default 20).
-    * `color`      - Optional color table {r,g,b} to tint the texture.
-  * `onAccept`     - Optional function called when the Accept button is clicked or Enter is pressed in the edit box.
-  * `onCancel`     - Optional function called when the Cancel button is clicked or the dialog is closed.
-  * `acceptText`   - Optional text for the Accept button (default 'Accept').
-  * `cancelText`   - Optional text for the Cancel button (default 'Cancel').
-
-A! Opens a modal prompt with a read-only-feel edit box the user copies with CTRL-C
-API: GUI:CopyDialog(title, text, label)
-* `title`          - The header text (default 'Copy').
-* `text`           - The text to display in the edit box.
-* `label`          - Optional label above the edit box.
-
-## Examples
-
-GUI:FlashMessage('Combat Cross')
-GUI:FlashMessage('Saved', {
-    duration = 1,
-    y = 300,
-})
-
-GUI:Prompt({
-    title = 'Reload Required',
-    text = 'Reload your UI now?',
-    onAccept = ReloadUI,
-})
-
-GUI:CopyDialog('Export', exportString, 'CTRL-C to copy')
-
---]]
-
 ---@class NorskenCore
 local Core = select(2, ...)
 ---@class Kaji
@@ -70,16 +6,30 @@ local Kaji = Core.Kaji
 local InstanceMixin = Kaji.InstanceMixin
 local L = Core.L
 
-local CreateFrame = CreateFrame
-local UIFrameFadeIn = UIFrameFadeIn
-local UIFrameFadeOut = UIFrameFadeOut
+--[[
+# Dialog
+
+A fading message, modal prompts and a copy box, on every addon's GUI. A GUI keeps one prompt
+open at a time
+
+## Example
+
+addon.GUI:FlashMessage(L['Saved'], { duration = 1 })
+addon.GUI:Prompt({ title = L['Delete'], text = L['Delete this display?'], onAccept = Delete })
+addon.GUI:ReloadPrompt(L['The new language shows after a reload.'])
+addon.GUI:CopyDialog(L['Export'], exportString)
+]]
+
 local IsControlKeyDown = IsControlKeyDown
+local UIFrameFadeOut = UIFrameFadeOut
 local IsMetaKeyDown = IsMetaKeyDown
+local UIFrameFadeIn = UIFrameFadeIn
+local CreateFrame = CreateFrame
+local ReloadUI = ReloadUI
+local UIParent = UIParent
 local max = math.max
 
 local After = C_Timer.After
-
-local WHITE = Core.WhiteTexture
 
 local BUTTON_WIDTH = 100
 local BUTTON_HEIGHT = 26
@@ -87,13 +37,15 @@ local HEADER_HEIGHT = 28
 local EDITBOX_HEIGHT = 38
 local PADDING = 12
 
----Flashes an accent-colored message that fades in, holds, then fades out.
+-- Flash --
+
+---Flashes an accent-colored message that fades in, holds, then fades out
 ---@param text string
----@param opts? { duration?: number, size?: 'small'|'normal'|'large'|number, parent?: Frame, x?: number, y?: number, anchorFrom?: string, anchorTo?: string }
+---@param opts? KajiFlashOptions
 function InstanceMixin:FlashMessage(text, opts)
     opts = opts or {}
 
-    -- Reuse a single container per instance so rapid toggles don't stack messages.
+    -- Reuse a single container per instance so rapid toggles don't stack messages
     local container = self._flashContainer
     if not container then
         container = CreateFrame('Frame', nil, opts.parent or UIParent)
@@ -113,8 +65,7 @@ function InstanceMixin:FlashMessage(text, opts)
     fontString:SetTextColor(self:Color('accent'))
     fontString:SetText(text)
 
-    -- The container is never sized anywhere else, and a 0x0 frame has no rect for its
-    -- regions to resolve against, so the text never draws. Size it to the string.
+    -- A 0x0 frame has no rect for its regions to resolve against, so the text would never draw
     container:SetSize(max(fontString:GetStringWidth(), 1), max(fontString:GetStringHeight(), 1))
 
     -- UIFrameFade* take any region, the stub types it as a Frame
@@ -122,7 +73,7 @@ function InstanceMixin:FlashMessage(text, opts)
     UIFrameFadeIn(fontString, 0.2, 0, 1)
     container:Show()
 
-    -- Cancel any in-flight fade-out from a previous call, then schedule this one.
+    -- Cancel any in-flight fade-out from a previous call, then schedule this one
     self._flashToken = (self._flashToken or 0) + 1
     local token = self._flashToken
     After(opts.duration or 2, function()
@@ -139,21 +90,7 @@ function InstanceMixin:FlashMessage(text, opts)
     return container
 end
 
--- Modal prompts --
-
----@class KajiPromptOptions
----@field title? string
----@field text? string
----@field width? number
----@field editBox? boolean
----@field editBoxLabel? string
----@field texture? {path: string, width?: number, height?: number, color?: {r: number, g: number, b: number}}
----@field onAccept? function
----@field onCancel? function
----@field acceptText? string
----@field cancelText? string
----@field altText? string a third button between accept and cancel, for a prompt with two ways forward
----@field onAlt? function
+-- Prompts --
 
 local function CalculateDialogSize(opts, textHeight)
     local width = opts.width or 300
@@ -189,13 +126,12 @@ local function CreateHeaderTexture(gui, header, opts)
     texture:SetAllPoints()
     texture:SetTexture(tex.path)
     if tex.color then
-        texture:SetVertexColor(tex.color.r or 1, tex.color.g or 1, tex.color.b or 1, 1)
+        texture:SetVertexColor(tex.color.r, tex.color.g, tex.color.b, 1)
     end
-    texture:SetTexelSnappingBias(0)
-    texture:SetSnapToPixelGrid(false)
+    texture:NCDisablePixelSnap()
 
-    local color = tex.color and { tex.color.r or 1, tex.color.g or 1, tex.color.b or 1 }
-    Kaji.AddIconGlow(frame, texture, tex.width or 20, tex.height or 20, tex.glow, gui)(1, color)
+    local color = tex.color and { tex.color.r, tex.color.g, tex.color.b }
+    gui:AddIconGlow(frame, texture, tex.width or 20, tex.height or 20, tex.glow)(1, color)
 end
 
 local function MeasureTextHeight(gui, text, width, fontStyle)
@@ -222,7 +158,9 @@ local function SetupEscapeHandler(gui, dialog, onCancel)
     dialog:SetScript('OnKeyDown', function(self, key)
         if key == 'ESCAPE' then
             self:SetPropagateKeyboardInput(false)
-            if onCancel then onCancel() end
+            if onCancel then
+                onCancel()
+            end
             self:Hide()
             if gui._activePrompt == self then
                 gui._activePrompt = nil
@@ -234,7 +172,7 @@ local function SetupEscapeHandler(gui, dialog, onCancel)
     dialog:EnableKeyboard(true)
 end
 
----Opens a modal prompt. Only one prompt is active per instance at a time.
+---Opens a modal prompt, only one is active per instance at a time
 ---@param opts KajiPromptOptions
 ---@return Frame
 function InstanceMixin:Prompt(opts)
@@ -255,25 +193,22 @@ function InstanceMixin:Prompt(opts)
     local dialog = CreateFrame('Frame', nil, UIParent, 'BackdropTemplate')
     dialog:NCSetSize(width, height)
     dialog:NCSetGridPoint('CENTER', UIParent, 'CENTER', 0, 350)
-    dialog:SetFrameStrata('FULLSCREEN_DIALOG') -- below TOOLTIP so its own button tooltips draw on top
+    dialog:SetFrameStrata('FULLSCREEN_DIALOG') -- Below TOOLTIP so its own button tooltips draw on top
     dialog:SetFrameLevel(100)
     dialog:EnableMouse(true)
     dialog:SetMovable(true)
     dialog:RegisterForDrag('LeftButton')
     dialog:SetScript('OnDragStart', dialog.StartMoving)
     dialog:SetScript('OnDragStop', dialog.StopMovingOrSizing)
-    dialog:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-    dialog:SetBackdropColor(theme.bgLight[1], theme.bgLight[2], theme.bgLight[3], theme.bgLight[4] or 1)
-    dialog:SetBackdropBorderColor(theme.border[1], theme.border[2], theme.border[3], 1)
-    -- built fresh per prompt, so the edge and shadow are painted once, not subscribed
-    Kaji.StylePopup(dialog, self)()
+    self:SetBackdrop(dialog, { bg = 'bgLight', border = 'border' })
+    -- Built fresh per prompt, so the edge and shadow are painted once, not subscribed
+    self:StylePopup(dialog)()
 
     local header = CreateFrame('Frame', nil, dialog, 'BackdropTemplate')
     header:NCSetHeight(HEADER_HEIGHT)
     header:SetPoint('TOPLEFT', dialog, 'TOPLEFT', 1, -1)
     header:SetPoint('TOPRIGHT', dialog, 'TOPRIGHT', -1, -1)
-    header:SetBackdrop({ bgFile = WHITE })
-    header:SetBackdropColor(theme.bgMedium[1], theme.bgMedium[2], theme.bgMedium[3], 1)
+    self:SetBackdrop(header, { bg = 'bgMedium', bgAlpha = 1 })
 
     local bottomBorder = header:CreateTexture(nil, 'BORDER')
     bottomBorder:SetHeight(theme.borderSize or 1)
@@ -295,7 +230,7 @@ function InstanceMixin:Prompt(opts)
         end
     end
 
-    -- the window's close, as a dialog is a small window
+    -- The window's close, as a dialog is a small window
     local close = Kaji.HeaderIcon('close')
     close.onClick = function()
         if opts.onCancel then
@@ -303,8 +238,12 @@ function InstanceMixin:Prompt(opts)
         end
         CloseDialog()
     end
-    -- a prompt is built fresh each time, so its button lets the theme go with it
-    dialog:SetScript('OnHide', Kaji.CreateHeaderButton(self, header, close).unsubscribeTheme)
+    -- A prompt is built fresh each time, so its button lets the theme go with it
+    local closeButton = self:CreateHeaderButton(header, close)
+    dialog:SetScript('OnHide', function()
+        self.UnregisterCallback(closeButton, 'ThemeChanged')
+        self.UnregisterCallback(closeButton.icon, 'ThemeChanged')
+    end)
 
     CreateHeaderTexture(self, header, opts)
 
@@ -376,14 +315,16 @@ function InstanceMixin:Prompt(opts)
             width = BUTTON_WIDTH,
             height = BUTTON_HEIGHT,
             callback = function()
-                if opts.onCancel then opts.onCancel() end
+                if opts.onCancel then
+                    opts.onCancel()
+                end
                 CloseDialog()
             end
         })
         cancelBtn:SetPoint('LEFT', buttonContainer, 'CENTER', 4, 0)
         cancelBtn.text:SetTextColor(theme.textPrimary[1], theme.textPrimary[2], theme.textPrimary[3], 1)
 
-        -- three buttons: the third takes the centre and the other two step out beside it
+        -- With three buttons the third takes the center and the other two step out beside it
         if opts.altText then
             local altBtn = self:CreateButton(buttonContainer, opts.altText, {
                 width = BUTTON_WIDTH,
@@ -411,7 +352,22 @@ function InstanceMixin:Prompt(opts)
     return dialog
 end
 
----Opens a copy dialog: a read-only-feel edit box the user copies with CTRL-C.
+---Asks to reload now or later, the reason said or a plain ask without one
+---@param reason? string
+function InstanceMixin:ReloadPrompt(reason)
+    return self:Prompt({
+        title = L['Reload Required'],
+        text = reason or L['Would you like to reload your UI now?'],
+        width = 340,
+        onAccept = ReloadUI,
+        acceptText = L['Reload Now'],
+        cancelText = L['Later'],
+    })
+end
+
+-- Copy --
+
+---Opens a copy dialog, a read-only-feel edit box the user copies with CTRL-C
 ---@param title string
 ---@param text string
 ---@param label? string

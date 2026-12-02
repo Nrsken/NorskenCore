@@ -1,42 +1,46 @@
---[[
-# FontSettingsCard
-
-* Premade card for font face / size / outline / shadow, bound to a db table.
-* Outlines that draw their own edge disable the shadow controls, and an optional
-  "Use Global Font" override greys out the font dropdown.
-
-## Examples
-
-    page:FontSettingsCard({
-        db = db,
-        onChangeCallback = Apply
-    })
-
---]]
-
 ---@class NorskenCore
 local Core = select(2, ...)
 ---@class Kaji
 local Kaji = Core.Kaji
-
-
 local L = Core.L
+
+--[[
+# FontSettingsCard
+
+A font's face, size, outline and shadow bound to a db table. Outlines that draw their own edge turn
+the shadow off and Use Global Font grays out the face
+
+## Example
+
+page:PremadeCard('FontSettingsCard', {
+    title = L['Font'],
+    db = db, -- Reads UseGlobalFont, FontFace, FontOutline, FontSize and FontShadow
+    onChangeCallback = Apply,
+    includeSoftOutline = false,
+    fontSizeRange = { 8, 72 },
+    fontSizes = { -- In place of the one FontSize slider, two to a row
+        { label = L['Name'], dbKey = 'NameTextSize' },
+        { label = L['Target'], dbKey = 'TargetNames.FontSize' },
+    },
+})
+]]
+
 local tinsert = table.insert
-local ipairs = ipairs
 local strsplit = strsplit
+local ipairs = ipairs
 local unpack = unpack
 local min = math.min
 
--- Outlines that draw their own edge and so can't show a separate drop shadow.
+-- Outlines that draw their own edge and so can't show a separate drop shadow
 local NO_SHADOW_OUTLINES = {
     SOFTOUTLINE = true,
     SLUG = true,
-    ["SLUG,OUTLINE"] = true,
+    ['SLUG,OUTLINE'] = true,
 }
 
---- Font face / size / outline / shadow settings bound to a db table.
+---Font face / size / outline / shadow settings bound to a db table
 Kaji.premadeCards.FontSettingsCard = {
-    title = "Font Settings",
+    title = 'Font Settings',
 
     ---@param card KajiGUIFluentCard
     ---@param config table
@@ -44,54 +48,31 @@ Kaji.premadeCards.FontSettingsCard = {
     build = function(card, config, gui)
         local theme = gui.theme
         local db = config.db
-        local dbKeys = config.dbKeys or {}
         local onChange = config.onChangeCallback
         local fontSizeRange = config.fontSizeRange or { 8, 72 }
         local fontSizes = config.fontSizes
-        local hideFontSize = config.hideFontSize == true
-        local searchable = config.searchable ~= false
-        local includeSoftOutline = config.includeSoftOutline == true
-        local shadowOffsetRange = config.shadowOffsetRange or { -5, 5 }
+        local shadowDb = db.FontShadow
 
-        local globalOverride = config.globalOverride
-        local globalOverrideKey = globalOverride and (globalOverride.dbKey or "UseGlobalFont")
-        local globalOverrideLabel = globalOverride and (globalOverride.label or L["Use Global Font"])
-
-        local keys = {
-            fontFace = dbKeys.fontFace or "FontFace",
-            fontSize = dbKeys.fontSize or "FontSize",
-            fontOutline = dbKeys.fontOutline or "FontOutline",
-            shadow = dbKeys.shadow or "FontShadow",
-        }
-
-        local shadowKeys = { enabled = "Enabled", color = "Color", offsetX = "OffsetX", offsetY = "OffsetY" }
-
-        db[keys.shadow] = db[keys.shadow] or {}
-        local shadowDb = db[keys.shadow]
-
+        -- A dotted key like TargetNames.FontSize reads into a sub table
         local function getValue(key, default)
-            if key:find("%.") then
-                local current = db
-                for _, part in ipairs({ strsplit(".", key) }) do
-                    if current[part] == nil then return default end
-                    current = current[part]
+            local current = db
+            for _, part in ipairs({ strsplit('.', key) }) do
+                if current[part] == nil then
+                    return default
                 end
-                return current
+                current = current[part]
             end
-            if db[key] ~= nil then return db[key] end
-            return default
+            return current
         end
 
         local function setValue(key, val)
-            if key:find("%.") then
-                local parts = { strsplit(".", key) }
-                local current = db
-                for i = 1, #parts - 1 do current = current[parts[i]] end
-                current[parts[#parts]] = val
-            else
-                db[key] = val
+            local parts = { strsplit('.', key) }
+            local current = db
+            for i = 1, #parts - 1 do
+                current = current[parts[i]]
             end
-            if onChange then onChange() end
+            current[parts[#parts]] = val
+            onChange()
         end
 
         local shadowSubWidgets = {}
@@ -99,163 +80,122 @@ Kaji.premadeCards.FontSettingsCard = {
         local fontDropdown
 
         local function UpdateShadowState()
-            local noShadowOutline = NO_SHADOW_OUTLINES[getValue(keys.fontOutline, "OUTLINE")] == true
-            local shadowEnabled = shadowDb[shadowKeys.enabled] == true
-
-            if shadowEnableCheck and shadowEnableCheck.SetEnabled then
-                shadowEnableCheck:SetEnabled(not noShadowOutline)
-            end
-
-            local subEnabled = not noShadowOutline and shadowEnabled
+            local noShadowOutline = NO_SHADOW_OUTLINES[getValue('FontOutline', 'OUTLINE')] == true
+            shadowEnableCheck:SetEnabled(not noShadowOutline)
             for _, widget in ipairs(shadowSubWidgets) do
-                if widget.SetEnabled then widget:SetEnabled(subEnabled) end
+                widget:SetEnabled(not noShadowOutline and shadowDb.Enabled == true)
             end
         end
 
         local function UpdateGlobalOverrideState()
-            if not globalOverride then return end
-            local useGlobal = db[globalOverrideKey] ~= false -- default true
-            if fontDropdown and fontDropdown.SetEnabled then
-                fontDropdown:SetEnabled(not useGlobal)
-            end
+            fontDropdown:SetEnabled(db.UseGlobalFont == false)
         end
 
-        -- Optional "Use Global Font" toggle.
-        if globalOverride then
-            card:Row(theme.rowHeight):Checkbox(globalOverrideLabel, {
-                width = 1,
-                value = db[globalOverrideKey] ~= false,
-                callback = function(checked)
-                    db[globalOverrideKey] = checked
-                    if onChange then onChange() end
-                    UpdateGlobalOverrideState()
-                end,
-            })
-            card:Separator(nil, { inSection = true })
-        end
+        card:Row(theme.rowHeight):Checkbox(L['Use Global Font'], {
+            width = 1,
+            value = db.UseGlobalFont ~= false,
+            callback = function(checked)
+                setValue('UseGlobalFont', checked)
+                UpdateGlobalOverrideState()
+            end,
+        })
+        card:Separator(nil, { inSection = true })
 
-        -- Font face + outline.
-        local row1 = card:Row(theme.rowHeight)
+        -- Face and outline
+        local faceRow = card:Row(theme.rowHeight)
 
-        fontDropdown = row1:Dropdown(L["Font"], {
+        fontDropdown = faceRow:Dropdown(L['Font'], {
             width = 0.5,
-            media = "font",
-            value = getValue(keys.fontFace, "Friz Quadrata TT"),
-            searchable = searchable,
-            callback = function(key) setValue(keys.fontFace, key) end,
+            media = 'font',
+            value = getValue('FontFace', Core:GetGlobalFontName()),
+            searchable = true,
+            callback = function(key) setValue('FontFace', key) end,
         })
 
-        local outlineOptions = config.outlineOptions or {
-            { key = "NONE",                    text = L["None"] },
-            { key = "OUTLINE",                 text = L["Outline"] },
-            { key = "THICKOUTLINE",            text = L["Thick"] },
-            { key = "MONOCHROME",              text = L["Mono"] },
-            { key = "MONOCHROME,OUTLINE",      text = L["Mono Outline"] },
-            { key = "MONOCHROME,THICKOUTLINE", text = L["Mono Thick"] },
-            { key = "SLUG",                    text = L["Slug"] },
-            { key = "SLUG,OUTLINE",            text = L["Slug Outline"] },
-        }
-        if includeSoftOutline then
+        local outlineOptions = Core:GetOutlineOptions(true)
+        if config.includeSoftOutline then
             outlineOptions = { unpack(outlineOptions) }
-            tinsert(outlineOptions, { key = "SOFTOUTLINE", text = L["Soft"] })
+            tinsert(outlineOptions, { value = 'SOFTOUTLINE', text = L['Soft'] })
         end
 
-        row1:Dropdown(L["Outline"], {
+        faceRow:Dropdown(L['Outline'], {
             width = 0.5,
             options = outlineOptions,
-            value = getValue(keys.fontOutline, "OUTLINE"),
+            value = getValue('FontOutline', 'OUTLINE'),
             callback = function(key)
-                setValue(keys.fontOutline, key)
+                setValue('FontOutline', key)
                 UpdateShadowState()
             end,
         })
 
-        -- Font size(s).
-        if not hideFontSize then
-            if fontSizes and #fontSizes > 0 then
-                local perRow = 2
-                for i = 1, #fontSizes, perRow do
-                    local row = card:Row(theme.rowHeight)
-                    local countInRow = min(perRow, #fontSizes - i + 1)
-                    local widthPct = 1 / countInRow
-                    for j = i, min(i + perRow - 1, #fontSizes) do
-                        local sizeConfig = fontSizes[j]
-                        row:Slider(sizeConfig.label or L["Size"], {
-                            width = widthPct,
-                            min = fontSizeRange[1],
-                            max = fontSizeRange[2],
-                            step = 1,
-                            value = getValue(sizeConfig.dbKey, 18),
-                            callback = function(val) setValue(sizeConfig.dbKey, val) end,
-                        })
-                    end
+        -- Sizes, two to a row
+        if fontSizes then
+            for i = 1, #fontSizes, 2 do
+                local row = card:Row(theme.rowHeight)
+                local last = min(i + 1, #fontSizes)
+                for j = i, last do
+                    local size = fontSizes[j]
+                    row:Slider(size.label or L['Size'], {
+                        width = 1 / (last - i + 1),
+                        min = fontSizeRange[1],
+                        max = fontSizeRange[2],
+                        step = 1,
+                        value = getValue(size.dbKey, 18),
+                        callback = function(val) setValue(size.dbKey, val) end,
+                    })
                 end
-            else
-                card:Row(theme.rowHeight):Slider(L["Font Size"], {
-                    width = 1,
-                    min = fontSizeRange[1],
-                    max = fontSizeRange[2],
-                    step = 1,
-                    value = getValue(keys.fontSize, 18),
-                    labelWidth = 60,
-                    callback = function(val) setValue(keys.fontSize, val) end,
-                })
             end
+        else
+            card:Row(theme.rowHeight):Slider(L['Font Size'], {
+                width = 1,
+                min = fontSizeRange[1],
+                max = fontSizeRange[2],
+                step = 1,
+                value = getValue('FontSize', 18),
+                callback = function(val) setValue('FontSize', val) end,
+            })
         end
 
         card:Separator(nil, { inSection = true })
 
-        -- Shadow enable + color.
-        local row3 = card:Row(theme.rowHeight)
-        shadowEnableCheck = row3:Checkbox(L["Font Shadow"], {
+        -- Shadow
+        local shadowRow = card:Row(theme.rowHeight)
+        shadowEnableCheck = shadowRow:Checkbox(L['Font Shadow'], {
             width = 0.5,
-            value = shadowDb[shadowKeys.enabled] == true,
+            value = shadowDb.Enabled == true,
             callback = function(checked)
-                shadowDb[shadowKeys.enabled] = checked
-                if onChange then onChange() end
+                setValue('FontShadow.Enabled', checked)
                 UpdateShadowState()
             end,
         })
 
-        shadowSubWidgets[#shadowSubWidgets + 1] = row3:ColorPicker(L["Shadow Color"], {
+        shadowSubWidgets[#shadowSubWidgets + 1] = shadowRow:ColorPicker(L['Shadow Color'], {
             width = 0.5,
-            value = shadowDb[shadowKeys.color] or { 0, 0, 0, 1 },
-            callback = function(r, g, b, a)
-                shadowDb[shadowKeys.color] = { r, g, b, a }
-                if onChange then onChange() end
-            end,
+            value = shadowDb.Color or { 0, 0, 0, 1 },
+            callback = function(r, g, b, a) setValue('FontShadow.Color', { r, g, b, a }) end,
         })
 
-        -- Shadow X/Y offsets.
-        local row4 = card:Row(theme.rowHeightLast, 0)
-        shadowSubWidgets[#shadowSubWidgets + 1] = row4:Slider(L["Shadow X"], {
+        local offsetRow = card:Row(theme.rowHeightLast, 0)
+        shadowSubWidgets[#shadowSubWidgets + 1] = offsetRow:Slider(L['Shadow X'], {
             width = 0.5,
-            min = shadowOffsetRange[1],
-            max = shadowOffsetRange[2],
+            min = -5,
+            max = 5,
             step = 1,
-            value = shadowDb[shadowKeys.offsetX] or 1,
-            labelWidth = 15,
-            callback = function(val)
-                shadowDb[shadowKeys.offsetX] = val
-                if onChange then onChange() end
-            end,
+            value = shadowDb.OffsetX or 1,
+            callback = function(val) setValue('FontShadow.OffsetX', val) end,
         })
 
-        shadowSubWidgets[#shadowSubWidgets + 1] = row4:Slider(L["Shadow Y"], {
+        shadowSubWidgets[#shadowSubWidgets + 1] = offsetRow:Slider(L['Shadow Y'], {
             width = 0.5,
-            min = shadowOffsetRange[1],
-            max = shadowOffsetRange[2],
+            min = -5,
+            max = 5,
             step = 1,
-            value = shadowDb[shadowKeys.offsetY] or -1,
-            labelWidth = 15,
-            callback = function(val)
-                shadowDb[shadowKeys.offsetY] = val
-                if onChange then onChange() end
-            end,
+            value = shadowDb.OffsetY or -1,
+            callback = function(val) setValue('FontShadow.OffsetY', val) end,
         })
 
-        -- The outline choice, the shadow toggle and the global override all decide inner
-        -- state that the manager's blanket pass would otherwise flatten, so re-derive after it.
+        -- The outline, the shadow toggle and the global font decide what the manager's pass
+        -- would turn on, so set them again after it
         card:SetEnabledHandler(function(enabled)
             if not enabled then return end
             UpdateGlobalOverrideState()

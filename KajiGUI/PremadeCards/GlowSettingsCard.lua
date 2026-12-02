@@ -1,3 +1,10 @@
+---@class NorskenCore
+local Core = select(2, ...)
+---@class Kaji
+local Kaji = Core.Kaji
+local Apply = Core.Enum.Apply
+local L = Core.L
+
 --[[
 # GlowSettingsCard
 
@@ -5,18 +12,14 @@ A glow's settings (Core/Glow), the rows NorskenAuras' glow sub elements build wi
 
 ## Example
 
-page:GlowSettingsCard({
+page:PremadeCard('GlowSettingsCard', {
+    title = L['Glow'],
     db = db.Glow,
     onChangeCallback = function(part) Module:ApplySettings(part) end,
+    glowTypes = { 'modern', 'pixel' }, -- Every type by default
+    modeDb = db, -- Holds GlowMode, which adds When to Glow beside Enable
 })
 ]]
-
----@class NorskenCore
-local Core = select(2, ...)
----@class Kaji
-local Kaji = Core.Kaji
-local Apply = Core.Enum.Apply
-local L = Core.L
 
 local ipairs = ipairs
 
@@ -36,12 +39,6 @@ local COLOR_MODE_LABELS = {
 }
 
 -- Glow rows --
-
----@class KajiGlowRowsOptions
----@field mixed (fun(key: NorskenCore.GlowKey): KajiGUIMixedEntry[]?)? where the glows edited together disagree
----@field types NorskenCore.GlowType[]? the types offered, every one when nil
----@field gate (fun(widget: table): table)? each widget passes through it, for a card's own enable
----@field lastRow boolean? the offsets row closes the card
 
 ---Every glow setting but its Enable, which each caller words itself
 ---@param card KajiGUIFluentCard
@@ -224,13 +221,6 @@ end
 
 -- Card --
 
----@class KajiGlowSettingsCardConfig
----@field db NorskenCore.GlowSettings
----@field onChangeCallback fun(part: NorskenCore.Apply)?
----@field glowTypes NorskenCore.GlowType[]? the types offered, every one when nil
----@field modeDb table? holds GlowMode, which adds When to Glow beside Enable
----@field title string?
-
 Kaji.premadeCards.GlowSettingsCard = {
     title = 'Glow Settings',
 
@@ -242,7 +232,7 @@ Kaji.premadeCards.GlowSettingsCard = {
         local modeDb = config.modeDb
         local onChange = config.onChangeCallback
 
-        -- Everything the Enable checkbox greys out
+        -- Everything the Enable checkbox grays out
         local gated = {}
         local function UpdateGlowState()
             for _, widget in ipairs(gated) do

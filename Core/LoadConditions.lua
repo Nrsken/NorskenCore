@@ -1,115 +1,171 @@
 ---@class NorskenCore
 local Core = select(2, ...)
+local OPERATORS = Core.OPERATORS
 
---TODO: Add: item equipped, player level
-
-local select = select
-local tonumber = tonumber
-local IsInRaid = IsInRaid
-local IsInGroup = IsInGroup
-local wipe, next = wipe, next
-local CreateFrame = CreateFrame
-local IsInInstance = IsInInstance
-local IsMounted = IsMounted
-local IsResting = IsResting
-local IsPlayerMoving = IsPlayerMoving
-local UnitRace = UnitRace
-local UnitExists = UnitExists
-local UnitIsDead = UnitIsDead
-local UnitIsPVP = UnitIsPVP
-local UnitOnTaxi = UnitOnTaxi
-local UnitInVehicle = UnitInVehicle
-local UnitHasVehicleUI = UnitHasVehicleUI
-local UnitIsDeadOrGhost = UnitIsDeadOrGhost
 local HasOverrideActionBar = HasOverrideActionBar
 local HasVehicleActionBar = HasVehicleActionBar
-local IsEncounterInProgress = IsEncounterInProgress
-local UnitAffectingCombat = UnitAffectingCombat
-local ipairs, pairs = ipairs, pairs
-local type = type
-local NewTimer = C_Timer.NewTimer
-local After = C_Timer.After
+local GetNumGroupMembers = GetNumGroupMembers
+local UnitIsDeadOrGhost = UnitIsDeadOrGhost
+local UnitHasVehicleUI = UnitHasVehicleUI
 local GetInstanceInfo = GetInstanceInfo
+local IsPlayerMoving = IsPlayerMoving
+local GetServerTime = GetServerTime
+local UnitInVehicle = UnitInVehicle
+local IsInInstance = IsInInstance
+local UnitExists = UnitExists
+local UnitIsDead = UnitIsDead
+local UnitOnTaxi = UnitOnTaxi
+local IsInGroup = IsInGroup
+local IsMounted = IsMounted
+local IsResting = IsResting
+local UnitIsPVP = UnitIsPVP
+local UnitLevel = UnitLevel
+local IsInRaid = IsInRaid
+local tonumber = tonumber
+local UnitRace = UnitRace
+local LibStub = LibStub
+local wipe = table.wipe
+local ipairs = ipairs
+local select = select
+local max = math.max
+local pairs = pairs
+local next = next
+local type = type
 
-local GetSpecialization = C_SpecializationInfo.GetSpecialization
-local GetSpecializationInfo = C_SpecializationInfo.GetSpecializationInfo
-local GetActiveConfigID = C_ClassTalents.GetActiveConfigID
-local GetConfigInfo = C_Traits.GetConfigInfo
-local GetTreeNodes = C_Traits.GetTreeNodes
-local GetNodeInfo = C_Traits.GetNodeInfo
-local GetSubTreeInfo = C_Traits.GetSubTreeInfo
-local GetBestMapForUnit = C_Map.GetBestMapForUnit
-local GetMapGroupID = C_Map.GetMapGroupID
-local GetMapChildrenInfo = C_Map.GetMapChildrenInfo
+local IsEncounterInProgress = C_InstanceEncounter.IsEncounterInProgress
 local IsSpellKnownOrInSpellBook = C_SpellBook.IsSpellKnownOrInSpellBook
+local GetActiveConfigID = C_ClassTalents.GetActiveConfigID
+local GetMapChildrenInfo = C_Map.GetMapChildrenInfo
+local GetGlidingInfo = C_PlayerInfo.GetGlidingInfo
+local GetBestMapForUnit = C_Map.GetBestMapForUnit
+local GetSubTreeInfo = C_Traits.GetSubTreeInfo
 local IsInPetBattle = C_PetBattles.IsInBattle
 local IsWarModeActive = C_PvP.IsWarModeActive
-local GetGlidingInfo = C_PlayerInfo.GetGlidingInfo
+local GetConfigInfo = C_Traits.GetConfigInfo
+local GetTreeNodes = C_Traits.GetTreeNodes
+local GetMapGroupID = C_Map.GetMapGroupID
+local GetNodeInfo = C_Traits.GetNodeInfo
+local NewTimer = C_Timer.NewTimer
+local After = C_Timer.After
 
 local PET_SPELLS = Enum.SpellBookSpellBank.Pet
 
----@class LoadConditions
+---@class NorskenCore.LoadConditions : CallbackHandler.Target
 local LoadConditions = {}
-Core.LoadConditions = LoadConditions
 
-local callbacks = {}
-local stateCallbacks = {}
-local eventFrame = nil
+-- Changed(playerChanged) when load may have changed
+-- StateChanged on every state change, the triggerOnly ones too
+local callbacks = LibStub('CallbackHandler-1.0'):New(LoadConditions)
+local events = Core:EmbedEvents({})
+local listening = false
+local OnEvent
 
-local function HasAnyEnabled(tbl)
-    if not tbl then return false end
-    for _, enabled in pairs(tbl) do
+-- Events one condition needs register once a load table asks for them
+local watchedSets = {}
+
+-- Taken talent entryIDs, rescanned once marked dirty
+local takenTalents = {}
+local talentsDirty = true
+
+---@param types table
+---@return boolean
+local function HasAnyEnabled(types)
+    for _, enabled in pairs(types) do
         if enabled then return true end
     end
     return false
 end
 
--- Events only one condition cares about start once a load table asks for it, so nothing listens for what isn't used.
-local watchedSets = {}
+---@param wanted table<string, true|string> each event to true or the unit it's registered for
+local function Watch(wanted)
+    if not listening or watchedSets[wanted] then return end
 
----@param events table<string, true|string> each event to true or the unit it's registered for
-local function Watch(events)
-    if not eventFrame or watchedSets[events] then return end
-
-    watchedSets[events] = true
-    for event, unit in pairs(events) do
+    watchedSets[wanted] = true
+    for event, unit in pairs(wanted) do
         if unit == true then
-            eventFrame:RegisterEvent(event)
+            events:RegisterEvent(event, OnEvent)
         else
-            eventFrame:RegisterUnitEvent(event, unit)
+            events:RegisterUnitEvent(event, unit, OnEvent)
         end
     end
 end
 
--- Instance condition
+-- A comparison with no number typed yet holds no limit
+---@param compare { Enabled: boolean, Operator: string, Count: number? }
+---@param value number
+---@return boolean
+local function MeetsCompare(compare, value)
+    if not compare.Enabled or not compare.Count then return true end
+    return OPERATORS[compare.Operator](value, compare.Count)
+end
+
+local function RebuildTalents()
+    talentsDirty = false
+    wipe(takenTalents)
+
+    local configID = GetActiveConfigID()
+    local config = configID and GetConfigInfo(configID)
+    if not config then return end
+
+    for _, treeID in ipairs(config.treeIDs) do
+        for _, nodeID in ipairs(GetTreeNodes(treeID)) do
+            local node = GetNodeInfo(configID, nodeID)
+            if node and node.ID ~= 0 then
+                local heroInactive = node.subTreeID and not GetSubTreeInfo(configID, node.subTreeID).isActive
+                for _, entryID in ipairs(node.entryIDs) do
+                    local rank = node.activeRank
+                    if node.activeEntry then
+                        rank = node.activeEntry.entryID == entryID and node.activeEntry.rank or 0
+                    end
+                    if rank > 0 and not heroInactive then
+                        takenTalents[entryID] = true
+                    end
+                end
+            end
+        end
+    end
+end
+
+local function FireStateCallbacks()
+    callbacks:Fire('StateChanged')
+end
+
+-- Instance --
+
 local function CheckInstance(config)
-    if not config or not config.Types then return true end
+    if not config.Types then return true end
     if not HasAnyEnabled(config.Types) then return true end
 
     local _, instanceType = IsInInstance()
-    instanceType = instanceType or 'none'
-
     if not config.Types[instanceType] then return false end
 
     return true
 end
 
--- Difficulty condition: any picked difficultyID, none picked means any.
--- Starting a key turns the dungeon's difficulty into Mythic Keystone without a zone change.
-local DIFFICULTY_EVENTS = { PLAYER_DIFFICULTY_CHANGED = true, CHALLENGE_MODE_START = true, CHALLENGE_MODE_COMPLETED = true }
+-- Difficulty --
+
+-- Any picked difficultyID, none picked means any
+-- Starting a key turns the dungeon's difficulty into Mythic Keystone without a zone change
+local DIFFICULTY_EVENTS = {
+    PLAYER_DIFFICULTY_CHANGED = true,
+    CHALLENGE_MODE_START = true,
+    CHALLENGE_MODE_COMPLETED = true
+}
 
 local function CheckDifficulty(config)
-    if not config or not config.Types or not HasAnyEnabled(config.Types) then return true end
+    if not config.Types or not HasAnyEnabled(config.Types) then return true end
 
     Watch(DIFFICULTY_EVENTS)
-    local _, _, difficultyID = GetInstanceInfo()
+    local difficultyID = select(3, GetInstanceInfo())
     return config.Types[difficultyID] == true
 end
 
--- Group condition
+-- Group --
+
 local function CheckGroup(config)
-    if not config or not config.Types then return true end
-    if not HasAnyEnabled(config.Types) then return true end
+    -- Solo reads 0 members, a player alone counts as a group of one
+    if config.Size and not MeetsCompare(config.Size, max(GetNumGroupMembers(), 1)) then return false end
+    if not config.Types or not HasAnyEnabled(config.Types) then return true end
 
     local inGroup = IsInGroup()
     local inRaid = IsInRaid()
@@ -128,19 +184,80 @@ local function CheckGroup(config)
     return true
 end
 
--- combat state from our own REGEN event: InCombat() and InCombatLockdown() can lag it
-local inCombat = false
+-- Level --
 
-local function InCombat()
-    if eventFrame then
-        return inCombat
-    end
-    return Core:InCombat() -- nothing has registered yet, so no events are tracked
+local LEVEL_EVENTS = {
+    PLAYER_LEVEL_CHANGED = true,
+}
+
+local function CheckLevel(config)
+    if not config.Enabled then return true end
+
+    Watch(LEVEL_EVENTS)
+    return MeetsCompare(config, UnitLevel('player'))
 end
 
--- Check Role condition
+-- Encounter --
+
+-- Seconds, longer than a boss pull lasts
+local MAX_PULL_LENGTH = 1200
+local encounterID ---@type number?
+
+-- Comma separated encounter IDs and - to leave one out
+local encounterSets = {} ---@type table<string, table> parsed per IDs string
+
+---@param text string
+---@return table
+local function ParseEncounters(text)
+    local encounters = { include = {}, exclude = {} }
+    for negate, id in text:gmatch('(%-?)(%d+)') do
+        if negate == '-' then
+            encounters.exclude[tonumber(id)] = true
+        else
+            encounters.include[tonumber(id)] = true
+            encounters.hasInclude = true
+        end
+    end
+    return encounters
+end
+
+local function CheckEncounter(config)
+    local text = config.IDs
+    if not text or text == '' then return true end
+
+    local encounters = encounterSets[text]
+    if not encounters then
+        encounters = ParseEncounters(text)
+        encounterSets[text] = encounters
+    end
+
+    if encounterID and encounters.exclude[encounterID] then return false end
+    return not encounters.hasInclude or (encounterID ~= nil and encounters.include[encounterID] == true)
+end
+
+-- Kept per character, as a reload mid pull gets no ENCOUNTER_START again
+---@param id number?
+local function SetEncounter(id)
+    encounterID = id
+    local saved = Core:GetCharacterSettings()
+    saved.EncounterID = id
+    saved.EncounterInstanceID = id and select(8, GetInstanceInfo()) or nil
+    saved.EncounterStart = id and GetServerTime() or nil
+end
+
+-- A pull saved too long ago is one a logout cut short, not this one
+local function RestoreEncounter()
+    local saved = Core:GetCharacterSettings()
+    if saved.EncounterInstanceID ~= select(8, GetInstanceInfo()) or not saved.EncounterStart then return end
+    if GetServerTime() - saved.EncounterStart > MAX_PULL_LENGTH then return end
+
+    encounterID = saved.EncounterID
+end
+
+-- Role --
+
 local function CheckRole(config)
-    if not config or not config.Types then return true end
+    if not config.Types then return true end
     if not HasAnyEnabled(config.Types) then return true end
     if not Core.MySpec.role then return true end
 
@@ -149,9 +266,10 @@ local function CheckRole(config)
     return true
 end
 
--- Check Position condition
+-- Position --
+
 local function CheckPosition(config)
-    if not config or not config.Types then return true end
+    if not config.Types then return true end
     if not HasAnyEnabled(config.Types) then return true end
     if not Core.MySpec.position then return true end
 
@@ -160,7 +278,10 @@ local function CheckPosition(config)
     return true
 end
 
--- Zone condition: comma separated uiMapIDs, g = map group, c = map plus its children, i = instance, - leaves one out.
+-- Zone --
+
+-- Comma separated uiMapIDs and - to leave one out
+-- A g prefix is a map group, c a map and its children, i an instance
 local zoneSets = {} ---@type table<string, table> parsed per MapIDs string
 
 ---@param text string
@@ -181,12 +302,14 @@ local function ParseZones(text)
         elseif prefix == '' or prefix == 'c' then
             sets.maps[id] = true
             if prefix == 'c' then
-                for _, child in ipairs(GetMapChildrenInfo(id, nil, true) or {}) do
+                for _, child in ipairs(GetMapChildrenInfo(id, nil, true)) do
                     sets.maps[child.mapID] = true
                 end
             end
         end
-        if negate ~= '-' and (prefix == '' or prefix == 'c' or prefix == 'g' or prefix == 'i') then zones.hasInclude = true end
+        if negate ~= '-' and (prefix == '' or prefix == 'c' or prefix == 'g' or prefix == 'i') then
+            zones.hasInclude = true
+        end
     end
     return zones
 end
@@ -201,7 +324,7 @@ local function InZones(sets, mapID, groupID, instanceID)
 end
 
 local function CheckZone(config)
-    local text = config and config.MapIDs
+    local text = config.MapIDs
     if not text then return true end
 
     local zones = zoneSets[text]
@@ -217,50 +340,23 @@ local function CheckZone(config)
     return not zones.hasInclude or InZones(zones.include, mapID, groupID, instanceID)
 end
 
----@return number? specID
-local function PlayerSpecID()
-    local index = GetSpecialization()
-    return index and GetSpecializationInfo(index) or nil
-end
+-- Spec --
 
--- Spec condition: any picked specID; none picked means any spec.
+-- Any picked specID, none picked means any spec
 local function CheckSpec(config)
-    if not config or not config.Types or not HasAnyEnabled(config.Types) then return true end
-    local specID = PlayerSpecID()
+    if not config.Types or not HasAnyEnabled(config.Types) then return true end
+
+    local specID = Core.MySpec.id
     return specID ~= nil and config.Types[specID] == true
 end
 
--- Talents the player has taken, by C_Traits entryID; rebuilt when talents or the spec change.
-local takenTalents = {}
-local talentsDirty = true
+-- Talent --
 
-local function RebuildTalents()
-    talentsDirty = false
-    wipe(takenTalents)
-    local configID = GetActiveConfigID()
-    local config = configID and GetConfigInfo(configID)
-    if not config then return end
-
-    for _, treeID in ipairs(config.treeIDs) do
-        for _, nodeID in ipairs(GetTreeNodes(treeID)) do
-            local node = GetNodeInfo(configID, nodeID)
-            if node and node.ID ~= 0 then
-                local heroInactive = node.subTreeID and not (GetSubTreeInfo(configID, node.subTreeID) or {}).isActive
-                for _, entryID in ipairs(node.entryIDs) do
-                    local rank = node.activeRank
-                    if node.activeEntry then rank = node.activeEntry.entryID == entryID and node.activeEntry.rank or 0 end
-                    if rank > 0 and not heroInactive then takenTalents[entryID] = true end
-                end
-            end
-        end
-    end
-end
-
----@param config table
+---@param types table<number, boolean> the Spec condition's picks
 ---@return number? specID the one spec picked, which talents need
-local function SingleSpec(config)
+local function SingleSpec(types)
     local single
-    for specID, enabled in pairs(config and config.Types or {}) do
+    for specID, enabled in pairs(types) do
         if enabled then
             if single then return nil end
             single = specID
@@ -269,27 +365,37 @@ local function SingleSpec(config)
     return single
 end
 
--- Talent condition, per spec: only with exactly one spec picked and active; true = must have, false = must not.
+-- Per spec, only with exactly one spec picked and active
+-- True means must have, false must not
 local function CheckTalent(config, conditions)
-    local spec = SingleSpec(conditions.Spec)
-    local entries = spec and config and config.Specs and config.Specs[spec]
-    if not entries or next(entries) == nil or spec ~= PlayerSpecID() then return true end
+    local specConfig = conditions.Spec
+    local spec = specConfig and specConfig.Types and SingleSpec(specConfig.Types)
+    local entries = spec and config.Specs and config.Specs[spec]
+    if not entries or next(entries) == nil or spec ~= Core.MySpec.id then return true end
 
-    if talentsDirty then RebuildTalents() end
+    if talentsDirty then
+        RebuildTalents()
+    end
     for entryID, wanted in pairs(entries) do
         if (takenTalents[entryID] == true) ~= wanted then return false end
     end
     return true
 end
 
--- Race condition: any picked race, keyed by UnitRace's file name; none picked means any race.
+-- Race --
+
+-- Any picked race by UnitRace's file name, none picked means any race
 local function CheckRace(config)
-    if not config or not config.Types or not HasAnyEnabled(config.Types) then return true end
+    if not config.Types or not HasAnyEnabled(config.Types) then return true end
+
     local _, race = UnitRace('player')
     return config.Types[race] == true
 end
 
--- Spell condition: the player's or the pet's spellbook, overrides included; answers are kept so an event can tell what changed.
+-- Spells --
+
+-- The player's or the pet's spellbook, overrides included
+-- Answers are kept so an event can tell what changed
 local knownSpells = {} ---@type table<number, boolean>
 local SPELL_EVENTS = { SPELLS_CHANGED = true, UNIT_PET = 'player' }
 
@@ -325,19 +431,19 @@ local function CheckSpells(config)
     return true
 end
 
-local function FireStateCallbacks()
-    for aceModule, callback in pairs(stateCallbacks) do
-        if aceModule:IsEnabled() then
-            callback(aceModule)
-        end
-    end
-end
+-- State --
 
 -- A demon swap leaves no pet for up to a third of a second
 -- So a lost pet only counts for Has Pet once it stays gone
 local PET_GRACE = 0.5
 local hasPet = false
 local petTimer ---@type FunctionContainer?
+
+-- What a state reading UnitOnTaxi watches, as it has no event of its own
+local TAXI_EVENTS = {
+    PLAYER_CONTROL_LOST = true,
+    PLAYER_CONTROL_GAINED = true,
+}
 
 local function PetIsOut()
     return UnitExists('pet') and not UnitIsDead('pet')
@@ -362,13 +468,12 @@ local function HasPet()
     return hasPet
 end
 
--- State condition: true = must be, false = must not be, unset leaves it out. Load and the Conditions trigger list these in order.
-local inEncounter = false
-
+-- True means must be, false must not be, unset leaves it out
+-- Load and the Conditions trigger list these in order
 local STATES = {
-    { key = 'Always', label = 'Always Active', read = function() return true end, triggerOnly = true },
-    { key = 'InCombat', label = 'In Combat', read = InCombat },
-    { key = 'InEncounter', label = 'In Encounter', read = function() return inEncounter end },
+    { key = 'Always',      label = 'Always Active', read = function() return true end,              triggerOnly = true },
+    { key = 'InCombat',    label = 'In Combat',     read = function() return Core:InCombat() end },
+    { key = 'InEncounter', label = 'In Encounter',  read = function() return Core:InEncounter() end },
     {
         key = 'Alive',
         label = 'Alive',
@@ -386,13 +491,8 @@ local STATES = {
         key = 'InVehicle',
         label = 'In Vehicle',
         read = function() return UnitInVehicle('player') or UnitOnTaxi('player') end,
-        -- The control events are for taxis, UnitOnTaxi has no event of its own
-        events = {
-            UNIT_ENTERED_VEHICLE = 'player',
-            UNIT_EXITED_VEHICLE = 'player',
-            PLAYER_CONTROL_LOST = true,
-            PLAYER_CONTROL_GAINED = true,
-        },
+        events = { UNIT_ENTERED_VEHICLE = 'player', UNIT_EXITED_VEHICLE = 'player' },
+        taxi = true,
     },
     {
         key = 'VehicleUI',
@@ -401,20 +501,20 @@ local STATES = {
         events = { VEHICLE_UPDATE = true, UPDATE_VEHICLE_ACTIONBAR = true, UPDATE_OVERRIDE_ACTIONBAR = true },
     },
     {
-        -- the control events are for taxis, UnitOnTaxi has no event of its own
         key = 'Skyriding',
         label = 'Skyriding',
         read = function()
             local _, canGlide = GetGlidingInfo()
             return canGlide and not UnitOnTaxi('player')
         end,
-        events = { PLAYER_CAN_GLIDE_CHANGED = true, PLAYER_CONTROL_LOST = true, PLAYER_CONTROL_GAINED = true },
+        events = { PLAYER_CAN_GLIDE_CHANGED = true },
+        taxi = true,
     },
-    { key = 'Mounted', label = 'Mounted', read = IsMounted, events = { PLAYER_MOUNT_DISPLAY_CHANGED = true } },
+    { key = 'Mounted', label = 'Mounted',     read = IsMounted,       events = { PLAYER_MOUNT_DISPLAY_CHANGED = true } },
     {
         key = 'Restricted',
         label = 'Secret Restrictions Active',
-        read = function() return Core:IsRestricted() end,
+        read = function() return Core:AreSecretsActive() end,
         events = { ADDON_RESTRICTION_STATE_CHANGED = true },
     },
     { key = 'Resting', label = 'Resting', read = IsResting, events = { PLAYER_UPDATE_RESTING = true }, triggerOnly = true },
@@ -447,8 +547,6 @@ local STATES = {
         triggerOnly = true,
     },
 }
-LoadConditions.STATES = STATES
-Core.Kaji.loadStates = STATES -- the load card builds its state picker from this list
 
 local function CheckState(config)
     for _, state in ipairs(STATES) do
@@ -457,11 +555,16 @@ local function CheckState(config)
             if state.events then
                 Watch(state.events)
             end
+            if state.taxi then
+                Watch(TAXI_EVENTS)
+            end
             if (state.read() == true) ~= wanted then return false end
         end
     end
     return true
 end
+
+-- Check --
 
 local checkers = {
     Instance = CheckInstance,
@@ -475,6 +578,8 @@ local checkers = {
     Spells = CheckSpells,
     Difficulty = CheckDifficulty,
     State = CheckState,
+    Level = CheckLevel,
+    Encounter = CheckEncounter,
 }
 
 -- Conditions that change during a session
@@ -482,34 +587,79 @@ local SITUATIONAL = {
     Instance = true,
     Group = true,
     Zone = true,
-    Spells = true, -- the pet can change at any time
+    Spells = true, -- The pet can change at any time
     Difficulty = true,
     State = true,
+    Level = true,
+    Encounter = true,
 }
 
----@param playerChanged boolean spec or talents may have changed
-local function FireCallbacks(playerChanged)
-    for aceModule, callback in pairs(callbacks) do
-        if aceModule:IsEnabled() then
-            callback(aceModule, playerChanged)
+---@param conditions table LoadConditions config with category tables
+---@param skipSituational? boolean leave out conditions a session can change
+---@return boolean
+---@return string? failed the category that failed
+function LoadConditions:Check(conditions, skipSituational)
+    for category, checker in pairs(checkers) do
+        local config = conditions[category]
+        if config and not (skipSituational and SITUATIONAL[category]) and not checker(config, conditions) then
+            return false, category
         end
     end
-    FireStateCallbacks()
+
+    return true
 end
 
--- Subzone events fire constantly while moving, only a new map ID can change a Zone condition.
+---Whether the player has this talent taken, by C_Traits entryID
+---@param entryID number
+---@return boolean
+function LoadConditions:HasTalent(entryID)
+    if talentsDirty then
+        RebuildTalents()
+    end
+    return takenTalents[entryID] == true
+end
+
+---An import can carry an operator nothing compares with or a count that isn't a number
+---@param load table
+function LoadConditions:ConformCompares(load)
+    local operator = self:GetDefaults().Level.Operator
+    for _, compare in ipairs({ load.Group.Size, load.Level }) do
+        if not OPERATORS[compare.Operator] then
+            compare.Operator = operator
+        end
+        if type(compare.Count) ~= 'number' then
+            compare.Count = nil
+        end
+    end
+end
+
+---@return table
+function LoadConditions:GetDefaults()
+    return {
+        Instance = { Types = {} },
+        Group = { Types = {}, Size = { Enabled = false, Operator = '>=' } },
+        Role = { Types = {} },
+        Position = { Types = {} },
+        Zone = {},
+        Spec = { Types = {} },
+        Talent = { Specs = {} },
+        Race = { Types = {} },
+        Spells = {},
+        Difficulty = { Types = {} },
+        State = {},
+        Level = { Enabled = false, Operator = '>=' },
+        Encounter = {},
+    }
+end
+
+-- Events --
+
+-- Subzone events fire constantly, only a new map ID can change a Zone condition
 local ZONE_EVENTS = { ZONE_CHANGED = true, ZONE_CHANGED_INDOORS = true, ZONE_CHANGED_NEW_AREA = true }
 local lastMapID
 
--- Talent and spec changes rebuild the taken-talent set on the next check.
-local TALENT_EVENTS = {
-    TRAIT_CONFIG_CREATED = true,
-    TRAIT_CONFIG_UPDATED = true,
-    PLAYER_TALENT_UPDATE = true,
-    ACTIVE_PLAYER_SPECIALIZATION_CHANGED = true,
-}
-
--- What only a triggerOnly state reads: moving flips on every step, so these leave load alone.
+-- Only triggerOnly states read these
+-- Moving flips on every step, so load leaves them alone
 local STATE_ONLY_EVENTS = {
     PLAYER_STARTED_MOVING = true,
     PLAYER_STOPPED_MOVING = true,
@@ -517,18 +667,28 @@ local STATE_ONLY_EVENTS = {
     PLAYER_TARGET_CHANGED = true,
 }
 
-local function OnEvent(_, event, isInitialLogin)
-    if event == 'PLAYER_REGEN_DISABLED' then
-        inCombat = true
-    elseif event == 'PLAYER_REGEN_ENABLED' then
-        inCombat = false
-    elseif event == 'ENCOUNTER_START' then
-        inEncounter = true
+---@param playerChanged boolean spec or talents may have changed
+local function FireCallbacks(playerChanged)
+    callbacks:Fire('Changed', playerChanged)
+    FireStateCallbacks()
+end
+
+function OnEvent(event, ...)
+    -- NRSKNUI_ENCOUNTER_CHANGED follows both, so the callbacks run once with the ID set
+    if event == 'ENCOUNTER_START' then
+        SetEncounter((...))
+        return
     elseif event == 'ENCOUNTER_END' then
-        inEncounter = false
+        SetEncounter(nil)
+        return
     elseif event == 'PLAYER_ENTERING_WORLD' then
-        -- hearthing out of a pull is the one way to leave without an ENCOUNTER_END
-        inEncounter = IsEncounterInProgress()
+        local isInitialLogin, isReloadingUi = ...
+        -- A login mid fight can be a later pull than the saved one, a reload can't
+        if not IsEncounterInProgress() or isInitialLogin then
+            SetEncounter(nil)
+        elseif isReloadingUi then
+            RestoreEncounter()
+        end
         -- canGlide isn't settled yet on the first loading screen
         if isInitialLogin then
             After(2, function() FireCallbacks(false) end)
@@ -543,108 +703,74 @@ local function OnEvent(_, event, isInitialLogin)
         FireStateCallbacks()
     end
 
-    -- SPELLS_CHANGED comes with every combat override swap, only a spell a condition asked about matters
+    -- SPELLS_CHANGED comes with every combat override swap
+    -- Only a spell a condition asked about matters
     if (event == 'SPELLS_CHANGED' or event == 'UNIT_PET') and not SpellsChanged() then return end
 
-    -- the talent config can still be missing on login, so a loading screen rescans too
-    local playerChanged = TALENT_EVENTS[event] or event == 'PLAYER_SPECIALIZATION_CHANGED' or event == 'PLAYER_ENTERING_WORLD'
-    if playerChanged then talentsDirty = true end
+    -- The talent config can still be missing on login, so a loading screen rescans too
+    local playerChanged = event == 'PLAYER_ENTERING_WORLD'
+    if playerChanged then
+        talentsDirty = true
+    end
     local mapID = GetBestMapForUnit('player')
     if ZONE_EVENTS[event] and mapID == lastMapID then return end
     lastMapID = mapID
-    FireCallbacks(playerChanged == true)
+    FireCallbacks(playerChanged)
 end
 
-local function SetupEventFrame()
-    if eventFrame then return end
-
-    -- a reload in combat starts here already in combat, before any REGEN event
-    inCombat = Core:InCombat() or UnitAffectingCombat('player')
-    inEncounter = IsEncounterInProgress()
-    eventFrame = CreateFrame('Frame')
-    eventFrame:RegisterEvent('ENCOUNTER_START')
-    eventFrame:RegisterEvent('ENCOUNTER_END')
-    eventFrame:RegisterEvent('GROUP_ROSTER_UPDATE')
-    eventFrame:RegisterEvent('PLAYER_ENTERING_WORLD')
-    eventFrame:RegisterEvent('PLAYER_REGEN_ENABLED')
-    eventFrame:RegisterEvent('PLAYER_REGEN_DISABLED')
-    eventFrame:RegisterEvent('PLAYER_SPECIALIZATION_CHANGED')
-    for event in pairs(TALENT_EVENTS) do eventFrame:RegisterEvent(event) end
-    for event in pairs(ZONE_EVENTS) do eventFrame:RegisterEvent(event) end
-
-    eventFrame:SetScript('OnEvent', OnEvent)
+-- Comes after Core's MySpec has the new spec, which the swap's own events can come before
+local function OnSpecUpdated()
+    talentsDirty = true
+    FireCallbacks(true)
 end
 
----@param conditions table LoadConditions config with category tables
----@param skipSituational? boolean ignore conditions that change during a session (combat, zone, group, instance)
----@return boolean
----@return string? failed the category that failed
-function LoadConditions:Check(conditions, skipSituational)
-    if not conditions then return true end
-
-    for category, checker in pairs(checkers) do
-        local config = conditions[category]
-        if config and not (skipSituational and SITUATIONAL[category]) and not checker(config, conditions) then return false, category end
+local function StartListening()
+    -- A module registering after a reload's loading screen missed its restore
+    if Core:InEncounter() then
+        RestoreEncounter()
+    end
+    listening = true
+    events:RegisterEvent('ENCOUNTER_START', OnEvent)
+    events:RegisterEvent('ENCOUNTER_END', OnEvent)
+    events:RegisterEvent('GROUP_ROSTER_UPDATE', OnEvent)
+    events:RegisterEvent('PLAYER_ENTERING_WORLD', OnEvent)
+    for event in pairs(ZONE_EVENTS) do
+        events:RegisterEvent(event, OnEvent)
     end
 
-    return true
+    events:RegisterMessage('NRSKNUI_COMBAT_CHANGED', OnEvent)
+    events:RegisterMessage('NRSKNUI_ENCOUNTER_CHANGED', OnEvent)
+    events:RegisterMessage('NRSKNUI_SPEC_UPDATED', OnSpecUpdated)
 end
 
----@return number? specID
-function LoadConditions:GetSpecID()
-    return PlayerSpecID()
+-- Pulls and zones go unseen from here, so nothing seen so far can stand for a later one
+local function StopListening()
+    listening = false
+    SetEncounter(nil)
+    lastMapID = nil
+    wipe(watchedSets)
+    events:UnregisterAllEvents()
+    events:UnregisterAllUnitEvents()
+    events:UnregisterAllMessages()
 end
 
----Whether the player has this talent taken, by C_Traits entryID.
----@param entryID number
----@return boolean
-function LoadConditions:HasTalent(entryID)
-    if talentsDirty then RebuildTalents() end
-    return takenTalents[entryID] == true
+-- Callbacks --
+
+-- Listening only while someone listens, each of the two events counts once
+local usedEvents = 0
+
+function callbacks.OnUsed()
+    usedEvents = usedEvents + 1
+    if usedEvents == 1 then
+        StartListening()
+    end
 end
 
----@return table Default LoadConditions structure
-function LoadConditions:GetDefaults()
-    return {
-        Instance = { Types = {} },
-        Group = { Types = {} },
-        Role = { Types = {} },
-        Position = { Types = {} },
-        Zone = {},
-        Spec = { Types = {} },
-        Talent = { Specs = {} },
-        Race = { Types = {} },
-        Spells = {},
-        Difficulty = { Types = {} },
-        State = {},
-    }
-end
-
----Register a module to receive callbacks when load conditions may have changed
----@param aceModule table AceModule with IsEnabled method
----@param callback fun(aceModule: table, playerChanged: boolean) runs when state may have changed; playerChanged on spec and talent changes
-function LoadConditions:RegisterCallback(aceModule, callback)
-    SetupEventFrame()
-    callbacks[aceModule] = callback
-end
-
----Unregister a module's callback
----@param aceModule table
-function LoadConditions:UnregisterCallback(aceModule)
-    callbacks[aceModule] = nil
-end
-
----Register a module to hear about every state change, the triggerOnly ones included.
----@param aceModule table AceModule with IsEnabled method
----@param callback fun(aceModule: table)
-function LoadConditions:RegisterStateCallback(aceModule, callback)
-    SetupEventFrame()
-    stateCallbacks[aceModule] = callback
-end
-
----@param aceModule table
-function LoadConditions:UnregisterStateCallback(aceModule)
-    stateCallbacks[aceModule] = nil
+function callbacks.OnUnused()
+    usedEvents = usedEvents - 1
+    if usedEvents == 0 then
+        StopListening()
+    end
 end
 
 -- Saved data --
@@ -673,8 +799,8 @@ local function EachLoadBlock(saved, fn)
     end
 end
 
----Brings saved load tables over from the old Enable toggle. Off meant the picks were ignored so they go;
----AceDB strips a value equal to its default, so off reads as unset and only true means it was on.
+---Moves load tables off the old Enable toggle, dropping picks it had switched off
+---AceDB strips a value equal to its default, so only true means it was on
 ---@param saved table
 function LoadConditions:DropEnableToggle(saved)
     EachLoadBlock(saved, function(block)
@@ -686,7 +812,8 @@ function LoadConditions:DropEnableToggle(saved)
     end)
 end
 
----Moves the old In Combat and Out of Combat pair onto the one tri-state. Neither or both ticked meant no limit.
+---Moves the old In Combat and Out of Combat pair onto the one tri-state
+---Neither or both ticked meant no limit
 ---@param saved table
 function LoadConditions:MoveCombatToState(saved)
     EachLoadBlock(saved, function(block)
@@ -700,3 +827,10 @@ function LoadConditions:MoveCombatToState(saved)
         block.Combat = nil
     end)
 end
+
+-- Exports --
+
+Core.LoadConditions = LoadConditions
+LoadConditions.STATES = STATES
+LoadConditions.SingleSpec = SingleSpec
+-- The load card builds its state picker from this list

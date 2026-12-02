@@ -1,33 +1,23 @@
 ---@class NorskenCore
 local Core = select(2, ...)
+local DEFAULT_FONT_NAME = Core.Media.DefaultFont
+local DEFAULT_SIZE = Core.Media.FallbackSize
 local L = Core.L
 
-local pairs = pairs
-local ipairs = ipairs
-local type = type
-local format = string.format
-local CreateFrame = CreateFrame
-local CreateFont = CreateFont
 local CreateFontFamily = CreateFontFamily
+local CreateFrame = CreateFrame
+local format = string.format
+local strchar = string.char
+local ipairs = ipairs
+local pairs = pairs
+local type = type
 
-local animEnum = Enum.FontStringScaleAnimationMode
-local vertexEnum = Enum.FontStringScaleAnimationMode.Vertex
-local fontSizeEnum = Enum.FontStringScaleAnimationMode.FontSize
+local ScaleAnimationMode = Enum.FontStringScaleAnimationMode
 
-local DEFAULT_SIZE = Core.Media.FallbackSize
-local DEFAULT_FONT_NAME = Core.Media.DefaultFont
+local styledFonts = {}
+local styledJustify = {}
 
-local styledFonts, styledJustify = {}, {}
-
----Return the shared global font name, or the default if not set.
----@return string
-local function GetGlobalFontName()
-    local global = Core:GetSharedSettings().globalMedia
-    if global.Enabled and global.profileFont.Enabled then
-        return global.profileFont.FontFace or DEFAULT_FONT_NAME
-    end
-    return DEFAULT_FONT_NAME
-end
+-- Outlines --
 
 ---@type { value: string|string[], label: string }[]
 local FONT_OUTLINES = {
@@ -41,7 +31,7 @@ local FONT_OUTLINES = {
     { value = { 'SLUG,OUTLINE', 'OUTLINE,SLUG' },                       label = 'Slug Outline' },
 }
 
--- Validation set derived from the canonical list. NONE is excluded, it maps to ''.
+-- NONE is left out as it maps to ''
 local ValidOutlines = { [''] = true }
 for _, option in ipairs(FONT_OUTLINES) do
     local value = option.value
@@ -54,16 +44,20 @@ for _, option in ipairs(FONT_OUTLINES) do
     end
 end
 
----Get a localized label for a stored outline flag string.
+---Get a localized label for a stored outline flag string
 ---@param flags string|nil stored flags, nil or '' reads as no outline
----@return string? label localized, or the raw flags when nothing in the canonical list matches
+---@return string? label the raw flags when nothing in the list matches
 function Core:GetOutlineLabel(flags)
-    if not flags or flags == '' then flags = 'NONE' end
+    if not flags or flags == '' then
+        flags = 'NONE'
+    end
     for _, option in ipairs(FONT_OUTLINES) do
         local value = option.value
         if type(value) == 'table' then
             for _, alias in ipairs(value) do
-                if alias == flags then return L[option.label] end
+                if alias == flags then
+                    return L[option.label]
+                end
             end
         elseif value == flags then
             return L[option.label]
@@ -72,14 +66,16 @@ function Core:GetOutlineLabel(flags)
     return flags
 end
 
----Get a list of outline options for a GUI dropdown, optionally keeping the SLUG variants.
+---Get a list of outline options for a GUI dropdown, optionally keeping the SLUG variants
 ---@param includeSlug boolean? keep the SLUG variants, slug is otherwise its own axis
 ---@return { value: string, text: string }[]
 function Core:GetOutlineOptions(includeSlug)
     local options = {}
     for _, option in ipairs(FONT_OUTLINES) do
         local value = option.value
-        if type(value) == 'table' then value = value[1] end
+        if type(value) == 'table' then
+            value = value[1]
+        end
         if includeSlug or not value:find('SLUG') then
             options[#options + 1] = { value = value, text = L[option.label] }
         end
@@ -87,15 +83,17 @@ function Core:GetOutlineOptions(includeSlug)
     return options
 end
 
----Resolve an outline value and slug preference into final SetFont flags.
+---Resolve an outline value and slug preference into final SetFont flags
 ---@param value string|nil outline value, e.g. 'THICKOUTLINE,MONOCHROME' or 'NONE'
 ---@param slugPref boolean? force slug on top of the outline, nil lets the value decide
 ---@return string flags the final SetFont flag string, slug included when active
----@return boolean slug whether slug ended up active (drives scale-animation mode)
+---@return boolean slug whether slug ended up active, which picks the scale animation mode
 function Core:ResolveFlags(value, slugPref)
     local flags = type(value) == 'string' and value:upper():gsub('%s+', '') or ''
-    if flags == 'NONE' then flags = '' end
-    -- Legacy alias: SOFTOUTLINE (old CreateSoftOutline overlay) renders as a normal outline.
+    if flags == 'NONE' then
+        flags = ''
+    end
+    -- SOFTOUTLINE from old saves draws as a plain outline
     flags = flags:gsub('SOFTOUTLINE', 'OUTLINE')
 
     if flags:find('SLUG') then
@@ -113,6 +111,8 @@ function Core:ResolveFlags(value, slugPref)
     return flags, slug or false
 end
 
+-- Font objects --
+
 local ALPHABETS = {
     'roman',
     'russian',
@@ -121,19 +121,15 @@ local ALPHABETS = {
     'traditionalchinese',
 }
 
--- Build a table of CJK font paths from the Blizzard font object, if available.
--- This is used to substitute the correct CJK font for each alphabet when creating a font family.
+local fontObjects = {}
+local familyIndex = 0
+
+-- The game's CJK faces, so a family keeps them under any Latin font
 local cjkFonts = {}
-do
-    local base = _G.GameFontNormal
-    if base and base.GetFontObjectForAlphabet then
-        for i = 1, #ALPHABETS do
-            local alphabet = ALPHABETS[i]
-            if alphabet ~= 'roman' and alphabet ~= 'russian' then
-                local obj = base:GetFontObjectForAlphabet(alphabet)
-                if obj then cjkFonts[alphabet] = obj:GetFont() end
-            end
-        end
+for i = 1, #ALPHABETS do
+    local alphabet = ALPHABETS[i]
+    if alphabet ~= 'roman' and alphabet ~= 'russian' then
+        cjkFonts[alphabet] = _G.GameFontNormal:GetFontObjectForAlphabet(alphabet):GetFont()
     end
 end
 
@@ -155,44 +151,35 @@ local function BuildFontMembers(fontPath, size, style)
     return members
 end
 
----Shadow carries arbitrary color/offset, so it is part of the object's identity.
+-- The shadow's color and offset are free values, so they're part of the object's identity
 ---@param shadow table?
 ---@return string
 local function ShadowSignature(shadow)
-    if not (shadow and shadow.Enabled) then return '0' end
-    local c = shadow.Color or {}
-    return format('%s:%s:%s:%s:%s:%s', c[1] or 0, c[2] or 0, c[3] or 0, c[4] or 1, shadow.OffsetX or 1, shadow.OffsetY or -1)
+    if not (shadow and shadow.Enabled) then
+        return '0'
+    end
+    local c = shadow.Color
+    return format('%s:%s:%s:%s:%s:%s', c[1], c[2], c[3], c[4], shadow.OffsetX, shadow.OffsetY)
 end
 
----@param obj table font object (family or plain)
+---@param family table
 ---@param shadow table?
-local function ApplyObjectShadow(obj, shadow)
+local function ApplyObjectShadow(family, shadow)
     local r, g, b, a = 0, 0, 0, 0
     local ox, oy = 0, 0
     if shadow and shadow.Enabled then
-        local c = shadow.Color or {}
-        r, g, b, a = c[1] or 0, c[2] or 0, c[3] or 0, c[4] or 1
-        ox, oy = shadow.OffsetX or 1, shadow.OffsetY or -1
+        local c = shadow.Color
+        r, g, b, a = c[1], c[2], c[3], c[4]
+        ox, oy = shadow.OffsetX, shadow.OffsetY
     end
 
-    -- ! Blizzy bug
-    -- Always write both branches (color + offset) so toggling a shadow off on a reused object actually clears a previously-set shadow instead of leaving it stale.
-    if obj.GetFontObjectForAlphabet then
-        for i = 1, #ALPHABETS do
-            local member = obj:GetFontObjectForAlphabet(ALPHABETS[i])
-            if member then
-                member:SetShadowColor(r, g, b, a)
-                member:SetShadowOffset(ox, oy)
-            end
-        end
-    else
-        obj:SetShadowColor(r, g, b, a)
-        obj:SetShadowOffset(ox, oy)
+    -- Set both even without a shadow, so a reused object drops the old one
+    for i = 1, #ALPHABETS do
+        local member = family:GetFontObjectForAlphabet(ALPHABETS[i])
+        member:SetShadowColor(r, g, b, a)
+        member:SetShadowOffset(ox, oy)
     end
 end
-
-local fontObjects = {}
-local familyIndex = 0
 
 ---@param fontPath string
 ---@param size number
@@ -222,14 +209,7 @@ local function AcquireFontObject(fontPath, size, style, sig, shadow)
     local obj = byStyle[sig]
     if not obj then
         familyIndex = familyIndex + 1
-        local name = 'NRSKNUI_Font' .. familyIndex
-        if CreateFontFamily then
-            obj = CreateFontFamily(name, BuildFontMembers(fontPath, size, style))
-        else
-            -- Fallback if CreateFontFamily is unavailable: a plain font object still delivers the shadow fix, just without per-alphabet CJK substitution.
-            obj = CreateFont(name)
-            obj:SetFont(fontPath, size, style)
-        end
+        obj = CreateFontFamily('NRSKNUI_Font' .. familyIndex, BuildFontMembers(fontPath, size, style))
         ApplyObjectShadow(obj, shadow)
         byStyle[sig] = obj
     end
@@ -237,20 +217,29 @@ local function AcquireFontObject(fontPath, size, style, sig, shadow)
     return obj
 end
 
----Style any FontString or Font object in one call.
----@param self table FontString or Font object
----@param source string|table|nil DB block, explicit LSM name / path, or nil for the global font
----@param size number? explicit size, or a size override when `source` is a DB block
----@param outline string? explicit outline, or an outline override when `source` is a DB block
----@param shadow table? explicit shadow, or a shadow override when `source` is a DB block
----@param skip boolean? internal: set during RefreshFontStyles to avoid re-registering
----@param setOwner boolean? point the widget's state font objects at ours so every state resolves to our fontObject
+-- Style --
+
+---The font text without its own draws with, the default while the global font is off
+---@return string
+function Core:GetGlobalFontName()
+    local global = Core:GetSharedSettings().globalMedia
+    if global.Enabled and global.profileFont.Enabled then
+        return global.profileFont.FontFace
+    end
+    return DEFAULT_FONT_NAME
+end
+
+-- Style any FontString, Font or EditBox in one call
+---@param self table FontString, Font or EditBox
+---@param source string|table|nil a DB block or an LSM name or path, nil for the global font
+---@param size number? the size, over the DB block's
+---@param outline string? the outline, over the DB block's
+---@param shadow table? the shadow, over the DB block's
+---@param skip boolean? set by RefreshFontStyles so the string isn't registered again
+---@param setOwner boolean? point the owning button's state fonts at ours
 ---@return boolean
 local function SetFontStyle(self, source, size, outline, shadow, skip, setOwner)
-    if not self or not self.SetFontObject then return false end
-
-    -- Store the raw source (not a resolved path) so a refresh re-runs resolution -
-    -- a DB block re-reads the current global/module font, an explicit font re-resolves.
+    -- Keep the raw source so a refresh picks up a changed global or module font
     if not skip then
         styledFonts[self] = {
             source = source,
@@ -261,18 +250,16 @@ local function SetFontStyle(self, source, size, outline, shadow, skip, setOwner)
         }
     end
 
-    -- 'source' can be a custom LSM path, a DB block or nil to use the global font.
     local font
     if type(source) == 'table' then
         local db = source
         local global = Core:GetSharedSettings().globalMedia
         local useGlobal = global.Enabled and global.profileFont.Enabled and db.UseGlobalFont ~= false
 
-        -- Leave font nil under global so it resolves (and re-resolves) the global face.
+        -- Leave font nil under global so it resolves the global face again on a refresh
         if not useGlobal then
-            font = db.FontFace or db.Font or db.fontFace
+            font = db.FontFace
         end
-        -- Explicit args act as optional overrides over the DB block here.
         size = size or db.FontSize
         outline = outline or db.FontOutline
         shadow = shadow or db.FontShadow
@@ -280,29 +267,27 @@ local function SetFontStyle(self, source, size, outline, shadow, skip, setOwner)
         font = source
     end
 
-    local fontPath = Core:ResolveMediaPath('font', font or GetGlobalFontName()) --[[@as string]]
+    local fontPath = Core:ResolveMediaPath('font', font or Core:GetGlobalFontName())
     size = (type(size) == 'number' and size > 0) and size or DEFAULT_SIZE
     local style, slug = Core:ResolveFlags(outline)
     local obj = AcquireFontObject(fontPath, size, style, ShadowSignature(shadow), shadow)
 
-    -- SLUG needs vertex-based scaling, everything else uses font-size scaling.
-    if self.SetScaleAnimationMode and animEnum then
-        self:SetScaleAnimationMode(slug and vertexEnum or fontSizeEnum)
+    -- SLUG needs vertex scaling, everything else scales by font size
+    if self.SetScaleAnimationMode then
+        self:SetScaleAnimationMode(slug and ScaleAnimationMode.Vertex or ScaleAnimationMode.FontSize)
     end
 
     self:SetFontObject(obj)
 
-    -- If the font is being applied to a FontString that is the text of a Button or CheckButton,
-    -- point the widget's state font objects at ours so every state resolves to our fontObject.
-    -- This is necessary because SetFontObject resets the widget's state font objects to their defaults, which may not match the desired style.
+    -- SetFontObject leaves a button's state fonts on their defaults, so point them at ours too
     if setOwner then
         local owner = self.GetParent and self:GetParent()
         if owner and owner.SetNormalFontObject then
-            local label = owner.GetFontString and owner:GetFontString()
+            local label = owner:GetFontString()
             if label == self or (not label and owner.Text == self) then
                 owner:SetNormalFontObject(obj)
-                if owner.SetHighlightFontObject then owner:SetHighlightFontObject(obj) end
-                if owner.SetDisabledFontObject then owner:SetDisabledFontObject(obj) end
+                owner:SetHighlightFontObject(obj)
+                owner:SetDisabledFontObject(obj)
             end
         end
     end
@@ -310,10 +295,14 @@ local function SetFontStyle(self, source, size, outline, shadow, skip, setOwner)
     return true
 end
 
+-- Justify --
+
 ---@param anchorPoint string?
 ---@return string 'LEFT'|'CENTER'|'RIGHT'
 local function GetTextJustifyHFromAnchor(anchorPoint)
-    if not anchorPoint then return 'CENTER' end
+    if not anchorPoint then
+        return 'CENTER'
+    end
     if anchorPoint == 'RIGHT' or anchorPoint == 'TOPRIGHT' or anchorPoint == 'BOTTOMRIGHT' then
         return 'RIGHT'
     elseif anchorPoint == 'LEFT' or anchorPoint == 'TOPLEFT' or anchorPoint == 'BOTTOMLEFT' then
@@ -325,7 +314,9 @@ end
 ---@param anchorPoint string?
 ---@return string 'TOP'|'MIDDLE'|'BOTTOM'
 local function GetTextJustifyVFromAnchor(anchorPoint)
-    if not anchorPoint then return 'MIDDLE' end
+    if not anchorPoint then
+        return 'MIDDLE'
+    end
     if anchorPoint == 'TOP' or anchorPoint == 'TOPLEFT' or anchorPoint == 'TOPRIGHT' then
         return 'TOP'
     elseif anchorPoint == 'BOTTOM' or anchorPoint == 'BOTTOMLEFT' or anchorPoint == 'BOTTOMRIGHT' then
@@ -334,18 +325,17 @@ local function GetTextJustifyVFromAnchor(anchorPoint)
     return 'MIDDLE'
 end
 
----Set the anchor, offsets and justification of a FontString in one call.
 ---@param self table FontString
 ---@param source table|string DB block with a Position.AnchorFrom or a string anchor
 ---@param parent table? anchor parent, defaults to self:GetParent()
 ---@param offsetX number?
 ---@param offsetY number?
----@param skip boolean? internal: set during RefreshFontStyles to avoid re-registering
----@param bound table? a second edge { relTo, point, relPoint, offsetX, offsetY } or a list of edges that replaces the anchor point
+---@param skip boolean? set by RefreshFontStyles so the string isn't registered again
+---@param bound table? a second edge or a list of edges that replaces the anchor point
 ---@param flip boolean? true to flip the X offset when the anchor is on the right side of the parent
 ---@return boolean
 local function SetFontJustify(self, source, parent, offsetX, offsetY, skip, bound, flip)
-    if not self or not self.SetJustifyH or not source then return false end
+    if not source then return false end
 
     if not skip then
         styledJustify[self] = {
@@ -358,28 +348,23 @@ local function SetFontJustify(self, source, parent, offsetX, offsetY, skip, boun
         }
     end
 
-    -- Source can be a DB block with a Position.AnchorFrom or a string anchor.
     local anchor
     if type(source) == 'string' then
         anchor = source
     else
-        anchor = (source.Position and source.Position.AnchorFrom) or 'CENTER'
+        anchor = source.Position.AnchorFrom
     end
 
     -- Flip X inward on a side anchor, so a text with a backdrop stays inside the frame edge
-    if flip then
-        if anchor == 'LEFT' then
-            offsetX = offsetX
-        elseif anchor == 'RIGHT' then
-            offsetX = -offsetX
-        end
+    if flip and anchor == 'RIGHT' then
+        offsetX = -offsetX
     end
 
     self:ClearAllPoints()
 
     if bound and bound[1] then
-        -- A list of edges replaces the anchor point outright, for strings boxed between two
-        -- neighbours where neither edge sits on the parent. The anchor then only drives justification.
+        -- A list of edges replaces the anchor point, for a string boxed between two neighbours
+        -- The anchor then only picks the justification
         for _, edge in ipairs(bound) do
             if edge.relTo then
                 self:NCSetPoint(edge.point, edge.relTo, edge.relPoint, edge.offsetX or 0, edge.offsetY or 0)
@@ -388,38 +373,45 @@ local function SetFontJustify(self, source, parent, offsetX, offsetY, skip, boun
     else
         self:NCSetPoint(anchor, parent or self:GetParent(), anchor, offsetX or 0, offsetY or 0)
 
-        -- A second point bounds the opposite edge to another widget, so the string gets a fixed width and truncates (text...) instead of overrunning it.
+        -- A second point bounds the other edge, so the string truncates instead of overrunning
         if bound and bound.relTo then
             self:NCSetPoint(bound.point, bound.relTo, bound.relPoint, bound.offsetX or 0, bound.offsetY or 0)
         end
     end
 
-    self:SetJustifyH(GetTextJustifyHFromAnchor(anchor)) -- LEFT, CENTER, RIGHT
-    self:SetJustifyV(GetTextJustifyVFromAnchor(anchor)) -- TOP, MIDDLE, BOTTOM
+    self:SetJustifyH(GetTextJustifyHFromAnchor(anchor))
+    self:SetJustifyV(GetTextJustifyVFromAnchor(anchor))
 
     return true
 end
 
----Re-apply every registered string. Runs on profile change, call after a global font change too.
----skip == true keeps the setters from mutating their registries mid-loop.
+-- Refresh --
+
+---Re-apply every registered string, on a profile change and after a global font change
 function Core:RefreshFontStyles()
+    -- SetFontObject resets the justification, so a string keeps what it had
     for fs, data in pairs(styledFonts) do
+        local justifyH, justifyV = fs:GetJustifyH(), fs:GetJustifyV()
         SetFontStyle(fs, data.source, data.size, data.outline, data.shadow, true, data.setOwner)
+        fs:SetJustifyH(justifyH)
+        fs:SetJustifyV(justifyV)
     end
-    -- Justify runs after the font pass, SetFontObject resets JustifyH/V, so re-applying here restores the anchor-based alignment the font swap just wiped.
+    -- After the font pass, so a placed string takes its anchor's again
     for fs, data in pairs(styledJustify) do
         SetFontJustify(fs, data.source, data.parent, data.offsetX, data.offsetY, true, data.bound, data.flip)
     end
 end
 
----Widest possible digit for the current font, used to pre-size a string to avoid width jitter when digits change.
+-- Digits --
+
+-- The widest digit in this font, to pre-size a string so changing digits don't jitter
 ---@param self FontString
 ---@return string digit
 local function GetWidestDigit(self)
     local prev = self:GetText()
     local widest, best = '0', -1
     for i = 0, 9 do
-        local ch = string.char(48 + i)
+        local ch = strchar(48 + i)
         self:SetText(ch)
         local w = self:GetStringWidth()
         if w > best then
@@ -432,9 +424,10 @@ local function GetWidestDigit(self)
     return widest
 end
 
--- Publish onto both metatables.
+-- Exports --
+
 do
-    -- FontString and Font are distinct types, so a FontString we create and a named Blizzard Font object, e.g. InvoiceTextFontNormal, need the method injected separately.
+    -- FontString and Font are separate widget types, so each gets the methods
     local methods = {
         SetFontStyle = SetFontStyle,
         SetFontJustify = SetFontJustify,
@@ -443,10 +436,10 @@ do
     Core:InjectAPI(fontString, methods)
     Core:InjectAPI(_G.GameFontNormal, methods)
 
-    -- GetWidestDigit is a FontString-only metric (Font/EditBox have no GetStringWidth).
+    -- Font and EditBox have no GetStringWidth
     Core:InjectAPI(fontString, { GetWidestDigit = GetWidestDigit })
 
-    -- EditBox has SetFontObject too, but it is not a FontString, so it needs its own proxy to get the methods.
+    -- An EditBox takes SetFontObject but isn't a FontString, so it needs its own proxy
     local editBoxProxy = CreateFrame('EditBox', nil, Core.HiddenFrame)
     editBoxProxy:SetAutoFocus(false)
     editBoxProxy:ClearFocus()

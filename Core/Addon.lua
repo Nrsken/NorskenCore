@@ -16,9 +16,9 @@ local SlashCmdList = SlashCmdList
 local strlower = string.lower
 local format = string.format
 local tostring = tostring
-local UnitGUID = UnitGUID
 local LibStub = LibStub
 local ipairs = ipairs
+local select = select
 local unpack = unpack
 local pairs = pairs
 local print = print
@@ -30,23 +30,7 @@ local GetAddOnInfo = C_AddOns.GetAddOnInfo
 local EnableAddOn = C_AddOns.EnableAddOn
 local LoadAddOn = C_AddOns.LoadAddOn
 
--- The saved half of a Kaji theme, copied into each addon's own store
-Core.ThemeDefaults = {
-    mode           = 'preset',
-    selectedPreset = 'NUI Neon',
-    customColors   = {},
-    fontFace       = Core.Media.Fonts.Expressway,
-    fontSizeNormal = 12,
-    fontSizeSmall  = 12,
-    fontSizeLarge  = 16,
-    fontOutline    = 'OUTLINE',
-    fontShadow     = false,
-    windowOpacity  = 1, -- How solid the window is, 0.3-1
-    zoneContrast   = 1, -- Zone tone spacing, 0.5-2
-    surfaceTint    = 1, -- Base hue on surfaces, 0-3
-}
-
--- The raw value stays English, as exports and the version check carry it
+local PROJECT_VERSION = '@project-version@'
 local DEV_VERSION = 'Development Version'
 local SHARED_OPTIONS = 'NorskenCore_Options'
 
@@ -63,22 +47,20 @@ local LDBIcon = LibStub('LibDBIcon-1.0')
 function Core:NewAddon(object, name, themeStore, ...)
     -- AceAddon copies an existing metatable, so this one survives
     setmetatable(object, { __index = Core })
+
     -- AceAddon's own annotation misses the form that takes an object
     ---@diagnostic disable-next-line: type-mismatch
     LibStub('AceAddon-3.0'):NewAddon(object, name, ...)
 
-    -- NorskenUI gives UI, the grey half of the title
     object.shortName = name:match('^Norsken(.+)$')
-
     object.Version = GetAddOnMetadata(name, 'Version')
-    if object.Version == '@project-version@' then
+    if object.Version == PROJECT_VERSION then
         object.Version = DEV_VERSION
     end
 
-    object.GUI = Core.Kaji:New({
-        store = themeStore,
-        classColorProvider = function() return object:GetClassColor(object.MyClass) end,
-    })
+    object.GUI = Core.Kaji:New(themeStore, function()
+        return object:GetClassColor(object.MyClass)
+    end)
     object.Theme = object.GUI:GetTheme()
     object.Anchors = Core:NewAnchors(object)
     object.PreviewManager = Core:NewPreviewManager(object)
@@ -90,7 +72,7 @@ end
 ---The addon's title as the TOC shows it, Norsken in the theme color and the rest grey
 ---@return string
 function Core:GetTitle()
-    return self.GUI:ColorText('Norsken') .. self:ColorText(self.shortName, self.Theme.textSecondary)
+    return self.GUI:AccentText('Norsken') .. self:ColorText(self.shortName, self.Theme.textSecondary)
 end
 
 ---@return string
@@ -103,7 +85,7 @@ end
 
 ---@param msg string
 function Core:Print(msg)
-    print(self.GUI:ColorText('Norsken') .. self.shortName .. ':|r ' .. msg)
+    print(self.GUI:AccentText('Norsken') .. self.shortName .. ':|r ' .. msg)
 end
 
 -- Options --
@@ -115,16 +97,14 @@ local function LoadOptions(addon)
     local options = addon.name .. '_Options'
     if IsAddOnLoaded(options) then return true end
 
-    local _, _, _, _, reason = GetAddOnInfo(options)
+    local reason = select(5, GetAddOnInfo(options))
     if reason == 'MISSING' then
         addon:Print(format(L['%s is missing, reinstall %s.'], options, addon.name))
         return false
     end
 
-    -- A disabled folder would leave the command doing nothing
-    local guid = UnitGUID('player')
-    EnableAddOn(SHARED_OPTIONS, guid)
-    EnableAddOn(options, guid)
+    EnableAddOn(SHARED_OPTIONS, Core.MyGUID)
+    EnableAddOn(options, Core.MyGUID)
 
     -- The TOC lists the shared parts as optional, which doesn't load a LoadOnDemand addon
     for _, folder in ipairs({ SHARED_OPTIONS, options }) do
@@ -288,7 +268,7 @@ function Core:RegisterLauncher(db)
     LDBIcon:Register(self.name, launcher, db)
 
     -- Each field set recolors the button
-    self.GUI:OnThemeChanged(function(theme)
+    self.GUI.RegisterCallback(launcher, 'ThemeChanged', function(_, theme)
         launcher.iconR, launcher.iconG, launcher.iconB = theme.accent[1], theme.accent[2], theme.accent[3]
     end)
 end

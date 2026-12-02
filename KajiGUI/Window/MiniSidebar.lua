@@ -1,103 +1,60 @@
---[[
-# MiniSidebar
-
-* A left item-list column that a content host places beside its scroll region.
-* Owns only the list column: a scrollable list of rows on the panel the module header uses.
-* Items are plain data: { key, text, icon? }. renderItem(itemFrame, item, selected) can override the default rendering.
-* Items may carry `accent` ({ r, g, b }), which colours the icon border (class colour, say), and `disabled`,
-* which dims the row and desaturates its icon. `iconColor` ({ r, g, b, a? }) tints the icon
-* and `iconCoords` ({ l, r, t, b }) crops it.
-* An item may instead be a section: { type = 'header', key, text, defaultExpanded?, items = { ... } }, which
-* renders a collapsible head with its size and a chevron, its children beneath. Sections are one level deep,
-* and open and close with an animation. `sd.onToggle(key, expanded)` lets a host remember the state; it
-* hands it back as `defaultExpanded`.
-* An item may also be a caption: { type = 'label', key, text }, the same head without folding, which titles
-* the rows below it, for a flat list whose sections come from more than one source.
-* :SetConfig returns only the *selectable leaves*, flattened in display order, so a host can pick an
-* initial selection by key without knowing the tree exists.
-* `sd.buttons` are the list's first rows. A button def { text, key } is a selectable entry and leads
-* the leaves; without a key it's an action row with a +, firing def.onClick.
-* Fires opts.onSelect(key, item) when an item is clicked. Self-restyles on theme change.
-* A descriptor may add onContextMenu(key, item, itemFrame), fired on right-click of an item or a
-* section header. The sidebar has no opinion on what that means; the host decides (typically
-* gui:ShowContextMenu) and tells the two apart with item.type == 'header'.
-
-## Rename in place
-
-* `ms:BeginRename(key)` swaps an item's or header's label for an edit box. Enter hands the text to
-  `sd.onRename(key, text, item)`; returning false keeps the box open with an error border.
-  Escape and clicking away cancel. An item with `renamable = true` also starts it on a double-click.
-
-## Drag and drop
-
-* Items with `draggable = true` can be dragged once `sd.onMove(key, targetKey, position)` is set.
-  `position` is 'before' / 'after' an item or 'into' a section header.
-* `sd.canDrop(item, target, position)` vetoes a spot; without it every spot is allowed.
-* A ghost of the row follows the cursor, a line or a tinted header marks the drop. Hovering a closed
-  section opens it, the list scrolls near its edges, and Escape or releasing over nothing cancels.
-
---]]
-
 ---@class NorskenCore
 local Core = select(2, ...)
 ---@class Kaji
 local Kaji = Core.Kaji
 ---@class KajiGUIInstanceMixin
 local InstanceMixin = Kaji.InstanceMixin
-local safecall = Kaji.safecall
+local Smooth = Core.Animations.Smooth
 
----@class KajiGUIMiniSidebarRow : Button
----@field key any
----@field item table
----@field hovered boolean?
+--[[
+# MiniSidebar
+
+A list column a content host puts beside its scroll region, with folding sections, captions,
+renaming in place and drag and drop
+
+## Example
+
+local ms = gui:CreateMiniSidebar(parent, { onSelect = ShowItem })
+ms:SetConfig({ items = { { key = 'general', text = L['General'] } } })
+]]
 
 local CreateFrame = CreateFrame
-local GetCursorPosition = GetCursorPosition
-local InCombatLockdown = InCombatLockdown
-local UIParent = UIParent
-local ipairs, pairs = ipairs, pairs
-local wipe = wipe
+local floor = math.floor
+local wipe = table.wipe
+local ipairs = ipairs
+local max = math.max
+local min = math.min
+local PI = math.pi
 local type = type
-local strtrim = strtrim
-local mmin, mmax, mfloor = math.min, math.max, math.floor
-local mpi = math.pi
-local C_Timer = C_Timer
+
+local After = C_Timer.After
 
 local DEFAULT_WIDTH = 192
--- Sizes and steps match the main sidebar's, so this list reads as a small copy of it.
-local HEAD_HEIGHT = 28 -- captions and section heads alike
-local ITEM_HEIGHT = 26
+-- Sizes and steps match the main sidebar's, so this list reads as a small copy of it
 local ITEM_SPACING = 1
-local TEXT_INSET = 8 -- heads and rows outside any head, from the panel's edge
-local ROW_STEP = 8 -- a head's rows step in to its text, so their bar sits under it
-local STEPPED_TEXT = 12 -- those rows' text from their bar
+local TEXT_INSET = 8 -- Heads and rows outside any head, from the panel's edge
+local ROW_STEP = 8 -- A head's rows step in to its text, so their bar sits under it
+local STEPPED_TEXT = 12 -- Those rows' text from their bar
 local CHEVRON_SIZE = 10
-local GLYPH_SIZE = 10 -- an action row's +
-local HOVER_FADE = 0.15 -- a section head's hover crossfade, as long as the rows' selection fade
-local EXPAND_DURATION = 0.2
-local COLLAPSE_DURATION = 0.15
+local GLYPH_SIZE = 10 -- An action row's +
+local HOVER_FADE = 0.15 -- As long as the rows' selection fade
 local ICON_SIZE = 22
-local ICON_CROP = 0.08
-local DISABLED_ALPHA = 0.45
 local DRAG_SOURCE_ALPHA = 0.35
-local DROP_LINE_HEIGHT = 2
 local DROP_TINT_ALPHA = 0.15
-local OPEN_ON_HOVER = 0.6 -- seconds a dragged row rests on a closed section before it opens
-local SCROLL_EDGE = 24 -- the list scrolls while a dragged row is this close to its top or bottom
-local SCROLL_SPEED = 300 -- pixels a second at the very edge
 local ICON_BORDER = { 0, 0, 0, 1 }
-local SECTION_GAP = 8 -- above a head that follows rows; folded sections stack without it
-local BOX_BACKDROP = { bgFile = Core.WhiteTexture, edgeFile = Core.WhiteTexture, edgeSize = 1 }
+-- Above a head after rows, not between folded sections
+local SECTION_GAP = 8
 
----An item's crop and tint, back to the default zoomed icon when it names neither.
+-- An item's crop and tint, back to the default zoomed icon when it names neither
 ---@param texture Texture
 ---@param data table
-local function ApplyIconLook(texture, data)
+---@param theme KajiTheme
+local function ApplyIconLook(texture, data, theme)
     local coords, tint = data.iconCoords, data.iconColor
     if coords then
         texture:SetTexCoord(coords[1], coords[2], coords[3], coords[4])
     else
-        texture:SetTexCoord(ICON_CROP, 1 - ICON_CROP, ICON_CROP, 1 - ICON_CROP)
+        texture:SetTexCoord(theme.iconCrop, 1 - theme.iconCrop, theme.iconCrop, 1 - theme.iconCrop)
     end
     if tint then
         texture:SetVertexColor(tint[1], tint[2], tint[3], tint[4] or 1)
@@ -106,9 +63,9 @@ local function ApplyIconLook(texture, data)
     end
 end
 
----Creates a mini sidebar column. The caller anchors, shows and hides ms.frame.
+---Creates a mini sidebar column. The caller anchors, shows and hides ms.frame
 ---@param parent Frame
----@param opts table { onSelect: fun(key: string, item: table) }
+---@param opts { onSelect: fun(key: string, item: table) }
 ---@return table ms
 function InstanceMixin:CreateMiniSidebar(parent, opts)
     opts = opts or {}
@@ -120,16 +77,17 @@ function InstanceMixin:CreateMiniSidebar(parent, opts)
     local frame = CreateFrame('Frame', nil, parent)
     frame:NCSetWidth(DEFAULT_WIDTH)
 
-    -- a panel like the module header's, inset as it is; flush right, where the page's own card inset is the gap
+    -- A panel as the module header's, inset as it is
+    -- Flush right, where the page's card inset is the gap
     local panel = CreateFrame('Frame', nil, frame, 'BackdropTemplate')
     panel:NCSetPoint('TOPLEFT', frame, 'TOPLEFT', pad, -pad)
     panel:NCSetPoint('BOTTOMRIGHT', frame, 'BOTTOMRIGHT', 0, pad)
-    local RestyleChrome = Kaji.CreatePanelChrome(panel, gui)
+    local RestyleChrome = gui:CreatePanelChrome(panel)
 
     local scrollFrame = CreateFrame('ScrollFrame', nil, panel)
     scrollFrame:SetFrameLevel(panel:GetFrameLevel() + 5)
     scrollFrame:SetClipsChildren(true)
-    -- inside the panel's border, which the list would otherwise scroll over
+    -- Inside the panel's border, which the list would otherwise scroll over
     scrollFrame:NCSetPoint('TOPLEFT', panel, 'TOPLEFT', theme.borderSize, -theme.borderSize)
     scrollFrame:NCSetPoint('BOTTOMRIGHT', panel, 'BOTTOMRIGHT', -theme.borderSize, theme.borderSize)
 
@@ -141,7 +99,7 @@ function InstanceMixin:CreateMiniSidebar(parent, opts)
     local scrollbar = gui:CreateScrollbar(scrollFrame, {
         width = theme.scrollbarWidth,
         thumbHeight = 40,
-        -- Flush with the panel's edge, so the track's own border lies on the panel's.
+        -- Flush with the panel's edge, so the track's own border lies on the panel's
         padding = { top = 0, bottom = 0, right = 0 },
         scrollStep = 40,
     })
@@ -155,7 +113,7 @@ function InstanceMixin:CreateMiniSidebar(parent, opts)
     local function UpdateScrollbar()
         scrollbarVisible = scrollbar:UpdateVisibility(scrollChild:GetHeight(), scrollFrame:GetHeight())
         UpdateScrollChildWidth()
-        -- A scroll child resized before its ScrollFrame has a rect is not redrawn once the rect resolves.
+        -- A scroll child resized before its ScrollFrame has a rect isn't redrawn once it does
         scrollFrame:UpdateScrollChildRect()
     end
     scrollChild:HookScript('OnSizeChanged', UpdateScrollbar)
@@ -165,10 +123,10 @@ function InstanceMixin:CreateMiniSidebar(parent, opts)
 
     local ms = {
         frame = frame,
-        items = nil,        -- the tree as given
-        leaves = nil,       -- selectable entries only, flattened in display order
-        expanded = {},      -- [headerKey] = true
-        anims = {},         -- [headerKey] = { p, from, to, t, duration }, a section opening or closing
+        items = nil, -- The tree as given
+        leaves = nil, -- Selectable entries only, flattened in display order
+        expanded = {}, -- [headerKey] = true
+        anims = {}, -- [headerKey] = { p, from, to, t, duration }, a section opening or closing
         selected = nil,
         renderItem = nil,
     }
@@ -177,36 +135,38 @@ function InstanceMixin:CreateMiniSidebar(parent, opts)
     local headerPool, activeHeaders = {}, {}
     local labelPool = {}
     local containerPool = {}
-    local layout = {} -- ordered blocks: { frame, height } | { frame, section, full } | { gap }
+    -- Blocks in order, { frame, height }, { frame, section, full } or { gap }
+    local layout = {}
 
-    local BeginDrag, EndRename -- defined with their features below
+    local BeginDrag, renameBox, dragger -- Made with their features below
 
-    ---An item's label: textSecondary at rest, lightening while hovered, the accent as it's selected.
-    ---SetTextColor's alpha overrides FontString:SetAlpha, so the disabled dim rides on the colour.
+    -- An item's label is textSecondary at rest, lighter on hover and the accent when selected
+    -- SetTextColor's alpha overrides FontString:SetAlpha, so the disabled dim rides on the color
     local function PaintLabel(item)
         local l, h = Kaji.RowSelectionProgress(item)
         local rest, ac = theme.textSecondary, theme.accent
-        local r, g, b = Kaji.HoverColor(theme, rest, h)
-        local alpha = item.item and item.item.disabled and DISABLED_ALPHA or 1
+        local r, g, b = gui:HoverColor(rest, h)
+        local alpha = item.item and item.item.disabled and theme.disabledAlpha or 1
         item.label:SetTextColor(r + (ac[1] - r) * l, g + (ac[2] - g) * l, b + (ac[3] - b) * l, alpha)
     end
 
     ---@param instant? boolean snap instead of crossfading, for a row just rendered or reconfigured
     local function ApplyItemState(item, instant)
         local selected = item.key == ms.selected
-        Kaji.SetRowSelection(item, theme, selected and 1 or 0, item.hovered and not selected and 1 or 0, instant)
+        gui:SetRowSelection(item, selected and 1 or 0, item.hovered and not selected and 1 or 0, instant)
         if instant then
             PaintLabel(item)
         end
-        item:SetAlpha(ms.drag and ms.drag.key == item.key and DRAG_SOURCE_ALPHA or 1)
+        item:SetAlpha(dragger.state and dragger.state.key == item.key and DRAG_SOURCE_ALPHA or 1)
     end
 
     local function CreateItem()
-        local item = CreateFrame('Button', nil, scrollChild) --[[@as KajiGUIMiniSidebarRow]]
-        item:NCSetHeight(ITEM_HEIGHT)
+        ---@type KajiGUIMiniSidebarRow
+        local item = CreateFrame('Button', nil, scrollChild)
+        item:NCSetHeight(theme.navRowHeight)
         item:RegisterForClicks('LeftButtonUp', 'RightButtonUp')
 
-        Kaji.CreateRowSelection(item, theme)
+        gui:CreateRowSelection(item)
 
         local glyph = item:CreateTexture(nil, 'ARTWORK')
         glyph:NCSetSize(GLYPH_SIZE, GLYPH_SIZE)
@@ -224,7 +184,7 @@ function InstanceMixin:CreateMiniSidebar(parent, opts)
         local icon = item:CreateTexture(nil, 'ARTWORK')
         icon:NCSetSize(ICON_SIZE - 2, ICON_SIZE - 2)
         icon:NCSetPoint('CENTER', iconBorder, 'CENTER', 0, 0)
-        icon:SetTexCoord(ICON_CROP, 1 - ICON_CROP, ICON_CROP, 1 - ICON_CROP)
+        icon:SetTexCoord(theme.iconCrop, 1 - theme.iconCrop, theme.iconCrop, 1 - theme.iconCrop)
         icon:Hide()
         item.icon = icon
 
@@ -234,7 +194,7 @@ function InstanceMixin:CreateMiniSidebar(parent, opts)
         item.label = label
 
         item:SetScript('OnUpdate', function(self, elapsed)
-            if Kaji.StepRowSelection(self, theme, elapsed) then
+            if gui:StepRowSelection(self, elapsed) then
                 PaintLabel(self)
             end
         end)
@@ -248,11 +208,13 @@ function InstanceMixin:CreateMiniSidebar(parent, opts)
         end)
         item:SetScript('OnClick', function(self, button)
             if button == 'RightButton' then
-                if ms.onContextMenu then safecall(ms.onContextMenu, self.key, self.item, self) end
+                if ms.onContextMenu then
+                    Core:SafeCall(ms.onContextMenu, self.key, self.item, self)
+                end
                 return
             end
             if self.item and self.item.action then
-                safecall(self.item.action)
+                Core:SafeCall(self.item.action)
             elseif self.key ~= ms.selected then
                 ms:Select(self.key)
             end
@@ -264,16 +226,18 @@ function InstanceMixin:CreateMiniSidebar(parent, opts)
         end)
         item:RegisterForDrag('LeftButton')
         item:SetScript('OnDragStart', function(self)
-            if self.item and self.item.draggable and ms.onMove then BeginDrag(self) end
+            if self.item and self.item.draggable and ms.onMove then
+                BeginDrag(self)
+            end
         end)
 
         return item
     end
 
-    ---A section's accent title whitens while hovered, the hint that it folds, as the main sidebar's headers; no wash behind it.
+    -- A section's accent title whitens on hover as the main sidebar's headers, with no wash
     local function PaintHeader(header)
         local p = header.lit
-        p = p * p * (3 - 2 * p) -- the rows' selection eases the same way
+        p = Smooth(p) -- The rows' selection eases the same way
         local rest, hot = theme.accent, theme.textPrimary
         local dim, lit = theme.textMuted, theme.textPrimary
         header.label:SetTextColor(rest[1] + (hot[1] - rest[1]) * p, rest[2] + (hot[2] - rest[2]) * p, rest[3] + (hot[3] - rest[3]) * p, 1)
@@ -282,7 +246,7 @@ function InstanceMixin:CreateMiniSidebar(parent, opts)
 
     local function StepHeader(header, elapsed)
         local step = elapsed / HOVER_FADE
-        header.lit = header.litTo > header.lit and mmin(header.lit + step, 1) or mmax(header.lit - step, 0)
+        header.lit = header.litTo > header.lit and min(header.lit + step, 1) or max(header.lit - step, 0)
         PaintHeader(header)
         if header.lit == header.litTo then
             header:SetScript('OnUpdate', nil)
@@ -296,8 +260,9 @@ function InstanceMixin:CreateMiniSidebar(parent, opts)
     end
 
     local function CreateHeader()
-        local header = CreateFrame('Button', nil, scrollChild) --[[@as KajiGUIMiniSidebarRow]]
-        header:NCSetHeight(HEAD_HEIGHT)
+        ---@type KajiGUIMiniSidebarRow
+        local header = CreateFrame('Button', nil, scrollChild)
+        header:NCSetHeight(theme.navHeaderHeight)
         header:RegisterForClicks('LeftButtonUp', 'RightButtonUp')
 
         local dropBg = header:CreateTexture(nil, 'BACKGROUND', nil, 1)
@@ -311,7 +276,7 @@ function InstanceMixin:CreateMiniSidebar(parent, opts)
         label:NCSetPoint('LEFT', header, 'LEFT', TEXT_INSET, 0)
         header.label = label
 
-        -- the section's size reads on after its name
+        -- The section's size reads on after its name
         local count = header:CreateFontString(nil, 'OVERLAY')
         count:NCSetPoint('BOTTOMLEFT', label, 'BOTTOMRIGHT', 6, 1)
         header.count = count
@@ -328,7 +293,9 @@ function InstanceMixin:CreateMiniSidebar(parent, opts)
         header:SetScript('OnLeave', function(self) FadeHeader(self, false) end)
         header:SetScript('OnClick', function(self, button)
             if button == 'RightButton' then
-                if ms.onContextMenu then safecall(ms.onContextMenu, self.key, self.item, self) end
+                if ms.onContextMenu then
+                    Core:SafeCall(ms.onContextMenu, self.key, self.item, self)
+                end
                 return
             end
             ms:ToggleSection(self.key)
@@ -339,7 +306,7 @@ function InstanceMixin:CreateMiniSidebar(parent, opts)
 
     local function CreateLabel()
         local label = CreateFrame('Frame', nil, scrollChild)
-        label:NCSetHeight(HEAD_HEIGHT)
+        label:NCSetHeight(theme.navHeaderHeight)
 
         local text = label:CreateFontString(nil, 'OVERLAY')
         text:SetJustifyH('LEFT')
@@ -350,7 +317,7 @@ function InstanceMixin:CreateMiniSidebar(parent, opts)
         return label
     end
 
-    -- a head's rows: clipped so a folding section slides
+    -- A head's rows, clipped so a folding section slides
     local function CreateContainer()
         local c = CreateFrame('Frame', nil, scrollChild)
         c:SetClipsChildren(true)
@@ -359,11 +326,13 @@ function InstanceMixin:CreateMiniSidebar(parent, opts)
         return c
     end
 
-    ---Only SweepUnused hides rows, so one that stays on screen is never re-shown and its hover never blinks.
+    -- Only SweepUnused hides rows, so a row that stays is never re-shown and never blinks
     local function Acquire(pool, create)
         for _, f in ipairs(pool) do
             if not f.inUse then
-                f.inUse = true; f:Show(); return f
+                f.inUse = true
+                f:Show()
+                return f
             end
         end
         local f = create()
@@ -374,37 +343,49 @@ function InstanceMixin:CreateMiniSidebar(parent, opts)
 
     local function ReleaseAll()
         for _, pool in ipairs({ itemPool, headerPool, labelPool, containerPool }) do
-            for _, f in ipairs(pool) do f.inUse = false end
+            for _, f in ipairs(pool) do
+                f.inUse = false
+            end
         end
-        wipe(activeItems); wipe(activeHeaders); wipe(layout)
+        wipe(activeItems)
+        wipe(activeHeaders)
+        wipe(layout)
     end
 
     local function SweepUnused()
         for _, h in ipairs(headerPool) do
             if not h.inUse and h:IsShown() then
-                h.key = nil; h.item = nil
+                h.key = nil
+                h.item = nil
                 h.lit, h.litTo = 0, 0
                 h:SetScript('OnUpdate', nil)
                 h.dropBg:Hide()
-                h:Hide(); h:ClearAllPoints()
+                h:Hide()
+                h:ClearAllPoints()
             end
         end
         for _, it in ipairs(itemPool) do
             if not it.inUse and it:IsShown() then
-                it.key = nil; it.item = nil; it.hovered = nil
-                Kaji.SetRowSelection(it, theme, 0, 0, true)
-                it:Hide(); it:ClearAllPoints()
+                it.key = nil
+                it.item = nil
+                it.hovered = nil
+                gui:SetRowSelection(it, 0, 0, true)
+                it:Hide()
+                it:ClearAllPoints()
             end
         end
         for _, pool in ipairs({ labelPool, containerPool }) do
             for _, f in ipairs(pool) do
-                if not f.inUse and f:IsShown() then f:Hide(); f:ClearAllPoints() end
+                if not f.inUse and f:IsShown() then
+                    f:Hide()
+                    f:ClearAllPoints()
+                end
             end
         end
     end
 
     ---@param host Frame the scroll child or a head's container
-    ---@param yOffset? number a head's row's place in its container; the scroll child's rows are placed by Relayout
+    ---@param yOffset? number a head's row's place in its container, Relayout places the rest
     local function ConfigureItem(item, data, host, yOffset)
         item:SetParent(host)
         item:SetFrameLevel(host:GetFrameLevel() + 2)
@@ -437,7 +418,7 @@ function InstanceMixin:CreateMiniSidebar(parent, opts)
             item.iconBorder:NCSetPoint('LEFT', item, 'LEFT', inset, 0)
             item.iconBorder:Show()
             item.icon:SetTexture(data.icon)
-            ApplyIconLook(item.icon, data)
+            ApplyIconLook(item.icon, data, theme)
             item.icon:Show()
             item.label:NCSetPoint('LEFT', item.iconBorder, 'RIGHT', 6, 0)
         else
@@ -448,10 +429,12 @@ function InstanceMixin:CreateMiniSidebar(parent, opts)
         item.label:NCSetPoint('RIGHT', item, 'RIGHT', -pad, 0)
 
         item.icon:SetDesaturated(data.disabled == true)
-        item.icon:SetAlpha(data.disabled and DISABLED_ALPHA or 1)
+        item.icon:SetAlpha(data.disabled and theme.disabledAlpha or 1)
 
         ApplyItemState(item, true)
-        if ms.renderItem then safecall(ms.renderItem, item, data, data.key == ms.selected) end
+        if ms.renderItem then
+            Core:SafeCall(ms.renderItem, item, data, data.key == ms.selected)
+        end
         activeItems[#activeItems + 1] = item
     end
 
@@ -470,19 +453,20 @@ function InstanceMixin:CreateMiniSidebar(parent, opts)
         header.count:SetText(#(data.items or {}))
         header.count:SetTextColor(muted[1], muted[2], muted[3], 1)
 
-        -- a long name stops short of the count and chevron instead of running under them
+        -- A long name stops short of the count and chevron instead of running under them
         gui:ApplyFont(header.label, 'medium')
         header.label:SetWidth(0)
         header.label:SetText(data.text or '')
         header.label:Show()
-        local gaps = 6 * 2 + TEXT_INSET -- before the count, before the chevron and the chevron's own inset
+        local gaps = 6 * 2 + TEXT_INSET -- Before the count, before the chevron and the chevron's own inset
         local room = scrollChild:GetWidth() - TEXT_INSET - header.count:GetStringWidth() - CHEVRON_SIZE - gaps
         if room > 0 and header.label:GetStringWidth() > room then
             header.label:NCSetWidth(room)
         end
         PaintHeader(header)
         header.dropBg:SetColorTexture(theme.accent[1], theme.accent[2], theme.accent[3], DROP_TINT_ALPHA)
-        header.dropBg:SetShown(ms.drag ~= nil and ms.drag.target == data.key and ms.drag.position == 'into')
+        local drag = dragger.state
+        header.dropBg:SetShown(drag ~= nil and drag.target == data.key and drag.position == 'into')
 
         activeHeaders[#activeHeaders + 1] = header
     end
@@ -491,11 +475,14 @@ function InstanceMixin:CreateMiniSidebar(parent, opts)
     ---@return number progress 0 closed .. 1 open
     local function SectionProgress(key)
         local anim = ms.anims[key]
-        if anim then return anim.p end
+        if anim then
+            return anim.p
+        end
         return ms.expanded[key] and 1 or 0
     end
 
-    -- flush with the panel's border, so the selection's bar sits on the panel's edge; a head's rows step in
+    -- Flush with the panel's border so the selection bar sits on its edge
+    -- A head's rows step in
     local function Place(block, y, x)
         block:ClearAllPoints()
         block:NCSetPoint('TOPLEFT', scrollChild, 'TOPLEFT', x or 0, -y)
@@ -506,23 +493,25 @@ function InstanceMixin:CreateMiniSidebar(parent, opts)
         return Acquire(containerPool, CreateContainer)
     end
 
-    -- Cheap, so an animating section calls it every frame.
+    -- Cheap, so an animating section calls it every frame
     local function Relayout()
         local y = pad
         for _, block in ipairs(layout) do
             if block.gap then
-                -- a gap under a section opens and closes with it
-                y = y + mfloor(block.gap * (block.after and SectionProgress(block.after) or 1) + 0.5)
+                -- A gap under a section opens and closes with it
+                y = y + floor(block.gap * (block.after and SectionProgress(block.after) or 1) + 0.5)
             elseif block.full then
-                -- a caption's rows never fold, a section's follow its animation
-                local height = mfloor(block.full * (block.section and SectionProgress(block.section) or 1) + 0.5)
+                -- A caption's rows never fold, a section's follow its animation
+                local height = floor(block.full * (block.section and SectionProgress(block.section) or 1) + 0.5)
                 Place(block.frame, y, ROW_STEP)
-                block.frame:NCSetHeight(mmax(height, 1))
+                block.frame:NCSetHeight(max(height, 1))
                 block.frame:SetShown(height > 0)
                 y = y + height
             else
                 Place(block.frame, y)
-                if block.frame.arrow then block.frame.arrow:SetRotation((1 - SectionProgress(block.frame.key)) * mpi / 2) end
+                if block.frame.arrow then
+                    block.frame.arrow:SetRotation((1 - SectionProgress(block.frame.key)) * PI / 2)
+                end
                 y = y + block.height
             end
         end
@@ -530,13 +519,14 @@ function InstanceMixin:CreateMiniSidebar(parent, opts)
         UpdateScrollbar()
     end
 
-    ---Walks the tree, rendering it and collecting the selectable leaves in display order.
+    -- Walks the tree, rendering it and collecting the selectable leaves in display order
     local function RenderList()
-        EndRename(false)
+        renameBox:End(false)
         ReleaseAll()
         local leaves = {}
 
-        -- Buttons are the first rows; keyed ones lead the leaves, so a host default or remembered key can land on them.
+        -- Buttons are the first rows and keyed ones lead the leaves
+        -- So a default or remembered key can land on them
         for _, def in ipairs(ms.buttons or {}) do
             local data = def
             if def.key == nil then
@@ -546,13 +536,13 @@ function InstanceMixin:CreateMiniSidebar(parent, opts)
             end
             local item = Acquire(itemPool, CreateItem)
             ConfigureItem(item, data, scrollChild)
-            layout[#layout + 1] = { frame = item, height = ITEM_HEIGHT + ITEM_SPACING }
+            layout[#layout + 1] = { frame = item, height = theme.navRowHeight + ITEM_SPACING }
         end
 
-        -- what sits above the next head: plain rows get the full gap, a section's rows a gap that folds with them
+        -- Plain rows get the full gap above the next head, a section's rows one folding with them
         local afterRows = ms.buttons ~= nil and ms.buttons[1] ~= nil
         local afterSection
-        local captionGroup -- the rows after a caption, stepped in until the next head
+        local captionGroup -- The rows after a caption, stepped in until the next head
         for _, data in ipairs(ms.items or {}) do
             if data.type == 'header' or data.type == 'label' then
                 if afterRows then
@@ -570,36 +560,38 @@ function InstanceMixin:CreateMiniSidebar(parent, opts)
             if data.type == 'header' then
                 local header = Acquire(headerPool, CreateHeader)
                 ConfigureHeader(header, data)
-                layout[#layout + 1] = { frame = header, height = HEAD_HEIGHT + ITEM_SPACING }
+                layout[#layout + 1] = { frame = header, height = theme.navHeaderHeight + ITEM_SPACING }
 
-                -- A closing section keeps its rows until the animation has closed over them.
+                -- A closing section keeps its rows until the animation has closed over them
                 local open = ms.expanded[data.key] or ms.anims[data.key]
                 local container = open and AcquireGroup()
                 local y = 0
                 local children = data.items or {}
                 for _, child in ipairs(children) do
-                    -- Still selectable while closed, so a host restoring a remembered item isn't told it's gone.
+                    -- Still selectable while closed, so restoring a remembered item finds it
                     leaves[#leaves + 1] = child
                     if container then
                         ConfigureItem(Acquire(itemPool, CreateItem), child, container, y)
-                        y = y + ITEM_HEIGHT + ITEM_SPACING
+                        y = y + theme.navRowHeight + ITEM_SPACING
                     end
                 end
-                if container then layout[#layout + 1] = { frame = container, section = data.key, full = y } end
+                if container then
+                    layout[#layout + 1] = { frame = container, section = data.key, full = y }
+                end
             elseif data.type == 'label' then
                 local label = Acquire(labelPool, CreateLabel)
                 ConfigureLabel(label, data)
-                layout[#layout + 1] = { frame = label, height = HEAD_HEIGHT + ITEM_SPACING }
+                layout[#layout + 1] = { frame = label, height = theme.navHeaderHeight + ITEM_SPACING }
                 captionGroup = { frame = AcquireGroup(), full = 0 }
                 layout[#layout + 1] = captionGroup
             elseif captionGroup then
                 ConfigureItem(Acquire(itemPool, CreateItem), data, captionGroup.frame, captionGroup.full)
-                captionGroup.full = captionGroup.full + ITEM_HEIGHT + ITEM_SPACING
+                captionGroup.full = captionGroup.full + theme.navRowHeight + ITEM_SPACING
                 leaves[#leaves + 1] = data
             else
                 local item = Acquire(itemPool, CreateItem)
                 ConfigureItem(item, data, scrollChild)
-                layout[#layout + 1] = { frame = item, height = ITEM_HEIGHT + ITEM_SPACING }
+                layout[#layout + 1] = { frame = item, height = theme.navRowHeight + ITEM_SPACING }
                 leaves[#leaves + 1] = data
             end
         end
@@ -609,7 +601,7 @@ function InstanceMixin:CreateMiniSidebar(parent, opts)
         SweepUnused()
     end
 
-    ---Re-render in place, keeping the current items and expansion state.
+    ---Re-render in place, keeping the current items and expansion state
     function ms:Render()
         RenderList()
         for _, it in ipairs(activeItems) do
@@ -619,288 +611,133 @@ function InstanceMixin:CreateMiniSidebar(parent, opts)
 
     -- Section animation --
 
-    -- Expand eases out (decelerate), collapse eases in (accelerate); a finished section re-renders once.
+    -- Expanding eases out and collapsing eases in, a finished section renders again once
     local driver = CreateFrame('Frame', nil, frame)
     local function StepAnimations(_, elapsed)
-        local finished, running = false, false
-        for key, anim in pairs(ms.anims) do
-            anim.t = mmin(anim.t + elapsed, anim.duration)
-            local x = anim.t / anim.duration
-            local eased = anim.to > anim.from and (1 - (1 - x) ^ 3) or x * x
-            anim.p = anim.from + (anim.to - anim.from) * eased
-            if x >= 1 then
-                ms.anims[key] = nil
-                finished = true
-            else
-                running = true
-            end
+        local finished, running = Kaji.StepFolds(ms.anims, elapsed)
+        if not running then
+            driver:SetScript('OnUpdate', nil)
         end
-
-        if not running then driver:SetScript('OnUpdate', nil) end
-        if finished then ms:Render() else Relayout() end
+        if finished then
+            for _, key in ipairs(finished) do
+                ms.anims[key] = nil
+            end
+            ms:Render()
+        else
+            Relayout()
+        end
     end
 
-    ---Opens or closes a section with the animation, and tells the host so it can remember it.
+    ---Opens or closes a section with the animation and tells the caller so it can remember it
     ---@param key any
     function ms:ToggleSection(key)
         local expanding = not self.expanded[key]
-        -- false, not nil: nil means unseen, and the next SetItems would seed it from defaultExpanded again.
+        -- False and not nil, as nil is unseen and SetItems would seed it from defaultExpanded
         self.expanded[key] = expanding
 
-        -- Toggling mid-animation turns around from wherever the section currently is.
-        local running = self.anims[key]
-        local from = running and running.p or (expanding and 0 or 1)
-        self.anims[key] = {
-            p = from,
-            from = from,
-            to = expanding and 1 or 0,
-            t = 0,
-            duration = expanding and EXPAND_DURATION or COLLAPSE_DURATION,
-        }
+        gui:StartFold(self.anims, key, expanding and 1 or 0)
         self:Render()
         driver:SetScript('OnUpdate', StepAnimations)
 
-        if self.onToggle then safecall(self.onToggle, key, expanding) end
+        if self.onToggle then
+            Core:SafeCall(self.onToggle, key, expanding)
+        end
     end
 
     -- Rename in place --
 
-    local renameBox = CreateFrame('EditBox', nil, scrollChild, 'BackdropTemplate')
-    renameBox:SetAutoFocus(false)
-    renameBox:SetBackdrop(BOX_BACKDROP)
-    renameBox:SetTextInsets(4, 4, 0, 0)
-    renameBox:Hide()
+    renameBox = gui:CreateRenameBox(scrollChild)
 
-    local function PaintRenameBorder(failed)
-        local edge = failed and theme.error or theme.accent
-        renameBox:SetBackdropColor(theme.bgDark[1], theme.bgDark[2], theme.bgDark[3], 1)
-        renameBox:SetBackdropBorderColor(edge[1], edge[2], edge[3], 1)
-    end
-
-    ---Puts the label back. A render does this first, so the box never sits on a recycled row.
-    ---@param commit boolean
-    function EndRename(commit)
-        local renaming = ms.renaming
-        if not renaming then return end
-
-        if commit then
-            local text = strtrim(renameBox:GetText() or '')
-            local ok = text ~= '' and select(2, safecall(ms.onRename, renaming.key, text, renaming.row.item))
-            if ok == false or text == '' then
-                PaintRenameBorder(true)
-                return
-            end
-        end
-
-        ms.renaming = nil
-        renameBox:ClearFocus()
-        renameBox:Hide()
-        if renaming.row.key == renaming.key then renaming.row.label:Show() end
-    end
-
-    renameBox:SetScript('OnEnterPressed', function() EndRename(true) end)
-    renameBox:SetScript('OnEscapePressed', function() EndRename(false) end)
-    renameBox:SetScript('OnEditFocusLost', function() EndRename(false) end)
-    renameBox:SetScript('OnTextChanged', function(_, userInput)
-        if userInput then PaintRenameBorder(false) end
-    end)
-
-    ---Swaps the label of an item or section header for an edit box holding its name.
+    ---Swaps the label of an item or section header for an edit box holding its name
     ---@param key any
     function ms:BeginRename(key)
         if not self.onRename then return end
-        EndRename(false)
 
         local row
         for _, list in ipairs({ activeItems, activeHeaders }) do
             for _, f in ipairs(list) do
-                if f.key == key then row = f end
+                if f.key == key then
+                    row = f
+                end
             end
         end
         if not row then return end
 
-        self.renaming = { key = key, row = row }
-        gui:ApplyFont(renameBox, 'normal')
-        renameBox:SetTextColor(theme.textPrimary[1], theme.textPrimary[2], theme.textPrimary[3], 1)
-        PaintRenameBorder(false)
-        renameBox:SetParent(row)
-        renameBox:SetFrameLevel(row:GetFrameLevel() + 5)
-        renameBox:ClearAllPoints()
-        renameBox:NCSetHeight(row:GetHeight() - 6)
-        renameBox:NCSetPoint('LEFT', row.label, 'LEFT', -4, 0)
-        renameBox:NCSetPoint('RIGHT', row, 'RIGHT', -pad, 0)
-        row.label:Hide()
-        renameBox:SetText(row.item and row.item.text or '')
-        renameBox:Show()
-        renameBox:SetFocus()
-        renameBox:HighlightText()
+        -- A render may hand the row to another item meanwhile
+        renameBox:Begin(row, row.label, row.item and row.item.text or '', function(text)
+            return ms.onRename(key, text, row.item)
+        end, function()
+            if row.key == key then
+                row.label:Show()
+            end
+        end)
     end
 
     -- Drag and drop --
 
-    local ghost = CreateFrame('Frame', nil, UIParent, 'BackdropTemplate')
-    ghost:SetFrameStrata('TOOLTIP')
-    ghost:SetBackdrop(BOX_BACKDROP)
-    ghost:NCSetHeight(ITEM_HEIGHT)
-    ghost:Hide()
-
-    local ghostIcon = ghost:CreateTexture(nil, 'ARTWORK')
-    ghostIcon:NCSetSize(ICON_SIZE - 2, ICON_SIZE - 2)
-    ghostIcon:NCSetPoint('LEFT', ghost, 'LEFT', 7, 0)
-    ghostIcon:SetTexCoord(ICON_CROP, 1 - ICON_CROP, ICON_CROP, 1 - ICON_CROP)
-
-    local ghostLabel = ghost:CreateFontString(nil, 'OVERLAY')
-    ghostLabel:SetJustifyH('LEFT')
-    ghostLabel:SetWordWrap(false)
-
-    -- Above the rows, so the insertion line is never covered by a hovered row's background.
-    local dropLayer = CreateFrame('Frame', nil, scrollChild)
-    dropLayer:SetAllPoints(scrollChild)
-    dropLayer:SetFrameLevel(scrollChild:GetFrameLevel() + 20)
-    local dropLine = dropLayer:CreateTexture(nil, 'OVERLAY')
-    dropLine:NCSetHeight(DROP_LINE_HEIGHT)
-    dropLine:NCDisablePixelSnap()
-    dropLine:Hide()
-
-    local function ShowDropMark(drag, row)
-        dropLine:Hide()
-        for _, h in ipairs(activeHeaders) do h.dropBg:SetShown(drag.position == 'into' and h.key == drag.target) end
-        if not row or drag.position == 'into' then return end
-
-        -- On the seam between two rows, so before and after a neighbour read as the same spot.
-        local edge = drag.position == 'before' and 'TOP' or 'BOTTOM'
-        local y = drag.position == 'before' and (ITEM_SPACING + DROP_LINE_HEIGHT) / 2 or -(ITEM_SPACING + DROP_LINE_HEIGHT) / 2
-        dropLine:SetColorTexture(theme.accent[1], theme.accent[2], theme.accent[3], 1)
-        dropLine:ClearAllPoints()
-        dropLine:NCSetPoint('LEFT', row, edge .. 'LEFT', 0, y)
-        dropLine:NCSetPoint('RIGHT', row, edge .. 'RIGHT', 0, y)
-        dropLine:Show()
-    end
-
-    ---The row under the cursor and where on it the drop would go, or nil when no spot is allowed.
-    ---@return KajiGUIMiniSidebarRow? row, any? target, string? position
-    local function FindDropTarget(drag)
-        if not scrollFrame:IsMouseOver() then return nil end
-
-        local _, cursorY = GetCursorPosition()
-        cursorY = cursorY / scrollChild:GetEffectiveScale()
-
-        local function Allowed(row, position)
-            if row.key == drag.key then return false end
-            if not ms.canDrop then return true end
-            return select(2, safecall(ms.canDrop, drag.item, row.item, position)) == true
-        end
-
-        for _, header in ipairs(activeHeaders) do
-            if header:IsVisible() and header:IsMouseOver() and Allowed(header, 'into') then
-                return header, header.key, 'into'
+    dragger = gui:CreateListDrag({
+        owner = frame,
+        scrollFrame = scrollFrame,
+        scrollChild = scrollChild,
+        scrollbar = scrollbar,
+        iconSize = ICON_SIZE - 2,
+        iconInset = 7,
+        find = function(drag, cursorY)
+            local function Allowed(row, position)
+                if row.key == drag.key then return false end
+                if not ms.canDrop then return true end
+                return select(2, Core:SafeCall(ms.canDrop, drag.item, row.item, position)) == true
             end
-        end
-        for _, row in ipairs(activeItems) do
-            if row:IsVisible() and row:IsMouseOver() then
-                local top, height = row:GetTop(), row:GetHeight()
-                local position = (top - cursorY) < height / 2 and 'before' or 'after'
-                if Allowed(row, position) then return row, row.key, position end
+
+            for _, header in ipairs(activeHeaders) do
+                if header:IsVisible() and header:IsMouseOver() and Allowed(header, 'into') then
+                    return header, header.key, 'into'
+                end
             end
-        end
-        return nil
-    end
-
-    local dragFrame = CreateFrame('Frame', nil, frame)
-
-    local function StopDrag()
-        local drag = ms.drag
-        ms.drag = nil
-        dragFrame:SetScript('OnUpdate', nil)
-        dragFrame:UnregisterEvent('GLOBAL_MOUSE_UP')
-        ghost:EnableKeyboard(false)
-        ghost:Hide()
-        dropLine:Hide()
-        for _, h in ipairs(activeHeaders) do h.dropBg:Hide() end
-        for _, it in ipairs(activeItems) do ApplyItemState(it) end
-        return drag
-    end
-
-    local function StepDrag(_, elapsed)
-        local drag = ms.drag
-        local x, y = GetCursorPosition()
-        local scale = UIParent:GetEffectiveScale()
-        ghost:ClearAllPoints()
-        ghost:SetPoint('LEFT', UIParent, 'BOTTOMLEFT', x / scale + 12, y / scale)
-
-        local listScale = scrollFrame:GetEffectiveScale()
-        local top, bottom = scrollFrame:GetTop(), scrollFrame:GetBottom()
-        local cy = y / listScale
-        if top and scrollbar:IsShown() and cy <= top and cy >= bottom then
-            local step = 0
-            if cy > top - SCROLL_EDGE then step = -SCROLL_SPEED * elapsed * (1 - (top - cy) / SCROLL_EDGE) end
-            if cy < bottom + SCROLL_EDGE then step = SCROLL_SPEED * elapsed * (1 - (cy - bottom) / SCROLL_EDGE) end
-            if step ~= 0 then
-                local low, high = scrollbar:GetMinMaxValues()
-                scrollbar:SetValue(mmax(low, mmin(high, scrollbar:GetValue() + step)))
+            for _, row in ipairs(activeItems) do
+                if row:IsVisible() and row:IsMouseOver() then
+                    local position = (row:GetTop() - cursorY) < row:GetHeight() / 2 and 'before' or 'after'
+                    if Allowed(row, position) then
+                        return row, row.key, position
+                    end
+                end
             end
-        end
-
-        local row, target, position = FindDropTarget(drag)
-        if target ~= drag.target then drag.hoverTime = 0 end
-        drag.target, drag.position = target, position
-        ShowDropMark(drag, row)
-
-        -- Resting on a closed section opens it, so a row can be dropped between its children.
-        if position == 'into' and not ms.expanded[target] then
-            drag.hoverTime = (drag.hoverTime or 0) + elapsed
-            if drag.hoverTime >= OPEN_ON_HOVER then
-                drag.hoverTime = 0
-                ms:ToggleSection(target)
+        end,
+        ---@param drag table
+        ---@param row? KajiGUIMiniSidebarRow
+        mark = function(drag, row)
+            for _, h in ipairs(activeHeaders) do
+                h.dropBg:SetShown(row ~= nil and drag.position == 'into' and h.key == drag.target)
             end
-        end
-    end
-
-    dragFrame:SetScript('OnEvent', function(_, _, button)
-        if button ~= 'LeftButton' then return end
-        local drag = StopDrag()
-        if drag and drag.target ~= nil then safecall(ms.onMove, drag.key, drag.target, drag.position) end
-    end)
-
-    ghost:SetScript('OnKeyDown', function(self, key)
-        if key == 'ESCAPE' then
-            self:SetPropagateKeyboardInput(false)
-            StopDrag()
-        else
-            self:SetPropagateKeyboardInput(true)
-        end
-    end)
+            if row and drag.position ~= 'into' then
+                dragger:ShowLine(row, drag.position, ITEM_SPACING)
+            end
+        end,
+        ---@param row KajiGUIMiniSidebarRow
+        canOpen = function(row) return not ms.expanded[row.key] end,
+        ---@param row KajiGUIMiniSidebarRow
+        open = function(row) ms:ToggleSection(row.key) end,
+        onDrop = function(drag) ms.onMove(drag.key, drag.target, drag.position) end,
+        onChange = function()
+            for _, it in ipairs(activeItems) do
+                ApplyItemState(it)
+            end
+        end,
+    })
 
     ---@param row KajiGUIMiniSidebarRow the item a drag started on
     function BeginDrag(row)
-        EndRename(false)
+        renameBox:End(false)
         local data = row.item
-        ms.drag = { key = row.key, item = data }
-
-        ghost:SetBackdropColor(theme.bgMedium[1], theme.bgMedium[2], theme.bgMedium[3], 0.95)
-        ghost:SetBackdropBorderColor(theme.accent[1], theme.accent[2], theme.accent[3], 1)
-        ghost:NCSetWidth(row:GetWidth())
-        ghostIcon:SetTexture(data.icon)
-        ApplyIconLook(ghostIcon, data)
-        ghostIcon:SetShown(data.icon ~= nil)
-        gui:ApplyFont(ghostLabel, 'normal')
-        ghostLabel:SetText(data.text or '')
-        ghostLabel:SetTextColor(theme.textPrimary[1], theme.textPrimary[2], theme.textPrimary[3], 1)
-        ghostLabel:ClearAllPoints()
-        ghostLabel:NCSetPoint('LEFT', data.icon and ghostIcon or ghost, data.icon and 'RIGHT' or 'LEFT', 6, 0)
-        ghostLabel:NCSetPoint('RIGHT', ghost, 'RIGHT', -pad, 0)
-        ghost:Show()
-        -- Keyboard capture is protected in combat; Escape simply does not cancel there.
-        if not InCombatLockdown() then ghost:EnableKeyboard(true) end
-
-        for _, it in ipairs(activeItems) do ApplyItemState(it) end
-        dragFrame:RegisterEvent('GLOBAL_MOUSE_UP')
-        dragFrame:SetScript('OnUpdate', StepDrag)
-        StepDrag(dragFrame, 0)
+        dragger:Begin({ key = row.key, item = data }, row, {
+            icon = data.icon,
+            text = data.text or '',
+            look = function(icon) ApplyIconLook(icon, data, theme) end,
+        })
     end
 
-    ---Seeds expansion for any section seen for the first time, so a header's defaultExpanded is
-    ---honoured once and the user's own collapsing survives a re-render.
+    -- Seeds expansion for any section seen for the first time, so a header's defaultExpanded is
+    -- honoured once and the user's own collapsing survives a re-render
     local function SeedExpansion(items)
         for _, data in ipairs(items or {}) do
             if data.type == 'header' and ms.expanded[data.key] == nil then
@@ -909,13 +746,15 @@ function InstanceMixin:CreateMiniSidebar(parent, opts)
         end
     end
 
-    ---Applies a sidebar descriptor and renders the list. Returns the selectable leaves, flattened in
-    ---display order, so a host can resolve an initial selection by key without walking the tree.
-    ---@param sd table { items: table|fun(): table, width?: number, buttons?: table[], renderItem?: fun(itemFrame, item, selected), onContextMenu?: fun(key, item, itemFrame), onToggle?: fun(key, expanded), onRename?: fun(key, text, item): boolean?, onMove?: fun(key, targetKey, position), canDrop?: fun(item, target, position): boolean }
+    ---Applies a sidebar descriptor and renders the list
+    ---Returns the selectable leaves in display order, so a caller picks by key without the tree
+    ---@param sd KajiGUIMiniSidebarConfig
     ---@return table leaves
     function ms:SetConfig(sd)
-        if self.drag then StopDrag() end
-        -- Section keys repeat between pages, so each page's descriptor keeps its own open/closed state.
+        if dragger.state then
+            dragger:Stop()
+        end
+        -- Section keys repeat between pages, so each page's descriptor keeps its own open state
         if self._sd ~= sd then
             self._sd = sd
             sd._expanded = sd._expanded or {}
@@ -933,8 +772,8 @@ function InstanceMixin:CreateMiniSidebar(parent, opts)
         self.items = type(sd.items) == 'function' and sd.items() or sd.items
         SeedExpansion(self.items)
         RenderList()
-        -- On first show this runs before layout has sized the column.
-        C_Timer.After(0, UpdateScrollbar)
+        -- On first show this runs before layout has sized the column
+        After(0, UpdateScrollbar)
         return self.leaves
     end
 
@@ -947,7 +786,7 @@ function InstanceMixin:CreateMiniSidebar(parent, opts)
         return self.leaves
     end
 
-    ---Opens or closes a section from outside, so a host that just added a child can reveal it.
+    ---Opens or closes a section from outside, to reveal a child just added
     ---@param key any
     ---@param expanded boolean
     function ms:SetExpanded(key, expanded)
@@ -955,7 +794,7 @@ function InstanceMixin:CreateMiniSidebar(parent, opts)
         self:ToggleSection(key)
     end
 
-    ---Marks an item selected visually without firing onSelect.
+    ---Marks an item selected visually without firing onSelect
     ---@param key any
     ---@param animate? boolean crossfade, for a click; a page opening on its remembered item snaps
     function ms:SetSelected(key, animate)
@@ -965,14 +804,14 @@ function InstanceMixin:CreateMiniSidebar(parent, opts)
         end
     end
 
-    ---Selects an item and fires onSelect.
+    ---Selects an item and fires onSelect
     ---@param key any
     function ms:Select(key)
         self:SetSelected(key, true)
         if onSelect then
             for _, data in ipairs(self.leaves or {}) do
                 if data.key == key then
-                    safecall(onSelect, key, data)
+                    Core:SafeCall(onSelect, key, data)
                     return
                 end
             end
@@ -981,9 +820,9 @@ function InstanceMixin:CreateMiniSidebar(parent, opts)
 
     function ms:GetSelected() return self.selected end
 
-    gui:OnThemeChanged(function()
+    gui.RegisterCallback(ms, 'ThemeChanged', function()
         RestyleChrome()
-        -- Through :Render, so selection colouring is reapplied to the freshly configured rows.
+        -- Through :Render, so selection coloring is reapplied to the freshly configured rows
         ms:Render()
     end)
 

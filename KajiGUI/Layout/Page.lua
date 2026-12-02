@@ -1,33 +1,3 @@
---[[
-# Page
-
-* The fluent authoring layer over CardStack + StateManager.
-* Creates a page bound to a scroll child, then lets you add cards and widgets in a fluent style.
-* The page tracks all widgets and cards, registers them with the manager and handles reflow and refresh when cards are rebuilt.
-
-## Example
-
-    local page = GUI:CreatePage(scrollChild, yOffset, { enabled = function() return db.Enabled end })
-    page:SetCondition('custom', function() return db.Mode == 'custom' end)
-
-    local AppearancePage = page:Card('Appearance', 'all')
-    AppearancePage:Rebuild(function(card)
-        local row = card:Row(40)
-        row:Dropdown('Style', {
-            width = 0.5,
-            options = opts,
-            value = db.Mode,
-            callback = function(v)
-                db.Mode = v
-                card:Rebuild()
-            end,
-        })
-    end)
-
-    return page:Finish()
-
---]]
-
 ---@class NorskenCore
 local Core = select(2, ...)
 ---@class Kaji
@@ -36,138 +6,170 @@ local Kaji = Core.Kaji
 local InstanceMixin = Kaji.InstanceMixin
 local L = Core.L
 
-local ipairs = ipairs
-local pairs = pairs
-local pi = math.pi
-local wipe = wipe
-local unpack = unpack
-local setmetatable = setmetatable
+--[[
+# Page
 
----Widget config for fluent card methods. All fields are optional, defaults are applied in the fluent layer.
----@class KajiGUIWidgetConfig
----@field width? number|'fill' widthPct passed to AddWidget (defaults to 0.5); 'fill' takes what the row's other widgets leave
----@field spacing? number
----@field xOffset? number
----@field yOffset? number
----@field fixedWidth? number pixels, in place of a share of the row
----@field columnAt? number where in the row (0..1) this widget starts, for columns that hold whatever the row's width
----@field conditions? string[] extra condition groups on top of the card's group
----@field master? boolean if true the widget is left ungated (never disabled)
+Cards and widgets built fluently on a scroll child, over CardStack and StateManager
+
+## Example
+
+local page = gui:CreatePage(scrollChild, yOffset, { enabled = function() return db.Enabled end })
+page:SetCondition('custom', function() return db.Mode == 'custom' end)
+
+local card = page:Card(L['Appearance'], 'all')
+card:Row(40):Dropdown(L['Style'], {
+    -- Every widget takes these beside its own options
+    width = 0.5, -- A share of the row, or 'fill' for what the others leave
+    fixedWidth = 120, -- Pixels, in place of a share
+    columnAt = 0.5, -- Where in the row it starts, for columns
+    spacing = 8,
+    xOffset = 0,
+    yOffset = 0,
+    conditions = { 'custom' }, -- Groups on top of the card's
+    master = false, -- Never turned off, for the enable toggle itself
+})
+
+if card:Section(L['Advanced'], { key = 'advanced' }) then
+    card:Row(40):Checkbox(L['Enable'], { value = db.Enabled })
+end
+card:EndSection()
+
+return page:Finish()
+]]
+
+local setmetatable = setmetatable
+local wipe = table.wipe
+local ipairs = ipairs
+local unpack = unpack
+local pairs = pairs
+local PI = math.pi
 
 -- Fluent Row --
 
 ---@class KajiGUIFluentRow
----@field real KajiGUIRow the underlying row frame
----@field card KajiGUIFluentCard owning card
 local FluentRow = {}
 local FluentRowMeta = { __index = FluentRow }
 
----Adds a widget to the row and registers it with the manager.
----@param constructor string GUI:Create* method name
----@param label? string
----@param config? KajiGUIWidgetConfig|KajiGUIRadioConfig
----@return Frame widget
-function FluentRow:_Add(constructor, label, config)
+---Adds a widget built on this row to it and registers it with the manager
+---@generic W : Frame
+---@param widget W
+---@param config? KajiGUIWidgetConfig
+---@return W widget
+function FluentRow:_Add(widget, config)
     config = config or {}
-    local gui = self.card.page.gui
-    local widget = gui[constructor](gui, self.real, label, config)
     self.real:AddWidget(widget, config.width or config.widthPct, config.spacing, config.xOffset, config.yOffset, config.fixedWidth, config.columnAt)
     self.card:_Track(widget, config)
     return widget
 end
 
----Adds a widget of any registered type, for host widgets with no fluent shortcut.
+---Adds a widget of any registered type, for an addon's own widgets with no fluent shortcut
 ---@param widgetType string
 ---@param label? string
 ---@param config? KajiGUIWidgetConfig
 ---@return Frame widget
 function FluentRow:Widget(widgetType, label, config)
-    config = config or {}
-    local gui = self.card.page.gui
-    local widget = gui:BuildWidget(widgetType, self.real, label, config)
-    self.real:AddWidget(widget, config.width or config.widthPct, config.spacing, config.xOffset, config.yOffset, config.fixedWidth, config.columnAt)
-    self.card:_Track(widget, config)
-    return widget
+    return self:_Add(self.card.page.gui:BuildWidget(widgetType, self.real, label, config), config)
 end
 
 ---@param label? string
----@param config? KajiGUIWidgetConfig
+---@param config? KajiGUICheckboxConfig
 ---@return KajiGUICheckbox widget
-function FluentRow:Checkbox(label, config) return self:_Add("CreateCheckbox", label, config) --[[@as KajiGUICheckbox]] end
+function FluentRow:Checkbox(label, config)
+    return self:_Add(self.card.page.gui:CreateCheckbox(self.real, label, config), config)
+end
 
 ---@param label? string
----@param config? KajiGUIWidgetConfig
+---@param config? KajiGUISlimCheckboxConfig
 ---@return KajiGUISlimCheckbox widget
-function FluentRow:SlimCheckbox(label, config) return self:_Add("CreateSlimCheckbox", label, config) --[[@as KajiGUISlimCheckbox]] end
+function FluentRow:SlimCheckbox(label, config)
+    return self:_Add(self.card.page.gui:CreateSlimCheckbox(self.real, label, config), config)
+end
 
 ---@param label? string
----@param config? KajiGUIWidgetConfig|KajiGUIRadioConfig
+---@param config? KajiGUIRadioConfig
 ---@return KajiGUIRadio widget
-function FluentRow:Radio(label, config) return self:_Add("CreateRadio", label, config) --[[@as KajiGUIRadio]] end
+function FluentRow:Radio(label, config)
+    return self:_Add(self.card.page.gui:CreateRadio(self.real, label, config), config)
+end
 
 ---@param label? string
----@param config? KajiGUIWidgetConfig
+---@param config? KajiGUISliderConfig
 ---@return KajiGUISlider widget
-function FluentRow:Slider(label, config) return self:_Add("CreateSlider", label, config) --[[@as KajiGUISlider]] end
+function FluentRow:Slider(label, config)
+    return self:_Add(self.card.page.gui:CreateSlider(self.real, label, config), config)
+end
 
 ---@param label? string
----@param config? KajiGUIWidgetConfig
+---@param config? KajiGUIDropdownConfig
 ---@return KajiGUIDropdown widget
-function FluentRow:Dropdown(label, config) return self:_Add("CreateDropdown", label, config) --[[@as KajiGUIDropdown]] end
+function FluentRow:Dropdown(label, config)
+    return self:_Add(self.card.page.gui:CreateDropdown(self.real, label, config), config)
+end
 
 ---@param label? string
----@param config? KajiGUIWidgetConfig
+---@param config? KajiGUIButtonConfig
 ---@return KajiGUIButton widget
-function FluentRow:Button(label, config) return self:_Add("CreateButton", label, config) --[[@as KajiGUIButton]] end
+function FluentRow:Button(label, config)
+    return self:_Add(self.card.page.gui:CreateButton(self.real, label, config), config)
+end
 
 ---@param label? string
----@param config? KajiGUIWidgetConfig
+---@param config? KajiGUIColorPickerConfig
 ---@return KajiGUIColorPicker widget
-function FluentRow:ColorPicker(label, config) return self:_Add("CreateColorPicker", label, config) --[[@as KajiGUIColorPicker]] end
+function FluentRow:ColorPicker(label, config)
+    return self:_Add(self.card.page.gui:CreateColorPicker(self.real, label, config), config)
+end
 
 ---@param label? string
----@param config? KajiGUIWidgetConfig
+---@param config? KajiGUIEditBoxConfig
 ---@return KajiGUIEditBox widget
-function FluentRow:EditBox(label, config) return self:_Add("CreateEditBox", label, config) --[[@as KajiGUIEditBox]] end
+function FluentRow:EditBox(label, config)
+    return self:_Add(self.card.page.gui:CreateEditBox(self.real, label, config), config)
+end
 
 ---@param label? string
----@param config? KajiGUIWidgetConfig
+---@param config? KajiGUIMultiLineEditBoxConfig
 ---@return KajiGUIMultiLineEditBox widget
-function FluentRow:MultiLineEditBox(label, config) return self:_Add("CreateMultiLineEditBox", label, config) --[[@as KajiGUIMultiLineEditBox]] end
+function FluentRow:MultiLineEditBox(label, config)
+    return self:_Add(self.card.page.gui:CreateMultiLineEditBox(self.real, label, config), config)
+end
 
 ---@param label? string
----@param config? KajiGUIWidgetConfig
+---@param config? KajiGUITextConfig
 ---@return KajiGUIText widget
-function FluentRow:Text(label, config) return self:_Add("CreateText", label, config) --[[@as KajiGUIText]] end
+function FluentRow:Text(label, config)
+    return self:_Add(self.card.page.gui:CreateText(self.real, label, config), config)
+end
 
 ---@param label string
----@param config? KajiGUIWidgetConfig
+---@param config? KajiGUIListRowConfig
 ---@return KajiGUIListRow widget
 function FluentRow:ListRow(label, config)
-    -- _Add hands back the base widget type, as for every method here
-    return self:_Add('CreateListRow', label, config) --[[@as KajiGUIListRow]]
+    return self:_Add(self.card.page.gui:CreateListRow(self.real, label, config), config)
 end
 
 ---@param label? string
----@param config? KajiGUIWidgetConfig
+---@param config? KajiGUIAnchorPickerConfig
 ---@return KajiGUIAnchorPicker widget
-function FluentRow:AnchorPicker(label, config) return self:_Add("CreateAnchorPicker", label, config) --[[@as KajiGUIAnchorPicker]] end
+function FluentRow:AnchorPicker(label, config)
+    return self:_Add(self.card.page.gui:CreateAnchorPicker(self.real, label, config), config)
+end
 
----Equal shares come out equally wide (a grid of tiles), instead of starting each widget at its share of the row.
+---Equal shares come out equally wide, as a grid of tiles
 ---@return self
 function FluentRow:Even()
     self.real._even = true
     return self
 end
 
----Draws a thin rule along the row's bottom edge, for table-like lists.
+---Draws a thin rule along the row's bottom edge, for table-like lists
 ---@return KajiGUIFluentRow
 function FluentRow:Divider()
     self.real:SetDivider(true)
     return self
 end
 
----Puts a light band behind the row; give it to every other row of a long list.
+---Puts a light band behind the row, for every other row of a long list
 ---@param shown? boolean defaults to true
 ---@return KajiGUIFluentRow
 function FluentRow:Stripe(shown)
@@ -175,37 +177,31 @@ function FluentRow:Stripe(shown)
     return self
 end
 
----Icon has a (parent, config) signature, so it gets its own method.
----@param config? KajiGUIWidgetConfig|KajiGUIIconConfig
+---Icon has a (parent, config) signature, so it gets its own method
+---@param config? KajiGUIIconConfig
 ---@return KajiGUIIcon widget
 function FluentRow:Icon(config)
-    config = config or {}
-    local gui = self.card.page.gui
-    local widget = gui:CreateIcon(self.real, config --[[@as KajiGUIIconConfig]])
-    self.real:AddWidget(widget, config.width or config.widthPct, config.spacing, config.xOffset, config.yOffset, config.fixedWidth, config.columnAt)
-    self.card:_Track(widget, config)
-    return widget
+    return self:_Add(self.card.page.gui:CreateIcon(self.real, nil, config), config)
 end
 
 -- Fluent Card --
 
 ---@class KajiGUIFluentCard
----@field real KajiGUICard the underlying card
----@field page KajiGUIPage owning page
----@field defaultGroup? string condition group every widget in this card inherits
----@field widgets Frame[] manager-registered widgets, cleared on rebuild
----@field buildFn? fun(card: KajiGUIFluentCard)
 local FluentCard = {}
 local FluentCardMeta = { __index = FluentCard }
 
----Tracks a widget with the page's manager, unless config.master is true. The widget inherits the card's defaultGroup and any extra groups in config.conditions.
+---Tracks a widget with the page's manager unless config.master is true
+---It joins the card's defaultGroup and any groups in config.conditions
 ---@param widget Frame
 ---@param config table
 function FluentCard:_Track(widget, config)
     if config.master then return end
 
     local groups = {}
-    if self.defaultGroup then groups[#groups + 1] = self.defaultGroup end
+    if self.defaultGroup then
+        groups[#groups + 1] = self.defaultGroup
+    end
+
     if config.conditions then
         for _, condition in ipairs(config.conditions) do
             groups[#groups + 1] = condition
@@ -218,10 +214,9 @@ function FluentCard:_Track(widget, config)
     end
 end
 
----Adds a row to the card.
 ---@param height number
----@param spacing? number trailing spacing; pass 0 for the last row in a card
----@param indent? number left inset; the widgets share the width that is left
+---@param spacing? number trailing spacing, 0 for the last row in a card
+---@param indent? number left inset, the widgets share the width that is left
 ---@return KajiGUIFluentRow
 function FluentCard:Row(height, spacing, indent)
     local row = self.page.gui:CreateRow(self.real.content, height, indent)
@@ -229,7 +224,6 @@ function FluentCard:Row(height, spacing, indent)
     return setmetatable({ real = row, card = self }, FluentRowMeta)
 end
 
----Changes the card's title.
 ---@param title string
 ---@return self
 function FluentCard:SetTitle(title)
@@ -237,7 +231,7 @@ function FluentCard:SetTitle(title)
     return self
 end
 
----A marker after the card's title, for a message about the whole card; nil removes it.
+---A marker after the card's title, for a message about the whole card, nil removes it
 ---@param notice? KajiGUINotice
 ---@return self
 function FluentCard:SetNotice(notice)
@@ -245,10 +239,8 @@ function FluentCard:SetNotice(notice)
     return self
 end
 
----Gives the card its own enable logic, for cards whose controls gate each other.
----The card is deferred in the state manager, so `fn(enabled)` runs after every plain
----widget has been set and its derivation wins. Stored as a field, not a script, so a
----rebuild replaces it cleanly.
+---Gives the card its own enable logic, for cards whose controls gate each other
+---The state manager defers the card, so fn runs after every plain widget and wins
 ---@param fn fun(enabled: boolean)
 ---@return self
 function FluentCard:SetEnabledHandler(fn)
@@ -257,10 +249,7 @@ function FluentCard:SetEnabledHandler(fn)
     return self
 end
 
----Registers a callback the host can invoke to re-read outside state back into this card,
----e.g. GUI:RefreshPositionCards after a mover drag. Stored on the frame as a field, so a
----rebuild replaces it and a release drops it with the card. A no-op on the frameless
----search collector.
+---A callback that reads outside state back in, as after a mover drag
 ---@param fn fun()
 ---@return self
 function FluentCard:OnExternalRefresh(fn)
@@ -268,7 +257,7 @@ function FluentCard:OnExternalRefresh(fn)
     return self
 end
 
----Adds a section header to the flow with a gap above it when rows come before, so it leads the rows below.
+-- A gap above the header when rows come before it
 ---@param card KajiGUICard
 ---@param header KajiGUISectionHeader
 local function AddSectionHeader(card, header)
@@ -278,19 +267,10 @@ local function AddSectionHeader(card, header)
     card:AddRow(header, header.layoutHeight + lead)
 end
 
----Adds a collapsible section header and reports whether its body should be built.
----
----A section owns no rows: the header is a plain row in the card's flow, and collapsing is this
----returning false so the caller simply does not emit the body. That keeps repeating lists working
----with :Rebuild and needs nothing from the card's layout.
----
----    if card:Section('1. Buffs', { collapsed = state.closed, onToggle = Toggle, onDelete = Delete }) then
----        card:Row(rowH):Dropdown('Base', {...})
----    end
----
----The body animates and runs until the next Section, a Separator or :EndSection.
+---A collapsible section header, false when collapsed so the caller skips the body
+---The body animates and runs until the next Section, a Separator or :EndSection
 ---@param title string
----@param config? { key?: any, collapsed?: boolean, summary?: string, summaryColor?: number[], notice?: KajiGUINotice, onToggle?: fun(), onMoveUp?: fun(), onMoveDown?: fun(), onDuplicate?: fun(), onDelete?: fun(), info?: string }
+---@param config? KajiGUISectionConfig
 ---@return boolean expanded
 ---@return KajiGUISectionHeader header for SetTitle/SetSummary while its settings change
 function FluentCard:Section(title, config)
@@ -298,53 +278,60 @@ function FluentCard:Section(title, config)
     local real = self.real
     real:EndBody()
 
-    -- Sections are told apart by their place in the card unless given a key: titles carry counts that change.
+    -- Keyless sections go by their place in the card, as titles carry counts that change
     self._sectionCount = (self._sectionCount or 0) + 1
     local key = config.key or self._sectionCount
 
     local header
     local headerConfig = {}
-    for k, v in pairs(config) do headerConfig[k] = v end
+    for k, v in pairs(config) do
+        headerConfig[k] = v
+    end
+
     headerConfig.onToggle = config.onToggle and function()
         local running = real:GetSectionAnim(key)
         if running and running.to == 0 then
-            -- Turned round while closing: the section never closed, so the caller is not told.
+            -- Turned round while closing, so it never closed and the caller isn't told
             real:AnimateSection(key, 1).header = header
         elseif config.collapsed then
             real:AnimateSection(key, 1).header = header
             config.onToggle()
         else
-            -- The arrow turns with the body; a rebuild hands the new header over.
+            -- The arrow turns with the body and a rebuild hands the new header over
             real:AnimateSection(key, 0, config.onToggle).header = header
         end
     end
 
     header = self.page.gui:CreateSectionHeader(real.content, title, headerConfig)
     header:ClaimHover(real, key)
-    header._layoutIndent = nil -- a pooled header may last have been a sub-section's
+    -- A pooled header may last have been a sub-section's
+    header._layoutIndent = nil
     AddSectionHeader(real, header)
 
     local anim = real:GetSectionAnim(key)
     if anim then
         anim.header = header
-        header.arrow:SetRotation((1 - anim.p) * pi / 2)
+        header.arrow:SetRotation((1 - anim.p) * PI / 2)
     end
 
-    if not config.collapsed then real:BeginBody(key) end
+    if not config.collapsed then
+        real:BeginBody(key)
+    end
+
     return not config.collapsed, header
 end
 
----Ends the current section's body, for rows after it that belong to the card itself.
+---Ends the current section's body, for rows after it that belong to the card itself
 ---@return self
 function FluentCard:EndSection()
     self.real:EndBody()
     return self
 end
 
----A collapsible header inside an open section, with its own animated body, for the less used settings
----of that section. Runs until the next SubSection, :EndSubSection, or the section's end.
+---A collapsible header inside an open section, for that section's less used settings
+---Its body runs until the next SubSection, :EndSubSection or the section's end
 ---@param title string
----@param config { key: any, collapsed?: boolean, summary?: string, onToggle?: fun(), indent?: number }
+---@param config KajiGUISubSectionConfig
 ---@return boolean expanded
 ---@return KajiGUISectionHeader header for SetSummary while its settings change
 function FluentCard:SubSection(title, config)
@@ -374,35 +361,35 @@ function FluentCard:SubSection(title, config)
     local anim = real:GetSectionAnim(key)
     if anim then
         anim.header = header
-        header.arrow:SetRotation((1 - anim.p) * pi / 2)
+        header.arrow:SetRotation((1 - anim.p) * PI / 2)
     end
 
-    if not config.collapsed then real:BeginBody(key, true) end
+    if not config.collapsed then
+        real:BeginBody(key, true)
+    end
+
     return not config.collapsed, header
 end
 
----Ends the current sub-section's body; rows after it belong to the section around it again.
+---Ends the current sub-section's body, so rows after it belong to the section again
 ---@return self
 function FluentCard:EndSubSection()
     self.real:EndNestedBody()
     return self
 end
 
----An icon action at the right end of the card's header.
----
----    page:Card('New', 'all'):HeaderButton({ atlas = 'questlog-icon-setting', tooltip = 'Settings', onClick = OpenSettings })
----@param config { atlas?: string, texture?: string|number, size?: number, rotation?: number, tooltip?: string, onClick: fun() }
+---An icon action at the right end of the card's header
+---@param config KajiGUICardHeaderButtonConfig
 ---@return self
 function FluentCard:HeaderButton(config)
     self.real:SetHeaderButton(config)
     return self
 end
 
----Adds a full-width separator row; with config.useLabel it is a labelled heading with its own rule.
----config.inSection keeps it inside the open section instead of ending it; height and spacing
----override the theme's row height and the gap after it.
+---A full-width separator row, with config.useLabel a heading with its own rule
+---With config.inSection it stays inside the open section instead of ending it
 ---@param label? string
----@param config? { useLabel?: boolean, centered?: boolean, height?: number, spacing?: number, inSection?: boolean }
+---@param config? KajiGUISeparatorRowConfig
 ---@return self
 function FluentCard:Separator(label, config)
     local theme = self.page.gui.theme
@@ -417,12 +404,12 @@ function FluentCard:Separator(label, config)
     return self
 end
 
----Builds a premade card's rows into this card, for one that sits in a section. Its title is the caller's to give.
+---Builds a premade card's rows into this card, for one in a section the caller titles
 ---@param name string key in Kaji.premadeCards
 ---@param config? table
 ---@return self
 function FluentCard:Premade(name, config)
-    local def = Kaji.premadeCards and Kaji.premadeCards[name]
+    local def = Kaji.premadeCards[name]
     if not def then
         error("Unknown premade card '" .. tostring(name) .. "'", 2)
     end
@@ -431,11 +418,13 @@ function FluentCard:Premade(name, config)
     return self
 end
 
----Rebuilds the card by clearing all widgets and calling the buildFn again. If a new buildFn is provided, it replaces the old one.
+---Clears every widget and runs buildFn again, a new buildFn replacing the old one
 ---@param buildFn? fun(card: KajiGUIFluentCard)
 ---@return self
 function FluentCard:Rebuild(buildFn)
-    if buildFn then self.buildFn = buildFn end
+    if buildFn then
+        self.buildFn = buildFn
+    end
 
     for _, widget in ipairs(self.widgets) do
         self.page.manager:Unregister(widget)
@@ -445,17 +434,20 @@ function FluentCard:Rebuild(buildFn)
     local function Build()
         self._sectionCount = 0
         self.real:Reset()
-        if self.buildFn then self.buildFn(self) end
+        if self.buildFn then
+            self.buildFn(self)
+        end
+
         self.real:EndBody()
     end
 
-    -- During initial construction Finish() does the first layout/refresh, only reflow eagerly once the page is live.
+    -- Finish does the first layout, so only a live page reflows here
     if not self.page.built then
         Build()
         return self
     end
 
-    -- Laid out once at the end: a pass over the half-built card would cost the reader their scroll position.
+    -- Laid out once at the end, as a pass over the half-built card loses the scroll position
     self.page.stack:Batch(Build)
     self.page:Refresh()
 
@@ -465,17 +457,9 @@ end
 -- Page --
 
 ---@class KajiGUIPage
----@field gui KajiGUIInstance
----@field parent Frame scroll child
----@field manager KajiGUIStateManager
----@field stack KajiGUICardStack
----@field enabledFn? fun(): boolean
----@field cards KajiGUIFluentCard[]
----@field built boolean
 local Page = {}
 local PageMeta = { __index = Page }
 
----Sets a named condition on the underlying manager.
 ---@param name string
 ---@param fn fun(): boolean
 ---@return self
@@ -484,7 +468,7 @@ function Page:SetCondition(name, fn)
     return self
 end
 
----Sets the predicate that gates every widget on the page. Call inside a page build before Finish.
+---Gates every widget on the page, set inside a page build before Finish
 ---@param fn fun(): boolean
 ---@return self
 function Page:SetEnabled(fn)
@@ -494,23 +478,27 @@ end
 
 ---@return boolean
 function Page:IsEnabled()
-    if self.enabledFn then return self.enabledFn() and true or false end
+    if self.enabledFn then
+        return self.enabledFn() and true or false
+    end
+
     return true
 end
 
----Re-applies enabled/disabled state to every registered widget.
+---Re-applies enabled/disabled state to every registered widget
 function Page:Refresh()
     self.manager:UpdateAll(self:IsEnabled())
 end
 
----Creates a card in the page.
 ---@param title string
 ---@param group? string condition group the card and its widgets inherit (e.g. 'all')
 ---@return KajiGUIFluentCard
 function Page:Card(title, group)
     local real = self.gui:CreateCard(self.parent, title, 0)
     self.stack:Add(real)
-    if group then self.manager:Register(real, group) end
+    if group then
+        self.manager:Register(real, group)
+    end
 
     local card = setmetatable({
         real = real,
@@ -524,70 +512,24 @@ end
 
 -- Premade cards --
 
---[[
-Premade cards are ordinary fluent builds. Each Widgets/*Card.lua registers
-`Kaji.premadeCards[name] = { title = …, build = function(card, config, gui) … end }`
-and the build runs through `card:Rebuild`, so widget tracking, condition groups,
-in-place rebuilds and the frameless search collector all work with no special
-casing. `card:Rebuild()` with no argument re-runs the stored builder.
---]]
-
----Builds a registered premade card into the page.
+---Builds a registered premade card into the page, through card:Rebuild as any card
 ---@param name string key in Kaji.premadeCards
 ---@param config? table card config, `title` overrides the card's default
 ---@param group? string condition group (defaults to 'all')
 ---@return KajiGUIFluentCard
 function Page:PremadeCard(name, config, group)
-    local def = Kaji.premadeCards and Kaji.premadeCards[name]
-    if not def then error("Unknown premade card '" .. tostring(name) .. "'", 2) end
+    local def = Kaji.premadeCards[name]
+    if not def then
+        error("Unknown premade card '" .. tostring(name) .. "'", 2)
+    end
 
     config = config or {}
     local gui = self.gui
-    local card = self:Card(config.title or L[def.title], group or "all")
+    local card = self:Card(config.title or L[def.title], group or 'all')
     return card:Rebuild(function(fluent) def.build(fluent, config, gui) end)
 end
 
----@param config table
----@param group? string
----@return KajiGUIFluentCard
-function Page:PositionCard(config, group) return self:PremadeCard("PositionCard", config, group) end
-
----@param config table
----@param group? string
----@return KajiGUIFluentCard
-function Page:DynamicGroupCard(config, group) return self:PremadeCard("DynamicGroupCard", config, group) end
-
----@param config table
----@param group? string
----@return KajiGUIFluentCard
-function Page:FontSettingsCard(config, group) return self:PremadeCard("FontSettingsCard", config, group) end
-
----@param config table
----@param group? string
----@return KajiGUIFluentCard
-function Page:SparkSettingsCard(config, group) return self:PremadeCard("SparkSettingsCard", config, group) end
-
----@param config table
----@param group? string
----@return KajiGUIFluentCard
-function Page:BackdropColorsCard(config, group) return self:PremadeCard("BackdropColorsCard", config, group) end
-
----@param config table
----@param group? string
----@return KajiGUIFluentCard
-function Page:TextFormatCard(config, group) return self:PremadeCard("TextFormatCard", config, group) end
-
----@param config table
----@param group? string
----@return KajiGUIFluentCard
-function Page:GlowSettingsCard(config, group) return self:PremadeCard("GlowSettingsCard", config, group) end
-
----@param config table
----@param group? string
----@return KajiGUIFluentCard
-function Page:LoadConditionsCard(config, group) return self:PremadeCard("LoadConditionsCard", config, group) end
-
----Finalizes the page, performs the first layout and refresh and returns the total height of the page.
+---Lays the page out and refreshes it the first time, returning its height
 ---@return number height
 function Page:Finish()
     self.built = true
@@ -596,11 +538,7 @@ function Page:Finish()
     return height
 end
 
----@class KajiGUIPageOptions
----@field enabled? fun(): boolean
----@field onLayout? fun(height: number)
-
----Creates a page bound to a scroll child.
+---Creates a page bound to a scroll child
 ---@param scrollChild Frame
 ---@param topOffset number initial y offset
 ---@param opts? KajiGUIPageOptions

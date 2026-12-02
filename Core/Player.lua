@@ -1,16 +1,24 @@
 ---@class NorskenCore
 local Core = select(2, ...)
 
-local UnitClass = UnitClass
-local UnitFullName = UnitFullName
-local UnitGUID = UnitGUID
+local GetSpecializationInfoForClassID = GetSpecializationInfoForClassID
 local GetNumGroupMembers = GetNumGroupMembers
+local GetNumClasses = GetNumClasses
+local UnitFullName = UnitFullName
+local UnitClass = UnitClass
 local IsInRaid = IsInRaid
+local UnitGUID = UnitGUID
+local UnitRace = UnitRace
 local select = select
 
+local GetNumSpecializationsForClassID = C_SpecializationInfo.GetNumSpecializationsForClassID
+local GetClassInfo = C_CreatureInfo.GetClassInfo
+
 Core.MyClassLocale, Core.MyClass, Core.MyClassID = UnitClass('player')
+Core.MyRaceLocale, Core.MyRace, Core.MyRaceID = UnitRace('player')
 Core.MyName, Core.MyRealm = UnitFullName('player')
-Core.MyGUID = UnitGUID('player') --[[@as string]] -- the player always has one
+-- The player always has one, but the stub returns string?
+Core.MyGUID = UnitGUID('player') --[[@as string]]
 
 Core.MySpec = {
     id = nil,
@@ -23,17 +31,19 @@ local function UpdateSpec()
     local spec = Core.MySpec
     ---@diagnostic disable-next-line: field-type-mismatch
     spec.id, spec.role, spec.position, spec.talents = Core.Libs.LS.MySpecialization()
+    Core.Ace:SendMessage('NRSKNUI_SPEC_UPDATED')
 end
 
 -- Core enables first, so an addon's own OnEnable can read the spec
 function Core.Ace:OnEnable()
     UpdateSpec()
-    Core:CheckAddonVersions() -- every addon that needs Core has loaded by now
+    -- Every addon that needs Core has loaded by now
+    Core:CheckAddonVersions()
 end
 
 Core.Libs.LS.RegisterPlayerSpecChange(Core, UpdateSpec)
 
----The group's unit tokens: raid1..N in a raid, which include the player, party1..N-1 in a party, which don't.
+---The group's unit tokens, a raid's include the player and a party's don't
 ---@return fun(): string? iterator
 function Core:IterateGroupUnits()
     local inRaid = IsInRaid()
@@ -48,11 +58,13 @@ function Core:IterateGroupUnits()
     end
 end
 
----Check if a specific class is present in the current group, the player included (solo too).
----@param classFilenameToCheck 'WARRIOR'|'HUNTER'|'ROGUE'|'MAGE'|'PRIEST'|'WARLOCK'|'DRUID'|'SHAMAN'|'PALADIN'|'DEATHKNIGHT'|'MONK'|'DEMONHUNTER'
+---@alias NorskenCore.ClassFile 'WARRIOR'|'HUNTER'|'ROGUE'|'MAGE'|'PRIEST'|'WARLOCK'|'DRUID'|'SHAMAN'|'PALADIN'|'DEATHKNIGHT'|'MONK'|'DEMONHUNTER'|'EVOKER'
+
+---Whether a class is in the group, the player included and solo too
+---@param classFilenameToCheck NorskenCore.ClassFile
 ---@return boolean
 function Core:IsClassInGroup(classFilenameToCheck)
-    -- a raid's units include the player but a party's don't, so the player is checked first for both
+    -- A party's units leave the player out, so the player is checked first
     if Core.MyClass == classFilenameToCheck then return true end
 
     for unit in Core:IterateGroupUnits() do
@@ -63,4 +75,36 @@ function Core:IsClassInGroup(classFilenameToCheck)
         end
     end
     return false
+end
+
+---@class NorskenCore.ClassSpecs
+---@field id number
+---@field file NorskenCore.ClassFile
+---@field name string
+---@field specs { id: number, name: string, icon: number }[]
+
+local classSpecs ---@type NorskenCore.ClassSpecs[]?
+
+---Every class with its specs in class ID order, one shared list that no caller changes
+---@return NorskenCore.ClassSpecs[]
+function Core:GetClassSpecs()
+    if classSpecs then
+        return classSpecs
+    end
+
+    classSpecs = {}
+    for classID = 1, GetNumClasses() do
+        local info = GetClassInfo(classID)
+        if info then
+            local entry = { id = classID, file = info.classFile, name = info.className, specs = {} }
+            for index = 1, GetNumSpecializationsForClassID(classID) do
+                local specID, name, _, icon = GetSpecializationInfoForClassID(classID, index)
+                if specID then
+                    entry.specs[#entry.specs + 1] = { id = specID, name = name, icon = icon }
+                end
+            end
+            classSpecs[#classSpecs + 1] = entry
+        end
+    end
+    return classSpecs
 end

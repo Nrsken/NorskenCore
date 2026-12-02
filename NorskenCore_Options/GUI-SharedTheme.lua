@@ -2,9 +2,8 @@
 local Core = _G.NorskenCore
 local Shared = Core.GUISharedPages
 local L = Core.L
-local Theme = Core.Kaji.DEFAULT_THEME
-local rowH = Theme.rowHeight
-local rowHL = Theme.rowHeightLast
+local ROW_HEIGHT_LAST = Core.Kaji.ROW_HEIGHT_LAST
+local ROW_HEIGHT = Core.Kaji.ROW_HEIGHT
 
 local ipairs = ipairs
 local min = math.min
@@ -43,7 +42,7 @@ end
 local function BuildModeCard(page, mode, reload)
     local gui = page.gui
     local card = page:Card(L['Theme Mode'])
-    card:Row(rowH):Dropdown(L['Theme Mode'], {
+    card:Row(ROW_HEIGHT):Dropdown(L['Theme Mode'], {
         width = 1,
         options = MODE_OPTIONS,
         value = mode,
@@ -63,7 +62,7 @@ end
 local function BuildPresetCard(page, reload)
     local gui = page.gui
     local card = page:Card(L['Preset Theme'])
-    card:Row(rowH):Dropdown(L['Theme'], {
+    card:Row(ROW_HEIGHT):Dropdown(L['Theme'], {
         width = 1,
         options = PresetOptions(gui),
         value = gui:GetSelectedPreset(),
@@ -118,7 +117,7 @@ local function BuildCustomCards(page, reload)
             local card = page:Card(category.text)
             for i = 1, #defs, 2 do
                 local isLast = i + 2 > #defs
-                local row = card:Row(isLast and rowHL or rowH, isLast and 0 or nil)
+                local row = card:Row(isLast and ROW_HEIGHT_LAST or ROW_HEIGHT, isLast and 0 or nil)
                 for j = i, min(i + 1, #defs) do
                     local def = defs[j]
                     row:ColorPicker(def.name, {
@@ -140,7 +139,7 @@ local function BuildCustomCards(page, reload)
         height = 20,
         bgMode = 'hide',
     })
-    local quickRow = quickCard:Row(rowHL, 0)
+    local quickRow = quickCard:Row(ROW_HEIGHT_LAST, 0)
     quickRow:Dropdown(L['Copy From'], {
         width = 0.5,
         options = PresetOptions(gui),
@@ -163,7 +162,7 @@ end
 
 local function BuildResetCard(page, reload)
     local card = page:Card(L['Reset'])
-    card:Row(rowHL - 9):Button(L['Reset All Theme Settings'], {
+    card:Row(ROW_HEIGHT_LAST - 9):Button(L['Reset All Theme Settings'], {
         width = 1,
         height = 30,
         yOffset = -2,

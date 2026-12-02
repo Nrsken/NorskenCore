@@ -1,4 +1,4 @@
-## Interface: 120105, 120107
+## Interface: 120107
 ## Title: |cffe677f9Norsken|r|cffb3b3b3Core|r
 ## Notes: Shared code for the Norsken addons
 ## Category: |cffe51039Norsken|r |cffb3b3b3Addons|r

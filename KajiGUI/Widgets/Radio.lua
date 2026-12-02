@@ -1,58 +1,41 @@
---[[
-# Radio
-
-* One option of a pick-one choice: a tick box, a title and an optional description.
-* One widget per choice; rebuild on the callback so the chosen option's rows can sit under it.
-
-## Examples
-
-    local previous
-    for _, mode in ipairs(MODES) do
-        previous = card:Row(34):Radio(mode.text, {
-            width = 1,
-            description = mode.hint,
-            selected = db.Mode == mode.id,
-            linkTo = previous,
-            callback = function()
-                db.Mode = mode.id
-                card:Rebuild()
-            end,
-        })
-        if db.Mode == mode.id then
-            card:Row(40, nil, 22):Dropdown('Profile', { width = 1, ... })
-        end
-    end
-
---]]
-
 ---@class NorskenCore
 local Core = select(2, ...)
 ---@class Kaji
 local Kaji = Core.Kaji
 ---@class KajiGUIInstanceMixin
 local InstanceMixin = Kaji.InstanceMixin
-local safecall = Kaji.safecall
+
+--[[
+# Radio
+
+One option of a pick-one choice, rebuilt on its callback so the chosen one's rows sit under it
+
+## Example
+
+previous = card:Row(34):Radio(mode.text, {
+    description = mode.description,
+    selected = db.Mode == mode.id,
+    tooltip = L['How the bar fills'],
+    linkTo = previous, -- The option above, joined to this one by a guide line
+    callback = function()
+        db.Mode = mode.id
+        card:Rebuild()
+    end,
+})
+]]
 
 local CreateFrame = CreateFrame
 local Mixin = Mixin
 
-local WIDGET_TYPE = "Radio"
+local WIDGET_TYPE = 'Radio'
 local DOT_SIZE = 14
-local TEXT_GAP = 8
 local TITLE_HEIGHT = 16
 local DESCRIPTION_HEIGHT = 16
 
----@class KajiGUIRadioMixin : Frame
----@field gui KajiGUIInstance
----@field dot KajiTickBox
----@field guide Texture line up to the linked option's box
----@field title FontString
----@field description FontString
----@field button Button
----@field _selected boolean
----@field _hovered boolean
----@field _callback? fun()
+---@class KajiGUIRadioMixin
 local RadioMixin = {}
+
+-- State --
 
 ---@param instant? boolean
 function RadioMixin:ApplyState(instant)
@@ -69,7 +52,7 @@ end
 ---@param enabled boolean
 function RadioMixin:SetEnabled(enabled)
     self.dot:SetEnabled(enabled)
-    self:SetAlpha(enabled and 1 or 0.5)
+    self:SetAlpha(enabled and 1 or self.gui.theme.disabledAlpha)
     self.button:EnableMouse(enabled)
 end
 
@@ -89,11 +72,13 @@ function RadioMixin:UpdateColors()
     self:ApplyState(true)
 end
 
+-- Pool --
+
 ---@param parent Frame
 ---@param titleText? string
 ---@param config table
 function RadioMixin:OnAcquire(parent, titleText, config)
-    local hasDescription = config.description ~= nil and config.description ~= ""
+    local hasDescription = config.description ~= nil and config.description ~= ''
 
     self:SetParent(parent)
     self:ClearAllPoints()
@@ -104,16 +89,16 @@ function RadioMixin:OnAcquire(parent, titleText, config)
     self._hovered = false
     self._callback = config.callback
 
-    self.title:SetText(titleText or "")
-    self.description:SetText(config.description or "")
+    self.title:SetText(titleText or '')
+    self.description:SetText(config.description or '')
     self.description:SetShown(hasDescription)
-    Kaji.SetTooltip(self, self.gui, titleText, config.tooltip)
+    self.gui:SetTooltip(self, titleText, config.tooltip)
 
     local linked = config.linkTo
     self.guide:ClearAllPoints()
     if linked then
-        self.guide:NCSetPoint("TOP", linked.dot, "BOTTOM", 0, 0)
-        self.guide:NCSetPoint("BOTTOM", self.dot, "TOP", 0, 0)
+        self.guide:NCSetPoint('TOP', linked.dot, 'BOTTOM', 0, 0)
+        self.guide:NCSetPoint('BOTTOM', self.dot, 'TOP', 0, 0)
     end
     self.guide:SetShown(linked ~= nil)
 
@@ -123,78 +108,71 @@ function RadioMixin:OnAcquire(parent, titleText, config)
     self:UpdateColors()
     self:Show()
 
-    if titleText then self.gui:RegisterSearchableWidget(self, titleText) end
+    if titleText then
+    end
 end
 
 function RadioMixin:OnRelease()
     self._callback = nil
     self._selected = false
     self._hovered = false
-    self.title:SetText("")
-    self.description:SetText("")
+    self.title:SetText('')
+    self.description:SetText('')
     self.guide:Hide()
-    self.guide:ClearAllPoints() -- never left anchored to an option that is reused elsewhere
+    self.guide:ClearAllPoints() -- Never left anchored to an option that is reused elsewhere
     Kaji.ClearTooltip(self)
 end
 
----@class KajiGUIRadio : KajiGUIRadioMixin
-
----@class KajiGUIRadioConfig
----@field description? string one line under the title
----@field selected? boolean
----@field callback? fun() fires when an unselected option is clicked
----@field tooltip? any string, table or a filler function, see Kaji.SetTooltip
----@field linkTo? KajiGUIRadio the previous option, joined to this one by a guide line
-
 Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
-    local row = CreateFrame("Frame", nil, gui._poolHost) --[[@as KajiGUIRadio]]
+    ---@type KajiGUIRadio
+    local row = CreateFrame('Frame', nil, gui._poolHost)
     row.gui = gui
 
-    local dot = Kaji.CreateTickBox(gui, row, DOT_SIZE)
-    dot:NCSetPoint("TOPLEFT", row, "TOPLEFT", 0, -(TITLE_HEIGHT - DOT_SIZE) / 2)
+    local dot = gui:CreateTickBox(row, DOT_SIZE)
+    dot:NCSetPoint('TOPLEFT', row, 'TOPLEFT', 0, -(TITLE_HEIGHT - DOT_SIZE) / 2)
     row.dot = dot
 
-    local guide = row:CreateTexture(nil, "BACKGROUND")
+    local guide = row:CreateTexture(nil, 'BACKGROUND')
     guide:NCSetWidth(gui.theme.borderSize)
     guide:NCDisablePixelSnap()
     guide:Hide()
     row.guide = guide
 
-    local title = row:CreateFontString(nil, "OVERLAY")
-    title:NCSetPoint("LEFT", dot, "RIGHT", TEXT_GAP, 0)
-    title:NCSetPoint("RIGHT", row, "RIGHT", 0, 0)
-    title:SetJustifyH("LEFT")
+    local title = row:CreateFontString(nil, 'OVERLAY')
+    title:NCSetPoint('LEFT', dot, 'RIGHT', gui.theme.toggleLabelGap, 0)
+    title:NCSetPoint('RIGHT', row, 'RIGHT', 0, 0)
+    title:SetJustifyH('LEFT')
     title:SetWordWrap(false)
-    gui:ApplyFont(title, "medium")
+    gui:ApplyFont(title, 'medium')
     row.title = title
 
-    local description = row:CreateFontString(nil, "OVERLAY")
-    description:NCSetPoint("TOPLEFT", row, "TOPLEFT", DOT_SIZE + TEXT_GAP, -TITLE_HEIGHT - 1)
-    description:NCSetPoint("RIGHT", row, "RIGHT", 0, 0)
-    description:SetJustifyH("LEFT")
+    local description = row:CreateFontString(nil, 'OVERLAY')
+    description:NCSetPoint('TOPLEFT', row, 'TOPLEFT', DOT_SIZE + gui.theme.toggleLabelGap, -TITLE_HEIGHT - 1)
+    description:NCSetPoint('RIGHT', row, 'RIGHT', 0, 0)
+    description:SetJustifyH('LEFT')
     description:SetWordWrap(false)
-    gui:ApplyFont(description, "small")
+    gui:ApplyFont(description, 'small')
     row.description = description
 
-    local button = CreateFrame("Button", nil, row)
+    local button = CreateFrame('Button', nil, row)
     button:SetAllPoints(row)
-    button:RegisterForClicks("LeftButtonUp")
+    button:RegisterForClicks('LeftButtonUp')
     row.button = button
 
     Mixin(row, RadioMixin)
 
-    button:SetScript("OnClick", function()
+    button:SetScript('OnClick', function()
         if row._selected then return end
         row._selected = true
         row:ApplyState()
-        safecall(row._callback)
+        Core:SafeCall(row._callback)
     end)
-    button:SetScript("OnEnter", function()
+    button:SetScript('OnEnter', function()
         row._hovered = true
         row:ApplyState()
         Kaji.ShowTooltip(row)
     end)
-    button:SetScript("OnLeave", function()
+    button:SetScript('OnLeave', function()
         row._hovered = false
         row:ApplyState()
         Kaji.HideTooltip()
@@ -202,6 +180,8 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
 
     return row
 end)
+
+-- Create --
 
 ---@param parent Frame
 ---@param titleText? string

@@ -14,7 +14,11 @@
 ---@field IsEnabled fun(self: NorskenCore.ModuleBase): boolean
 ---@field SetEnabledState fun(self: NorskenCore.ModuleBase, state: boolean)
 
+---What Core:EmbedEvents gives a table that isn't a module
+---@class NorskenCore.EventOwner : AceEvent-3.0, NorskenUnitEvents
+
 ---@class AceModule : NorskenCore.ModuleBase
 ---@field ApplySettings fun(self: AceModule, part: NorskenCore.Apply, ...: any)
+---@field UpdateDB? fun(self: AceModule) points db at the active profile, on a module with saved settings
 
 ---@class RestrictedModule : NorskenCore.ModuleBase, AceEvent-3.0
