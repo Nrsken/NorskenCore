@@ -2,8 +2,6 @@
 local Core = select(2, ...)
 local OPERATORS = Core.OPERATORS
 
-local HasOverrideActionBar = HasOverrideActionBar
-local HasVehicleActionBar = HasVehicleActionBar
 local GetNumGroupMembers = GetNumGroupMembers
 local UnitIsDeadOrGhost = UnitIsDeadOrGhost
 local UnitHasVehicleUI = UnitHasVehicleUI
@@ -34,6 +32,8 @@ local type = type
 
 local IsEncounterInProgress = C_InstanceEncounter.IsEncounterInProgress
 local IsSpellKnownOrInSpellBook = C_SpellBook.IsSpellKnownOrInSpellBook
+local HasOverrideActionBar = C_ActionBar.HasOverrideActionBar
+local HasVehicleActionBar = C_ActionBar.HasVehicleActionBar
 local GetActiveConfigID = C_ClassTalents.GetActiveConfigID
 local GetMapChildrenInfo = C_Map.GetMapChildrenInfo
 local GetGlidingInfo = C_PlayerInfo.GetGlidingInfo
@@ -66,6 +66,11 @@ local watchedSets = {}
 -- Taken talent entryIDs, rescanned once marked dirty
 local takenTalents = {}
 local talentsDirty = true
+
+-- Each state's last read, so an event that flips nothing fires nothing
+local STATE_READS = {} ---@type table<string, fun(): boolean?> filled from STATES
+local lastStates = {} ---@type table<string, boolean>
+local flipped = {} ---@type table<string, true> reused, no listener keeps it
 
 ---@param types table
 ---@return boolean
@@ -126,8 +131,26 @@ local function RebuildTalents()
     end
 end
 
-local function FireStateCallbacks()
-    callbacks:Fire('StateChanged')
+---@param changed table<string, true>? the states that changed, nil for anything
+local function FireStateCallbacks(changed)
+    callbacks:Fire('StateChanged', changed)
+end
+
+-- Which of these states read differently than last time, nil when none did
+---@param keys table<string, true>
+---@return table<string, true>?
+local function FlippedStates(keys)
+    wipe(flipped)
+    local any = false
+    for key in pairs(keys) do
+        local value = STATE_READS[key]() == true
+        if value ~= lastStates[key] then
+            lastStates[key] = value
+            flipped[key] = true
+            any = true
+        end
+    end
+    return any and flipped or nil
 end
 
 -- Instance --
@@ -436,14 +459,12 @@ end
 -- A demon swap leaves no pet for up to a third of a second
 -- So a lost pet only counts for Has Pet once it stays gone
 local PET_GRACE = 0.5
+local PET_CHANGED = { HasPet = true }
 local hasPet = false
 local petTimer ---@type FunctionContainer?
 
--- What a state reading UnitOnTaxi watches, as it has no event of its own
-local TAXI_EVENTS = {
-    PLAYER_CONTROL_LOST = true,
-    PLAYER_CONTROL_GAINED = true,
-}
+-- UnitOnTaxi flips with the player's flags, a frame or more after the control events
+local TAXI_EVENTS = { UNIT_FLAGS = 'player' }
 
 local function PetIsOut()
     return UnitExists('pet') and not UnitIsDead('pet')
@@ -452,7 +473,10 @@ end
 local function SettlePet()
     petTimer = nil
     hasPet = PetIsOut()
-    FireStateCallbacks()
+    local changed = FlippedStates(PET_CHANGED)
+    if changed then
+        FireStateCallbacks(changed)
+    end
 end
 
 local function HasPet()
@@ -609,6 +633,21 @@ function LoadConditions:Check(conditions, skipSituational)
     return true
 end
 
+---Whether a change can move what Check says, nil changed being a change of anything
+---@param conditions table LoadConditions config with category tables
+---@param changed table<string, true>? the states a Changed or StateChanged callback passed
+---@return boolean
+function LoadConditions:Reads(conditions, changed)
+    if not changed then return true end
+    local state = conditions.State
+    if not state then return false end
+
+    for key in pairs(changed) do
+        if state[key] ~= nil then return true end
+    end
+    return false
+end
+
 ---Whether the player has this talent taken, by C_Traits entryID
 ---@param entryID number
 ---@return boolean
@@ -667,10 +706,44 @@ local STATE_ONLY_EVENTS = {
     PLAYER_TARGET_CHANGED = true,
 }
 
+-- The states each event can change, so a listener only redoes what reads them
+-- An event missing here can change anything
+local STATE_CHANGES = { NRSKNUI_COMBAT_CHANGED = { InCombat = true } }
+
+---@param watched table<string, true|string>
+---@param key string
+local function AddStateChanges(watched, key)
+    for event in pairs(watched) do
+        local changes = STATE_CHANGES[event]
+        if not changes then
+            changes = {}
+            STATE_CHANGES[event] = changes
+        end
+        changes[key] = true
+    end
+end
+
+for _, state in ipairs(STATES) do
+    STATE_READS[state.key] = state.read
+    if state.events then
+        AddStateChanges(state.events, state.key)
+    end
+    if state.taxi then
+        AddStateChanges(TAXI_EVENTS, state.key)
+    end
+end
+
 ---@param playerChanged boolean spec or talents may have changed
-local function FireCallbacks(playerChanged)
-    callbacks:Fire('Changed', playerChanged)
-    FireStateCallbacks()
+---@param changed table<string, true>? the states that changed, nil for anything
+local function FireCallbacks(playerChanged, changed)
+    -- A change of anything has every listener read the states as they are now
+    if not changed then
+        for key in pairs(lastStates) do
+            lastStates[key] = STATE_READS[key]() == true
+        end
+    end
+    callbacks:Fire('Changed', playerChanged, changed)
+    FireStateCallbacks(changed)
 end
 
 function OnEvent(event, ...)
@@ -695,12 +768,16 @@ function OnEvent(event, ...)
         end
     end
 
-    if STATE_ONLY_EVENTS[event] then
-        FireStateCallbacks()
+    -- State events often fire with nothing they watch changed, a mount set off a vehicle one
+    local candidates = STATE_CHANGES[event]
+    local changed = candidates and FlippedStates(candidates)
+    if STATE_ONLY_EVENTS[event] or event == 'UNIT_PET' then
+        if changed then
+            FireStateCallbacks(changed)
+        end
+        if event ~= 'UNIT_PET' then return end
+    elseif candidates and not changed then
         return
-    end
-    if event == 'UNIT_PET' then
-        FireStateCallbacks()
     end
 
     -- SPELLS_CHANGED comes with every combat override swap
@@ -715,7 +792,8 @@ function OnEvent(event, ...)
     local mapID = GetBestMapForUnit('player')
     if ZONE_EVENTS[event] and mapID == lastMapID then return end
     lastMapID = mapID
-    FireCallbacks(playerChanged)
+    -- A pet that changed the spellbook can change a Spells condition too
+    FireCallbacks(playerChanged, event ~= 'UNIT_PET' and changed or nil)
 end
 
 -- Comes after Core's MySpec has the new spec, which the swap's own events can come before
@@ -749,6 +827,7 @@ local function StopListening()
     SetEncounter(nil)
     lastMapID = nil
     wipe(watchedSets)
+    wipe(lastStates)
     events:UnregisterAllEvents()
     events:UnregisterAllUnitEvents()
     events:UnregisterAllMessages()

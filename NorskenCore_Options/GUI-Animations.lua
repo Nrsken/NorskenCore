@@ -52,10 +52,10 @@ local PRESET_LABELS = {
     },
 }
 
--- Curves and Main's bounce pace themselves, so they take no easing
+-- Curves and Main's bounce and shake pace themselves, so they take no easing
 local UNEASED = {
     Start = { bounce = true, spiral = true, starshake = true },
-    Main = { bounce = true, spiral = true },
+    Main = { bounce = true, shake = true, spiral = true },
     Finish = { bounce = true, spiral = true, starshake = true },
 }
 

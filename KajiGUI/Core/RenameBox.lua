@@ -75,6 +75,8 @@ function RenameBoxMixin:End(commit)
             self:PaintEdge(true)
             return
         end
+        -- A rename can render the list again, which ends the box itself
+        if self._onCommit ~= onCommit then return end
     end
 
     local onEnd, label = self._onEnd, self._label

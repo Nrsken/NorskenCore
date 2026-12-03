@@ -41,6 +41,7 @@ local PI = math.pi
 ---@field scales boolean? Never on text or an aura button
 ---@field size (fun(p: number, slot: NorskenCore.AnimationSlot): number, number, number)? Width, height, alpha
 ---@field uniform boolean? width and height move together
+---@field move (fun(p: number, slot: NorskenCore.AnimationSlot): number, number, number)? X, y, alpha
 
 -- A new slot starts here, picking a preset writes that preset's defaults over it
 ---@type NorskenCore.AnimationSlot
@@ -314,6 +315,14 @@ local function InOutPresets(phase)
                 end
                 Fade(parts, slot, rest)
             end,
+            ---@param p number
+            ---@param slot NorskenCore.AnimationSlot
+            ---@return number, number, number
+            move = function(p, slot)
+                local eased = Ease(slot.Smoothing, p)
+                local away = into and 1 - eased or eased
+                return step[1] * slot.Distance * away, step[2] * slot.Distance * away, Lerp(1, slot.Alpha, away)
+            end,
         }
     end
 
@@ -373,6 +382,15 @@ local function InOutPresets(phase)
                 SetSteps(parts, curve, not into, slot)
                 Fade(parts, slot, rest)
             end,
+            ---@param p number
+            ---@param slot NorskenCore.AnimationSlot
+            ---@return number, number, number
+            move = function(p, slot)
+                local x, y = curve(into and p or 1 - p)
+                local eased = Ease(slot.Smoothing, p)
+                local alpha = into and Lerp(slot.Alpha, 1, eased) or Lerp(1, slot.Alpha, eased)
+                return x * slot.Distance, y * slot.Distance, alpha
+            end,
         }
     end
     return presets
@@ -404,16 +422,38 @@ local function ConfigureFlash(parts, slot, rest)
     end
 end
 
-local SHAKE_STEPS = { 1, -2, 1 }
+-- Slowing only at the edges, so a loop never stops in the middle
+---@type { by: number, smoothing: SmoothingType }[]
+local SHAKE_STEPS = {
+    { by = 1, smoothing = 'OUT' },
+    { by = -2, smoothing = 'IN_OUT' },
+    { by = 1, smoothing = 'IN' },
+}
 
 ---@param parts Translation[]
 ---@param slot NorskenCore.AnimationSlot
 local function ConfigureShake(parts, slot)
     for index, anim in ipairs(parts) do
-        anim:SetOffset(SHAKE_STEPS[index] * slot.Distance, 0)
-        anim:SetDuration(slot.Duration * abs(SHAKE_STEPS[index]) / 4)
-        anim:SetSmoothing(slot.Smoothing)
+        local step = SHAKE_STEPS[index]
+        anim:SetOffset(step.by * slot.Distance, 0)
+        anim:SetDuration(slot.Duration * abs(step.by) / 4)
+        anim:SetSmoothing(step.smoothing)
     end
+end
+
+---@param p number
+---@param slot NorskenCore.AnimationSlot
+---@return number, number, number
+local function ShakeMove(p, slot)
+    local at, from = 0, 0
+    for _, step in ipairs(SHAKE_STEPS) do
+        local length = abs(step.by) / 4
+        if p < at + length then
+            return (from + step.by * Ease(step.smoothing, (p - at) / length)) * slot.Distance, 0, 1
+        end
+        at, from = at + length, from + step.by
+    end
+    return 0, 0, 1
 end
 
 -- Up easing out, down easing in, so it lands like a ball
@@ -428,6 +468,24 @@ local function ConfigureBounce(parts, slot)
     for _, anim in ipairs(parts) do
         anim:SetDuration(slot.Duration / 2)
     end
+end
+
+---@param p number
+---@param slot NorskenCore.AnimationSlot
+---@return number, number, number
+local function BounceMove(p, slot)
+    if p < 0.5 then
+        return 0, slot.Distance * Ease('OUT', p * 2), 1
+    end
+    return 0, slot.Distance * (1 - Ease('IN', p * 2 - 1)), 1
+end
+
+---@param p number
+---@param slot NorskenCore.AnimationSlot
+---@return number, number, number
+local function SpiralMove(p, slot)
+    local x, y = SpiralLoop(p)
+    return x * slot.Distance, y * slot.Distance, 1
 end
 
 -- Not a turn, the width or height squeezes to nothing and back twice a loop
@@ -470,6 +528,7 @@ local PRESETS = {
             ---@return Translation[]
             build = function(group) return Create(group, 'Translation', 2) end,
             configure = ConfigureBounce,
+            move = BounceMove,
         },
         flip = {
             defaults = { Duration = 1, Smoothing = 'NONE' },
@@ -496,6 +555,7 @@ local PRESETS = {
             ---@return Translation[]
             build = function(group) return Create(group, 'Translation', 3) end,
             configure = ConfigureShake,
+            move = ShakeMove,
         },
         spin = {
             defaults = { Duration = 1, Smoothing = 'NONE' },
@@ -514,6 +574,7 @@ local PRESETS = {
             ---@param parts NorskenCore.AnimationStepParts
             ---@param slot NorskenCore.AnimationSlot
             configure = function(parts, slot) SetSteps(parts, SpiralLoop, false, slot) end,
+            move = SpiralMove,
         },
     },
     Finish = InOutPresets('Finish'),
@@ -548,6 +609,15 @@ function Core:GetAnimationSize(phase, preset)
         return nil, false
     end
     return def.size, def.uniform == true
+end
+
+---How a moving preset places its region partway through, nil for one that doesn't move
+---@param phase NorskenCore.AnimationPhase
+---@param preset string
+---@return (fun(p: number, slot: NorskenCore.AnimationSlot): number, number, number)?
+function Core:GetAnimationMove(phase, preset)
+    local def = PRESETS[phase][preset]
+    return def and def.move
 end
 
 ---The region's group for this phase and preset, set to the slot's values, nil for no preset

@@ -16,10 +16,12 @@ local pairs = pairs
 -- Tracks --
 
 ---A scaling phase run from Lua, as a native Scale shrinks each piece around its own centre
+---Or a moving one, as an inline texture in a text never follows a Translation
 ---@class NorskenCore.AnimationTrack
 ---@field region Region
 ---@field sized Frame
----@field size fun(p: number, slot: NorskenCore.AnimationSlot): number, number, number
+---@field size (fun(p: number, slot: NorskenCore.AnimationSlot): number, number, number)?
+---@field move (fun(p: number, slot: NorskenCore.AnimationSlot): number, number, number)?
 ---@field slot NorskenCore.AnimationSlot
 ---@field looping boolean
 ---@field uniform boolean scaled as a whole frame, else sized in pixel steps on each axis
@@ -31,6 +33,8 @@ local pairs = pairs
 ---@field lastWidth number? the pixels last set, nil until the first step
 ---@field lastHeight number?
 ---@field lastAlpha number?
+---@field lastX number? the offset in pixels last set
+---@field lastY number?
 ---@field width number the region's width in pixels as it started
 ---@field height number
 ---@field step fun(frame: Frame, delta: number)
@@ -49,7 +53,26 @@ end
 ---@param track NorskenCore.AnimationTrack
 ---@param p number
 local function Apply(track, p)
-    local width, height, alpha = track.size(p, track.slot)
+    if track.move then
+        local x, y, alpha = track.move(p, track.slot)
+        local mult = Pixel.GetMult()
+        -- Whole pixels keep 1px borders sharp
+        -- Most frames land on the last one, so only a change re-anchors
+        x, y = floor(x / mult + 0.5), floor(y / mult + 0.5)
+        if x == track.lastX and y == track.lastY and alpha == track.lastAlpha then return end
+
+        track.lastX, track.lastY, track.lastAlpha = x, y, alpha
+        local sized, region = track.sized, track.region
+        sized:SetPoint('TOPLEFT', region, 'TOPLEFT', x * mult, y * mult)
+        sized:SetPoint('BOTTOMRIGHT', region, 'BOTTOMRIGHT', x * mult, y * mult)
+        sized:SetAlpha(alpha)
+        return
+    end
+
+    local size = track.size
+    -- A track that doesn't move sizes, SetSettings gives it one or the other
+    ---@cast size -nil
+    local width, height, alpha = size(p, track.slot)
     -- As smooth as a native Scale but everything inside scales with it around the centre
     if track.uniform then
         track.sized:SetScale(width)
@@ -77,15 +100,21 @@ function TrackMixin:Play()
     self.height = floor(animator.restHeight / mult + 0.5)
     self.elapsed = 0
     self.lastWidth, self.lastHeight, self.lastAlpha = nil, nil, nil
+    self.lastX, self.lastY = nil, nil
     self.playing = true
     sized:ClearAllPoints()
+    sized:SetScript('OnUpdate', self.step)
+    if self.move then
+        Apply(self, 0)
+        return
+    end
+
     if self.uniform then
         sized:SetSize(animator.restWidth, animator.restHeight)
     end
     Apply(self, 0)
     -- The region sits on whole pixels, so sizes of the same evenness keep every edge on one
     sized:SetPoint('CENTER', region, 'CENTER')
-    sized:SetScript('OnUpdate', self.step)
 end
 
 -- Back to filling the region
@@ -99,7 +128,7 @@ function TrackMixin:Stop()
     sized:SetAllPoints(self.region)
     sized:SetScale(1)
     sized:SetAlpha(1)
-    if self.onResize then
+    if self.onResize and self.size then
         self.onResize(1, 1)
     end
 end
@@ -151,12 +180,13 @@ local PLAYERS = { Start = 'start', Main = 'main', Finish = 'finish' }
 ---@field region Region
 ---@field sized Frame? drawn inside the region, which scaling presets size instead of a native Scale
 ---@field onResize fun(scaleX: number, scaleY: number)? told each size a track gives, for what doesn't follow anchors
+---@field movesInLua boolean moving presets run as tracks re-anchoring sized
 ---@field shown boolean
 ---@field rest number the region's own alpha, which fades run to
 ---@field restWidth number the region's size as the subscriber gave it, 0 until SetRestSize
 ---@field restHeight number
 ---@field settings NorskenCore.AnimationSettings?
----@field tracks table<NorskenCore.AnimationPhase, NorskenCore.AnimationTrack> one per phase, made the first time it scales
+---@field tracks table<NorskenCore.AnimationPhase, NorskenCore.AnimationTrack> one per phase, made the first time it runs in Lua
 ---@field start NorskenCore.AnimationPlayer?
 ---@field main NorskenCore.AnimationPlayer?
 ---@field finish NorskenCore.AnimationPlayer?
@@ -213,9 +243,12 @@ function AnimatorMixin:SetSettings(settings)
     self.settings = settings
     for phase, key in pairs(PLAYERS) do
         local slot = settings[phase]
-        local size, uniform
+        local size, uniform, move
         if self.sized then
             size, uniform = Core:GetAnimationSize(phase, slot.Preset)
+            if self.movesInLua then
+                move = Core:GetAnimationMove(phase, slot.Preset)
+            end
         end
         local done ---@type fun()?
         if phase == 'Start' then
@@ -223,10 +256,11 @@ function AnimatorMixin:SetSettings(settings)
         elseif phase == 'Finish' then
             done = self.finishDone
         end
-        if size then
+        if size or move then
             local track = self.tracks[phase] or NewTrack(self)
             self.tracks[phase] = track
-            track.size, track.slot, track.looping, track.uniform = size, slot, phase == 'Main', uniform
+            track.size, track.move, track.uniform = size, move, uniform
+            track.slot, track.looping = slot, phase == 'Main'
             track.onFinished = done
             self[key] = track
         else
@@ -239,6 +273,18 @@ function AnimatorMixin:SetSettings(settings)
     end
     if self.shown and self.main then
         Play(self, 'Main')
+    end
+end
+
+---Play moving presets by re-anchoring sized from Lua, for a region whose texts hold inline
+---textures, which never follow a native Translation
+---@param on boolean
+function AnimatorMixin:SetMovesInLua(on)
+    if on == self.movesInLua then return end
+
+    self.movesInLua = on
+    if self.settings then
+        self:SetSettings(self.settings)
     end
 end
 
@@ -321,6 +367,7 @@ function Core:NewAnimator(region, sized, onResize)
         region = region,
         sized = sized,
         onResize = onResize,
+        movesInLua = false,
         shown = false,
         rest = 1,
         restWidth = 0,
