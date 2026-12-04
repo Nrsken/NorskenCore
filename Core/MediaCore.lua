@@ -37,10 +37,11 @@ Core.Media = {
     GUITextures = 'Interface\\AddOns\\NorskenCore\\Media\\GUITextures\\',
     Buttons = 'Interface\\AddOns\\NorskenCore\\Media\\Buttons\\',
     -- The white Norsken mark, tinted by whoever draws it
-    Logo = 'Interface\\AddOns\\NorskenCore\\Media\\Logo\\logocookingsPT1128x128OT.png',
+    Logo = 'Interface\\AddOns\\NorskenCore\\Media\\Logo\\NorskenLogo.png',
+    LogoBG = 'Interface\\AddOns\\NorskenCore\\Media\\Logo\\NorskenLogoBG.png',
     -- A top to bottom white fade, tinted by whoever draws it like the dispel highlight
     Gradient = 'Interface\\AddOns\\NorskenCore\\Media\\white_gradient.tga',
-    LogoGlow = 'Interface\\AddOns\\NorskenCore\\Media\\Logo\\logocookingsPT1128x128OT_glow.png',
+    LogoGlow = 'Interface\\AddOns\\NorskenCore\\Media\\Logo\\NorskenLogoGlow.png',
     FallbackFont = FALLBACK_FONT,
     FallbackSize = FALLBACK_SIZE,
     DefaultFont = DEFAULT_FONT_NAME,

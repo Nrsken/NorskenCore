@@ -257,11 +257,17 @@
 ---@field redirect? fun(id: any): boolean
 ---@field search? table[] entries searched like the config's but not listed
 
+---@class KajiGUIWindowLogo
+---@field layers table[] { texture, size, anchor, color, alpha, glow? } each
+---@field title string the start of the addon's name, centered over the version
+---@field titleAccent string the rest of it, in the accent
+---@field version string
+
 ---@class KajiGUIWindowOptions
 ---@field name? string global frame name
 ---@field size? number[] { width, height }
 ---@field minSize? number[] { minWidth, minHeight }
----@field logo? table { layers = { {texture,size,anchor,color,alpha}, ... }, version?: string, versionAnchor?: table }
+---@field logo? KajiGUIWindowLogo
 ---@field state? table { load: fun(): table?, save: fun(data: table) } addon-owned persistence
 ---@field defaultPage? string page id shown on first open
 ---@field onShow? fun()

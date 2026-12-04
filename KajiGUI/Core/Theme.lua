@@ -21,6 +21,7 @@ gui.RegisterCallback(frame, 'ThemeChanged', function()
 end)
 ]]
 
+local CopyTable = CopyTable
 local LibStub = LibStub
 local ipairs = ipairs
 local pairs = pairs
@@ -68,6 +69,7 @@ local DEFAULT_THEME = {
     mixed                   = STATUS_COLORS.mixed,
     -- Dimensions
     headerHeight            = 35,
+    windowHeaderHeight      = 38, -- Room for the logo beside the name over the version
     -- Band under the header, the search box, item list buttons and sub-tabs share its baseline
     barHeight               = 37,
     barInset                = 4,
@@ -424,10 +426,20 @@ end
 
 -- Instance --
 
-function InstanceMixin:_InitTheme()
+---@param defaultPreset string?
+function InstanceMixin:_InitTheme(defaultPreset)
+    self._defaultPreset = defaultPreset or BASELINE_PRESET
     self.theme = {} ---@type KajiTheme
     self._themeCallbacks = LibStub('CallbackHandler-1.0'):New(self)
     MergeInto(self.theme, DEFAULT_THEME)
+end
+
+---The addon's saved theme defaults, on its own default preset
+---@return KajiThemeStore
+function InstanceMixin:NewThemeStore()
+    local store = CopyTable(Core.ThemeDefaults)
+    store.selectedPreset = self._defaultPreset
+    return store
 end
 
 ---@return KajiTheme
@@ -440,7 +452,7 @@ function InstanceMixin:ResetTheme()
     local store = self:_Store()
     if store then
         store.mode = 'preset'
-        store.selectedPreset = BASELINE_PRESET
+        store.selectedPreset = self._defaultPreset
         store.customColors = {}
     end
     return self:ApplyTheme()
@@ -516,7 +528,7 @@ function InstanceMixin:_Store()
 end
 
 function InstanceMixin:_SelectedPreset(store)
-    return (store and store.selectedPreset) or BASELINE_PRESET
+    return (store and store.selectedPreset) or self._defaultPreset
 end
 
 -- Resolves one color key for the active mode

@@ -27,6 +27,7 @@
 ---@field theme KajiTheme
 ---@field classColorProvider fun(): ColorMixin?
 ---@field _storeAccessor (fun(): table?)?
+---@field _defaultPreset string what a new or reset theme starts on
 ---@field _acquired table<table, string> widget -> its type, while in use
 ---@field _themeCallbacks CallbackHandler.Registry
 ---@field _pools table

@@ -1,11 +1,11 @@
 ## Interface: 120107
-## Title: |cffe677f9Norsken|r|cffb3b3b3Core Options|r
+## Title: |cffDEDEDENorsken|r|cffb3b3b3Core Options|r
 ## Notes: Settings parts the Norsken addons build their pages with. Stores no data.
 ## Category: |cffe51039Norsken|r |cffb3b3b3Addons|r
 ## Group: NorskenCore
 ## Version: @project-version@
 ## Author: Norsken
-## IconTexture: Interface\AddOns\NorskenCore\Media\Logo\LogoCore.png
+## IconTexture: Interface\AddOns\NorskenCore\Media\Logo\NorskenLogoBG.png
 ## LoadOnDemand: 1
 ## Dependencies: NorskenCore
 

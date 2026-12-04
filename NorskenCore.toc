@@ -1,12 +1,12 @@
 ## Interface: 120107
-## Title: |cffe677f9Norsken|r|cffb3b3b3Core|r
+## Title: |cffDEDEDENorsken|r|cffb3b3b3Core|r
 ## Notes: Shared code for the Norsken addons
 ## Category: |cffe51039Norsken|r |cffb3b3b3Addons|r
 ## Version: @project-version@
 ## Author: Norsken
 ## SavedVariables: NorskenCoreDB
 ## OptionalDeps: Ace3, LibSharedMedia-3.0
-## IconTexture: Interface\AddOns\NorskenCore\Media\Logo\LogoCore.png
+## IconTexture: Interface\AddOns\NorskenCore\Media\Logo\NorskenLogoBG.png
 ## X-Curse-Project-ID: 1787589
 ## X-Wago-ID: x61xB2N1
 

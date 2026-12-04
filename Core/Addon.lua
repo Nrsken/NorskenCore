@@ -42,9 +42,10 @@ local LDBIcon = LibStub('LibDBIcon-1.0')
 ---@param object table usually the addon's private table
 ---@param name string
 ---@param themeStore (fun(): table?)? the saved theme, none keeps Kaji's defaults
+---@param themePreset string? the preset a new or reset theme starts on, none keeps Kaji's
 ---@param ... string AceAddon mixins
 ---@return table object
-function Core:NewAddon(object, name, themeStore, ...)
+function Core:NewAddon(object, name, themeStore, themePreset, ...)
     -- AceAddon copies an existing metatable, so this one survives
     setmetatable(object, { __index = Core })
 
@@ -60,7 +61,7 @@ function Core:NewAddon(object, name, themeStore, ...)
 
     object.GUI = Core.Kaji:New(themeStore, function()
         return object:GetClassColor(object.MyClass)
-    end)
+    end, themePreset)
     object.Theme = object.GUI:GetTheme()
     object.Anchors = Core:NewAnchors(object)
     object.PreviewManager = Core:NewPreviewManager(object)
@@ -240,7 +241,7 @@ function Core:RegisterLauncher(db)
     local data = {
         type = 'launcher',
         text = self.name,
-        icon = Core.Media.Logo,
+        icon = Core.Media.LogoBG,
         iconR = accent[1],
         iconG = accent[2],
         iconB = accent[3],

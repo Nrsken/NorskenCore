@@ -78,7 +78,7 @@ local function CreatePanel(window)
     RestyleEdge()
     gui.RegisterCallback(frame, 'ThemeChanged', RestyleEdge)
 
-    local header = gui:CreateHeaderBar(frame)
+    local header = gui:CreateHeaderBar(frame, theme.headerHeight)
 
     local body = CreateFrame('Frame', nil, frame, 'BackdropTemplate')
     body:NCSetPoint('TOPLEFT', header, 'BOTTOMLEFT', 0, 0)

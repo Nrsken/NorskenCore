@@ -34,8 +34,9 @@ Kaji.premadeCards = {}
 ---Creates an addon's own GUI instance, its theme saved in what store returns
 ---@param store (fun(): table?)? nil keeps the default theme
 ---@param classColorProvider fun(): ColorMixin? the class color for class mode
+---@param defaultPreset string? nil starts on the baseline preset
 ---@return KajiGUIInstance
-function Kaji:New(store, classColorProvider)
+function Kaji:New(store, classColorProvider, defaultPreset)
     ---@type KajiGUIInstance
     local instance = Mixin({}, InstanceMixin)
     instance._storeAccessor = store
@@ -49,7 +50,7 @@ function Kaji:New(store, classColorProvider)
     overlay:EnableMouse(false)
     instance.overlay = overlay
 
-    instance:_InitTheme()
+    instance:_InitTheme(defaultPreset)
     instance:_InitPool()
 
     return instance

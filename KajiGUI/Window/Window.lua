@@ -34,9 +34,9 @@ local After = C_Timer.After
 local UITextureSliceMode = Enum.UITextureSliceMode
 
 local HEADER_SLOT = 24 -- A header button's height and its icon's default size
-local HEADER_GAP = 8 -- Between the drawn shapes of neighboring header buttons
+local HEADER_GAP = 8   -- Between the drawn shapes of neighboring header buttons
 local SOCIAL_ICON = 21 -- A footer button's height and its icon's default size
-local SOCIAL_LIFT = 2 -- How far a hovered footer icon rises
+local SOCIAL_LIFT = 2  -- How far a hovered footer icon rises
 
 -- Sized to look alike, solid shapes a little smaller and thin or round ones larger
 -- Width is the drawn shape's and xOffset centers the anchor's art
@@ -83,12 +83,13 @@ end
 
 ---A window's title bar across the top of the parent, repainted with the theme
 ---@param parent Frame
+---@param height number
 ---@return Frame|BackdropTemplate header
-function InstanceMixin:CreateHeaderBar(parent)
+function InstanceMixin:CreateHeaderBar(parent, height)
     local gui = self
     local theme = gui.theme
     local header = CreateFrame('Frame', nil, parent, 'BackdropTemplate')
-    header:NCSetHeight(theme.headerHeight)
+    header:NCSetHeight(height)
     header:NCSetPoint('TOPLEFT', parent, 'TOPLEFT', 0, 0)
     header:NCSetPoint('TOPRIGHT', parent, 'TOPRIGHT', 0, 0)
     gui:SetBackdrop(header, { bg = 'bgMedium' })
@@ -112,12 +113,14 @@ function InstanceMixin:CreateHeaderBar(parent)
     return header
 end
 
+---@param window KajiGUIWindow
+---@param logoCfg KajiGUIWindowLogo?
 local function BuildHeader(window, logoCfg)
     local gui, theme, parent = window.gui, window.gui.theme, window.frame
-    local header = gui:CreateHeaderBar(parent)
+    local header = gui:CreateHeaderBar(parent, theme.windowHeaderHeight)
 
     local layerTex = {}
-    local container
+    local container, title, version
     if logoCfg then
         container = CreateFrame('Frame', nil, header)
         container:NCSetSize(180, 32)
@@ -133,23 +136,26 @@ local function BuildHeader(window, logoCfg)
             layer._tex = t
             layer._paintGlow = gui:AddIconGlow(container, t, layer.size, layer.size, layer.glow)
         end
-    end
 
-    local version
-    if logoCfg and logoCfg.version then
+        -- The addon's name over its version, centered on the header
+        title = header:CreateFontString(nil, 'OVERLAY')
+        title:NCSetPoint('BOTTOMLEFT', header, 'LEFT', 50, -3)
+        gui:ApplyFont(title, 'large')
+        title:SetJustifyH("LEFT")
+
         version = header:CreateFontString(nil, 'OVERLAY')
-        version:NCSetPoint(ParseAnchor(logoCfg.versionAnchor, header, layerTex))
+        version:NCSetPoint('TOPLEFT', header, 'LEFT', 50, -3)
         gui:ApplyFont(version, 'small')
-        version:SetShadowColor(0, 0, 0, 0)
         version:SetText(logoCfg.version)
+        version:SetJustifyH("LEFT")
     end
 
     local function Restyle()
-        if version then
-            local muted = theme.textMuted
-            version:SetTextColor(muted[1], muted[2], muted[3], 1)
-        end
         if logoCfg then
+            local primary, muted = theme.textPrimary, theme.textMuted
+            title:SetTextColor(primary[1], primary[2], primary[3], 1)
+            title:SetText(logoCfg.title .. gui:AccentText(logoCfg.titleAccent))
+            version:SetTextColor(muted[1], muted[2], muted[3], 1)
             for _, layer in ipairs(logoCfg.layers or {}) do
                 if layer._tex then
                     local c = theme[layer.color] or theme.textSecondary
@@ -159,7 +165,7 @@ local function BuildHeader(window, logoCfg)
             end
         end
     end
-    -- The logo and version, so a header without a logo has nothing to repaint
+    -- The logo and texts, so a header without a logo has nothing to repaint
     if container then
         Restyle()
         gui.RegisterCallback(container, 'ThemeChanged', Restyle)
@@ -418,7 +424,7 @@ function WindowMixin:SetSidebar(config, opts)
 
     -- Inset the content to the right of the sidebar column
     self.contentContainer:ClearAllPoints()
-    self.contentContainer:NCSetPoint('TOPLEFT', frame, 'TOPLEFT', theme.sidebarWidth, -theme.headerHeight)
+    self.contentContainer:NCSetPoint('TOPLEFT', frame, 'TOPLEFT', theme.sidebarWidth, -theme.windowHeaderHeight)
     self.contentContainer:NCSetPoint('BOTTOMRIGHT', frame, 'BOTTOMRIGHT', 0, theme.footerHeight)
 
     -- The search tops the sidebar's panel with the list under it
@@ -455,7 +461,7 @@ function WindowMixin:SetSidebar(config, opts)
             self:SavePosition()
         end,
     })
-    sidebar.frame:NCSetPoint('TOPLEFT', frame, 'TOPLEFT', 0, -theme.headerHeight)
+    sidebar.frame:NCSetPoint('TOPLEFT', frame, 'TOPLEFT', 0, -theme.windowHeaderHeight)
     sidebar.frame:NCSetPoint('BOTTOMLEFT', frame, 'BOTTOMLEFT', 0, theme.footerHeight)
     sidebar.frame:NCSetWidth(theme.sidebarWidth)
     self.sidebar = sidebar
@@ -724,7 +730,7 @@ function InstanceMixin:CreateGUIWindow(opts)
     window._currentId = opts.defaultPage
     window._minW, window._minH = minW, minH
     window._defW, window._defH = w, h
-    window._headerCursor = 0 -- Running right edge for header buttons
+    window._headerCursor = 0                   -- Running right edge for header buttons
     window._footerCursor = theme.paddingMedium -- Running left edge for footer socials
 
     gui.RegisterCallback(frame, 'ThemeChanged', function() Kaji.RefreshBackdrop(frame) end)
@@ -733,7 +739,7 @@ function InstanceMixin:CreateGUIWindow(opts)
 
     -- Content fills the area between header and footer. SetSidebar insets the left edge later
     local container = CreateFrame('Frame', nil, frame)
-    container:NCSetPoint('TOPLEFT', frame, 'TOPLEFT', 0, -theme.headerHeight)
+    container:NCSetPoint('TOPLEFT', frame, 'TOPLEFT', 0, -theme.windowHeaderHeight)
     container:NCSetPoint('BOTTOMRIGHT', frame, 'BOTTOMRIGHT', 0, theme.footerHeight)
     window.contentContainer = container
     window.content = gui:CreateContentHost(container, {})
