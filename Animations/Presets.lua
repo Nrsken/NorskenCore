@@ -11,6 +11,7 @@ local ipairs = ipairs
 local abs = math.abs
 local cos = math.cos
 local max = math.max
+local min = math.min
 local sin = math.sin
 local pairs = pairs
 local PI = math.pi
@@ -186,12 +187,23 @@ local function SpiralIn(p)
     return (1 - p) * cos(angle), (1 - p) * sin(angle)
 end
 
--- Spokes of a star, shrinking in to the resting spot
+---@param spoke number
+---@return number, number
+local function StarPoint(spoke)
+    local reach = 1 - spoke / STAR_SPOKES
+    local angle = spoke * 0.8 * PI
+    return reach * cos(angle), reach * sin(angle)
+end
+
+-- Straight lines between the star's points, shrinking in to the resting spot
 ---@param p number
 ---@return number, number
 local function StarIn(p)
-    local angle = floor(p * STAR_SPOKES + 0.5) * 0.8 * PI
-    return (1 - p) * cos(angle), (1 - p) * sin(angle)
+    local spoke = min(floor(p * STAR_SPOKES), STAR_SPOKES - 1)
+    local along = p * STAR_SPOKES - spoke
+    local fromX, fromY = StarPoint(spoke)
+    local toX, toY = StarPoint(spoke + 1)
+    return Lerp(fromX, toX, along), Lerp(fromY, toY, along)
 end
 
 -- A loop that ends where it began
