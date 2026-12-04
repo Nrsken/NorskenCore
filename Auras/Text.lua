@@ -14,6 +14,7 @@ local BindingProperty = Enum.DurationTextBindingProperty
 Core.LITERAL_PERCENT = '\001'              -- A typed %%, until the text's kind decides how a percent sign is written
 Core.CASTER_PATTERN = '%%%d*%.?casterName' -- %casterName or %2.casterName, see ApplyAuraLook
 Core.UNIT_NAME_PATTERN = '%%unitName'      -- The unit an event trigger fired for, formatted as %casterName
+Core.TRIGGER_TOKEN_PATTERN = '%%(%d+)%.'   -- The trigger any %N. token reads, %2.p to %2.casterName
 
 local UNIT_NAME_PATTERN = Core.UNIT_NAME_PATTERN
 local LITERAL_PERCENT = Core.LITERAL_PERCENT

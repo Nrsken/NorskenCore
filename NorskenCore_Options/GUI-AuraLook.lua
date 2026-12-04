@@ -12,14 +12,19 @@ local ANCHOR_POINTS = Core.AnchorOptions
 local UNIT_NAME_PATTERN = Core.UNIT_NAME_PATTERN
 local RaidMarkerTexture = Core.RaidMarkerTexture
 local CASTER_PATTERN = Core.CASTER_PATTERN
+local TRIGGER_TOKEN_PATTERN = Core.TRIGGER_TOKEN_PATTERN
 
-local tinsert, tremove = table.insert, table.remove
-local strfind, strmatch = string.find, string.match
-local pairs, ipairs = pairs, ipairs
+local strmatch = string.match
 local format = string.format
+local gmatch = string.gmatch
+local tinsert = table.insert
+local tremove = table.remove
 local CopyTable = CopyTable
+local strfind = string.find
 local tonumber = tonumber
 local floor = math.floor
+local ipairs = ipairs
+local pairs = pairs
 local type = type
 
 local HEADING_HEIGHT = 26
@@ -614,6 +619,54 @@ local function Reads(text, triggers, isValue)
     return readsTime, readsValue, readsPower, readsCount, source
 end
 
+-- What a text can't show, for its marker and its sub element's header
+---@param text string
+---@param display table the first display the text is on
+---@param isValue (fun(trigger: table): boolean)?
+---@param dropped string? see AuraLookTextContext
+---@return string[] notes
+---@return string level
+local function TextNotes(text, display, isValue, dropped)
+    local triggers = display.Triggers
+    local readsTime, _, _, readsCount, source = Reads(text, triggers, isValue)
+    local sourceTrigger = source and triggers[source]
+    local notes, level = {}, 'info'
+    -- A time's binding has no slot for a count, but a Power or Stat value text mixes them fine
+    if readsTime and readsCount then
+        notes[#notes + 1] = L["%s is dropped here: a time and a charge count can't share one text. Add a second text for it."]
+        level = 'warning'
+    end
+
+    -- Any %N. token counts, %2.n and %2.casterName as much as %2.p
+    local groupTrigger = not triggers[1] and display.Trigger
+    local count = groupTrigger and Core:CountTriggerBranches(groupTrigger) or #triggers
+    local missing
+    if triggers[1] or groupTrigger then
+        for token in gmatch(text, TRIGGER_TOKEN_PATTERN) do
+            local n = tonumber(token)
+            if not missing and (n < 1 or n > count) then
+                missing = n
+            end
+        end
+    end
+
+    -- An aura group text naming a trigger shows only on that trigger's buttons
+    local named = groupTrigger and tonumber(strmatch(text, TRIGGER_TOKEN_PATTERN))
+    if missing then
+        notes[#notes + 1] = format(L["There's no Trigger %d, so this text stays empty."], missing)
+        level = 'warning'
+    elseif named then
+        notes[#notes + 1] = format(L["Only shows on Trigger %d's auras."], named)
+    elseif sourceTrigger and (sourceTrigger.Type == 'aura' or sourceTrigger.Type == 'auraoverlay') then
+        notes[#notes + 1] = format(L['Only shows on the Trigger %d overlay.'], source)
+    end
+    if dropped then
+        notes[#notes + 1] = DROPPED_NOTES[dropped]
+        level = 'warning'
+    end
+    return notes, level
+end
+
 -- Text codes --
 
 local CHIP_HEIGHT = 24
@@ -745,30 +798,9 @@ function AuraLook.TextRows(card, page, element, set, mixed, key, ctx)
     page:SetCondition(fixedWidth, function() return element.WidthMode == 'fixed' or mixed({ 'WidthMode' }) end)
 
     local triggers = displays[1].Triggers
-    local readsTime, readsValue, readsPower, readsCount, source = Reads(element.Text, triggers, ctx.isValue)
-
-    -- what the text can't show goes on its marker; a missing trigger or a dropped %s warns
-    local sourceTrigger = source and triggers[source]
-    local notes, level = {}, 'info'
-    if readsTime and readsCount then -- a time's binding has no slot for a count; a Power or Stat value text mixes them fine
-        notes[#notes + 1] = L["%s is dropped here: a time and a charge count can't share one text. Add a second text for it."]
-        level = 'warning'
-    end
-    -- an aura group text naming a trigger shows only on that trigger's buttons
+    local readsTime, readsValue, readsPower, readsCount = Reads(element.Text, triggers, ctx.isValue)
     local groupTrigger = not triggers[1] and displays[1].Trigger
-    local named = groupTrigger and tonumber(strmatch(element.Text, '%%(%d+)%.'))
-    if source and not sourceTrigger and triggers[1] or named and named > #Core:GetTriggerBranches(groupTrigger) then
-        notes[#notes + 1] = format(L["There's no Trigger %d, so this text stays empty."], named or source)
-        level = 'warning'
-    elseif named then
-        notes[#notes + 1] = format(L["Only shows on Trigger %d's auras."], named)
-    elseif sourceTrigger and (sourceTrigger.Type == 'aura' or sourceTrigger.Type == 'auraoverlay') then
-        notes[#notes + 1] = format(L['Only shows on the Trigger %d overlay.'], source)
-    end
-    if ctx.dropped then
-        notes[#notes + 1] = DROPPED_NOTES[ctx.dropped]
-        level = 'warning'
-    end
+    local notes, level = TextNotes(element.Text, displays[1], ctx.isValue, ctx.dropped)
 
     local textRow = card:Row(ROW_HEIGHT)
     if not main then
@@ -1493,9 +1525,14 @@ function AuraLook.SubElements(card, page, displays, apply, opts)
 
         local above, below = Adjacent(index - 1, false), Adjacent(index, true)
         local slot = dropped and dropped[element] or nil
+        local notice
+        if element.type == 'text' then
+            local notes, level = TextNotes(element.Text, first, opts.isValue, slot)
+            notice = level == 'warning' and { text = notes } or nil
+        end
         local expanded = Section(card, key, title, {
-            -- seen without opening the section
-            notice = slot and { text = DROPPED_NOTES[slot] } or nil,
+            -- Seen without opening the section
+            notice = notice,
             onMoveUp = above and function() overlays.move(above, 1) end or index > 1 and function()
                 Each(function(list, display)
                     list[index], list[index - 1] = list[index - 1], list[index]
