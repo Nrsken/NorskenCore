@@ -466,15 +466,16 @@ local function SetGridPoint(object, point, relativeTo, relativePoint, offsetX, o
 end
 
 -- Places a region again where its last NCSetGridPoint put it, for after it resized
--- Does nothing while its size is the one it was placed at
+-- Does nothing while its size is the one it was placed at, unless given a new relativeTo
 ---@param object Frame|Texture|FontString|MaskTexture
-local function RefreshGridPoint(object)
+---@param relativeTo Frame? hang it off this frame instead, at the same points and offsets
+local function RefreshGridPoint(object, relativeTo)
     local parent = parentOf[object]
     local spot = parent and children[parent] and children[parent][object]
     if not spot then return end
 
     local width, height = Core:SafeValue(object:GetWidth()), Core:SafeValue(object:GetHeight())
-    if width and width == spot.width and height == spot.height then return end
+    if not relativeTo and width and width == spot.width and height == spot.height then return end
 
     local movable, moved = StillPlaced(object, parent, spot)
     if moved then
@@ -482,7 +483,7 @@ local function RefreshGridPoint(object)
     end
     if not movable then return end
 
-    SetGridPoint(object, spot.point, parent, spot.relativePoint, spot.x, spot.y)
+    SetGridPoint(object, spot.point, relativeTo or parent, spot.relativePoint, spot.x, spot.y)
 end
 
 -- Exports --

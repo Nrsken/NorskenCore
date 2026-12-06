@@ -18,9 +18,10 @@ Points and offsets go in db.Position when it has one
 
 page:PremadeCard('PositionCard', {
     title = L['Position'],
-    db = db, -- Reads anchorFrameType, ParentFrame, AnchorFrom, AnchorTo, XOffset, YOffset and Strata
+    db = db, -- Reads anchorFrameType, ParentFrame, anchorFrameParent, the points, offsets and Strata
     onChangeCallback = Apply,
     showAnchorFrameType = true,
+    showParentToAnchor = true, -- False for a secure frame, which mustn't change parent
     showStrata = false,
     disableAnchorFrom = false,
     sliderRange = { -2000, 2000 },
@@ -46,6 +47,7 @@ Kaji.premadeCards.PositionCard = {
         local defaults = config.defaults or {}
         local onChange = config.onChangeCallback
         local showAnchorFrameType = config.showAnchorFrameType ~= false
+        local showParentToAnchor = config.showParentToAnchor ~= false
         local showStrata = config.showStrata == true
         local sliderRange = config.sliderRange or { -2000, 2000 }
         local disableAnchorFrom = config.disableAnchorFrom == true
@@ -56,7 +58,7 @@ Kaji.premadeCards.PositionCard = {
         local xOffsetKey = dbKeys.xOffset or 'XOffset'
         local yOffsetKey = dbKeys.yOffset or 'YOffset'
         -- These stay on db itself when the points and offsets live in db.Position
-        local rootKeys = { anchorFrameType = true, ParentFrame = true, Strata = true }
+        local rootKeys = { anchorFrameType = true, ParentFrame = true, anchorFrameParent = true, Strata = true }
 
         local function getValue(key, default)
             local position = db.Position
@@ -136,6 +138,14 @@ Kaji.premadeCards.PositionCard = {
                         end, getValue('ParentFrame', ''))
                     end,
                 })
+
+                if showParentToAnchor then
+                    card:Row(theme.rowHeight):Checkbox(L['Set Parent to Anchor'], {
+                        value = getValue('anchorFrameParent', false),
+                        tooltip = L['Hides and fades along with the frame it is anchored to'],
+                        callback = function(checked) setValue('anchorFrameParent', checked) end,
+                    })
+                end
             end
         end
 

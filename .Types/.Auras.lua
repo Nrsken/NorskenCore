@@ -17,6 +17,7 @@
 ---@field Position NorskenCore.Position
 ---@field anchorFrameType string? 'SELECTFRAME' anchors to ParentFrame, anything else to UIParent
 ---@field ParentFrame string? a frame's global name, set wherever anchorFrameType can be 'SELECTFRAME'
+---@field anchorFrameParent boolean? on 'SELECTFRAME' it also takes ParentFrame as its parent
 ---@field Strata string? nil places at MEDIUM
 
 -- What CreateAuraContainer and a display's SetLayout take

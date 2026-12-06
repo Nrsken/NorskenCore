@@ -73,7 +73,7 @@ function EditBox:SetFontJustify(source, parent, offsetX, offsetY, skip, bound, f
 ---@field NCSetPoint fun(self: Frame, point: string, arg2?: any, arg3?: any, arg4?: any, arg5?: any, ...) SetPoint with numeric offsets snapped to the pixel grid
 ---@field NCSetInside fun(self: Frame, anchor?: table, xOffset?: number, yOffset?: number, anchor2?: table) Anchor inset to a frame's corners (defaults 1px)
 ---@field NCSetGridPoint fun(self: Frame, point: string, relativeTo?: Frame|string, relativePoint?: string, offsetX?: number, offsetY?: number) SetPoint but snaps the resulting edges onto the pixel grid (for anchoring to off-grid frames)
----@field NCRefreshGridPoint fun(self: Frame) places it again where its last NCSetGridPoint put it, for after it resized
+---@field NCRefreshGridPoint fun(self: Frame, relativeTo?: Frame) places it again where its last NCSetGridPoint put it, after a resize or onto relativeTo
 ---@field NCDisablePixelSnap fun(self: Frame) Disable Blizzard's grid snapping / texel bias on this object
 ---@field NCAddBorders fun(self: Frame, inset: number?, keepPixelSnap: boolean?) Four 1px OVERLAY edges, inset from the frame's edges (default 0); does nothing on a frame that has them
 ---@field SetBorderLayer fun(self: Frame, layer: string, sublevel?: number) Set the draw layer of all 4 edges (e.g. 'ARTWORK', 'OVERLAY')
@@ -198,14 +198,19 @@ function Frame:NCHasBackdrop() end
 ---@param ... string? optional child keys to traverse first, e.g. 'Inset'
 function Frame:NCBanish(...) end
 
+---Take the frame onto its picked frame as parent or back off it, as its settings ask
+---@param Config NorskenCore.PositionedSettings
+---@param home? Frame its parent while not on its picked frame, nil for the one it had before
+---@return Frame? picked nil while not on a picked frame or before that frame exists
+function Frame:NCParentToAnchor(Config, home) end
+
 ---Position the frame from a config table.
 ---
 ---[Documentation](https://github.com/Nrsken/NorskenUI/blob/PTR/Docs/API.md#ncapplyposition)
 ---@param Config NorskenCore.PositionedSettings
----@param setParent? boolean also reparent
 ---@param extraX? number added to the saved offset, not stored
 ---@param extraY? number
-function Frame:NCApplyPosition(Config, setParent, extraX, extraY) end
+function Frame:NCApplyPosition(Config, extraX, extraY) end
 
 ---Walk child FontStrings and apply a font style.
 ---
@@ -230,7 +235,7 @@ function Frame:NCStyleChildFontStrings(source, getSize, outline, shadow, skip, s
 ---@field NCSetPoint fun(self: Button, point: string, arg2?: any, arg3?: any, arg4?: any, arg5?: any, ...) SetPoint with numeric offsets snapped to the pixel grid
 ---@field NCSetInside fun(self: Button, anchor?: table, xOffset?: number, yOffset?: number, anchor2?: table) Anchor inset to a frame's corners (defaults 1px)
 ---@field NCSetGridPoint fun(self: Button, point: string, relativeTo?: Frame|string, relativePoint?: string, offsetX?: number, offsetY?: number) SetPoint but snaps the resulting edges onto the pixel grid (for anchoring to off-grid frames)
----@field NCRefreshGridPoint fun(self: Button) places it again where its last NCSetGridPoint put it, for after it resized
+---@field NCRefreshGridPoint fun(self: Button, relativeTo?: Frame) places it again where its last NCSetGridPoint put it, after a resize or onto relativeTo
 ---@field NCDisablePixelSnap fun(self: Button) Disable Blizzard's grid snapping / texel bias on this object
 ---@field NCStyleButton fun(self: Button, style: NorskenCore.ButtonStyle, noHover?: boolean, noPushed?: boolean, noChecked?: boolean) Hover, pushed and checked looks in the button's own state slots
 ---@field NCAddBorders fun(self: Button, inset: number?, keepPixelSnap: boolean?) Four 1px OVERLAY edges, inset from the frame's edges (default 0); does nothing on a frame that has them
@@ -269,14 +274,19 @@ function Button:NCHasBackdrop() end
 ---@param ... string? optional child keys to traverse first, e.g. 'Inset'
 function Button:NCBanish(...) end
 
+---Take the frame onto its picked frame as parent or back off it, as its settings ask
+---@param Config NorskenCore.PositionedSettings
+---@param home? Frame its parent while not on its picked frame, nil for the one it had before
+---@return Frame? picked nil while not on a picked frame or before that frame exists
+function Button:NCParentToAnchor(Config, home) end
+
 ---Position the frame from a config table.
 ---
 ---[Documentation](https://github.com/Nrsken/NorskenUI/blob/PTR/Docs/API.md#ncapplyposition)
 ---@param Config NorskenCore.PositionedSettings
----@param setParent? boolean also reparent
 ---@param extraX? number added to the saved offset, not stored
 ---@param extraY? number
-function Button:NCApplyPosition(Config, setParent, extraX, extraY) end
+function Button:NCApplyPosition(Config, extraX, extraY) end
 
 ---@class StatusBar ---@diagnostic disable-line: class-shadows-builtin
 ---@field SetBackgroundColor fun(self: StatusBar, r: number, g: number, b: number, a: number?)
@@ -290,7 +300,7 @@ function Button:NCApplyPosition(Config, setParent, extraX, extraY) end
 ---@field NCSetPoint fun(self: StatusBar, point: string, arg2?: any, arg3?: any, arg4?: any, arg5?: any, ...) SetPoint with numeric offsets snapped to the pixel grid
 ---@field NCSetInside fun(self: StatusBar, anchor?: table, xOffset?: number, yOffset?: number, anchor2?: table) Anchor inset to a frame's corners (defaults 1px)
 ---@field NCSetGridPoint fun(self: StatusBar, point: string, relativeTo?: Frame|string, relativePoint?: string, offsetX?: number, offsetY?: number) SetPoint but snaps the resulting edges onto the pixel grid (for anchoring to off-grid frames)
----@field NCRefreshGridPoint fun(self: StatusBar) places it again where its last NCSetGridPoint put it, for after it resized
+---@field NCRefreshGridPoint fun(self: StatusBar, relativeTo?: Frame) places it again where its last NCSetGridPoint put it, after a resize or onto relativeTo
 ---@field NCDisablePixelSnap fun(self: StatusBar) Disable Blizzard's grid snapping / texel bias on this object
 ---@field NCAddBorders fun(self: StatusBar, inset: number?, keepPixelSnap: boolean?) Four 1px OVERLAY edges, inset from the frame's edges (default 0); does nothing on a frame that has them
 ---@field SetBorderLayer fun(self: StatusBar, layer: string, sublevel?: number) Set the draw layer of all 4 edges (e.g. 'ARTWORK', 'OVERLAY')
@@ -327,14 +337,19 @@ function StatusBar:NCHasBackdrop() end
 ---@param ... string? optional child keys to traverse first, e.g. 'Inset'
 function StatusBar:NCBanish(...) end
 
+---Take the frame onto its picked frame as parent or back off it, as its settings ask
+---@param Config NorskenCore.PositionedSettings
+---@param home? Frame its parent while not on its picked frame, nil for the one it had before
+---@return Frame? picked nil while not on a picked frame or before that frame exists
+function StatusBar:NCParentToAnchor(Config, home) end
+
 ---Position the frame from a config table.
 ---
 ---[Documentation](https://github.com/Nrsken/NorskenUI/blob/PTR/Docs/API.md#ncapplyposition)
 ---@param Config NorskenCore.PositionedSettings
----@param setParent? boolean also reparent
 ---@param extraX? number added to the saved offset, not stored
 ---@param extraY? number
-function StatusBar:NCApplyPosition(Config, setParent, extraX, extraY) end
+function StatusBar:NCApplyPosition(Config, extraX, extraY) end
 
 ---@class Texture ---@diagnostic disable-line: class-shadows-builtin
 ---@field NCSetSize fun(self: Texture, width: number, height?: number, ...) Pixel-snapped SetSize (falls back to width for height)
@@ -343,7 +358,7 @@ function StatusBar:NCApplyPosition(Config, setParent, extraX, extraY) end
 ---@field NCSetPoint fun(self: Texture, point: string, arg2?: any, arg3?: any, arg4?: any, arg5?: any, ...) SetPoint with numeric offsets snapped to the pixel grid
 ---@field NCSetInside fun(self: Texture, anchor?: table, xOffset?: number, yOffset?: number, anchor2?: table) Anchor inset to a frame's corners (defaults 1px)
 ---@field NCSetGridPoint fun(self: Texture, point: string, relativeTo?: Frame|string, relativePoint?: string, offsetX?: number, offsetY?: number) SetPoint but snaps the resulting edges onto the pixel grid (for anchoring to off-grid frames)
----@field NCRefreshGridPoint fun(self: Texture) places it again where its last NCSetGridPoint put it, for after it resized
+---@field NCRefreshGridPoint fun(self: Texture, relativeTo?: Frame) places it again where its last NCSetGridPoint put it, after a resize or onto relativeTo
 ---@field NCDisablePixelSnap fun(self: Texture) Disable Blizzard's grid snapping / texel bias on this texture
 ---@field NCSetZoom fun(self: Texture, zoom?: number) Apply a zoom crop via SetTexCoord (uses NRSKNUI.GlobalZoom when omitted)
 ---@field NCStripTextures fun(self: Texture, mode?: string, arg?: string|string[]) Strip this texture (clear, or per `mode`). Same modes as the frame version.
@@ -370,7 +385,7 @@ function Texture:NCSetZoom(zoom) end
 ---@field NCSetPoint fun(self: MaskTexture, point: string, arg2?: any, arg3?: any, arg4?: any, arg5?: any, ...) SetPoint with numeric offsets snapped to the pixel grid
 ---@field NCSetInside fun(self: MaskTexture, anchor?: table, xOffset?: number, yOffset?: number, anchor2?: table) Anchor inset to a frame's corners (defaults 1px)
 ---@field NCSetGridPoint fun(self: MaskTexture, point: string, relativeTo?: Frame|string, relativePoint?: string, offsetX?: number, offsetY?: number) SetPoint but snaps the resulting edges onto the pixel grid (for anchoring to off-grid frames)
----@field NCRefreshGridPoint fun(self: MaskTexture) places it again where its last NCSetGridPoint put it, for after it resized
+---@field NCRefreshGridPoint fun(self: MaskTexture, relativeTo?: Frame) places it again where its last NCSetGridPoint put it, after a resize or onto relativeTo
 ---@field NCDisablePixelSnap fun(self: MaskTexture) Disable Blizzard's grid snapping / texel bias on this mask
 local MaskTexture
 
@@ -387,7 +402,7 @@ local Line
 ---@field NCSetPoint fun(self: FontString, point: string, arg2?: any, arg3?: any, arg4?: any, arg5?: any, ...) SetPoint with numeric offsets snapped to the pixel grid
 ---@field NCSetInside fun(self: FontString, anchor?: table, xOffset?: number, yOffset?: number, anchor2?: table) Anchor inset to a frame's corners (defaults 1px)
 ---@field NCSetGridPoint fun(self: FontString, point: string, relativeTo?: Frame|string, relativePoint?: string, offsetX?: number, offsetY?: number) SetPoint but snaps the resulting edges onto the pixel grid (for anchoring to off-grid frames)
----@field NCRefreshGridPoint fun(self: FontString) places it again where its last NCSetGridPoint put it, for after it resized
+---@field NCRefreshGridPoint fun(self: FontString, relativeTo?: Frame) places it again where its last NCSetGridPoint put it, after a resize or onto relativeTo
 ---@field NCDisablePixelSnap fun(self: FontString) Disable Blizzard's grid snapping / texel bias on this object
 local FontString
 

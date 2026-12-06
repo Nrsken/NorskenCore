@@ -19,7 +19,6 @@ local error = error
 local Mixin = Mixin
 local pairs = pairs
 local type = type
-local _G = _G
 
 local GROW_POINTS = {
     DOWN = { CENTER = 'TOP', LEFT = 'TOPLEFT', RIGHT = 'TOPRIGHT', },
@@ -614,12 +613,7 @@ end
 ---@param extraY? number
 function GroupMixin:UpdateGroupPosition(source, grow, extraX, extraY)
     local posConfig = source.Position
-
-    -- A picked frame that doesn't exist yet leaves the group on UIParent
-    local parent = UIParent
-    if source.anchorFrameType == 'SELECTFRAME' and source.ParentFrame then
-        parent = _G[source.ParentFrame] or UIParent
-    end
+    local parent = self:NCParentToAnchor(source) or UIParent
 
     local point = posConfig.SelfPoint or self:GetResolvedAnchor(grow)
     local x, y = posConfig.XOffset + (extraX or 0), posConfig.YOffset + (extraY or 0)
