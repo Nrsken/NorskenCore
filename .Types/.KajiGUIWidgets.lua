@@ -69,6 +69,7 @@
 ---@field selected? boolean latch the button; selectionStyle decides how that reads
 ---@field selectionStyle? "fill"|"text"|"both" latched look, text suits skinned Blizzard frames
 ---@field bare? boolean no fill and no edge, the image alone, tinted with the accent on hover
+---@field neutral? boolean the label rests in textPrimary and takes the accent on hover
 ---@field fontSize? "small"|"normal"|"medium"|"large"|number label font size, "normal" by default
 
 -- Checkbox --

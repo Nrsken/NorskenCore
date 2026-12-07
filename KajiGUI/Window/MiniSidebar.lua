@@ -37,6 +37,7 @@ local ROW_STEP = 8 -- A head's rows step in to its text, so their bar sits under
 local STEPPED_TEXT = 12 -- Those rows' text from their bar
 local CHEVRON_SIZE = 10
 local GLYPH_SIZE = 10 -- An action row's +
+local MARK_SIZE = 12
 local HOVER_FADE = 0.15 -- As long as the rows' selection fade
 local ICON_SIZE = 22
 local DRAG_SOURCE_ALPHA = 0.35
@@ -187,6 +188,13 @@ function InstanceMixin:CreateMiniSidebar(parent, opts)
         icon:SetTexCoord(theme.iconCrop, 1 - theme.iconCrop, theme.iconCrop, 1 - theme.iconCrop)
         icon:Hide()
         item.icon = icon
+
+        local mark = item:CreateTexture(nil, 'ARTWORK')
+        mark:NCSetSize(MARK_SIZE, MARK_SIZE)
+        mark:NCSetPoint('RIGHT', item, 'RIGHT', -theme.paddingMedium, 0)
+        mark:NCDisablePixelSnap()
+        mark:Hide()
+        item.mark = mark
 
         local label = item:CreateFontString(nil, 'OVERLAY')
         label:SetJustifyH('LEFT')
@@ -426,7 +434,16 @@ function InstanceMixin:CreateMiniSidebar(parent, opts)
             item.icon:Hide()
             item.label:NCSetPoint('LEFT', item, 'LEFT', inset, 0)
         end
-        item.label:NCSetPoint('RIGHT', item, 'RIGHT', -pad, 0)
+        local mark = data.mark
+        item.mark:SetShown(mark ~= nil)
+        if mark then
+            local color = theme[mark.color]
+            item.mark:SetTexture(mark.texture)
+            item.mark:SetVertexColor(color[1], color[2], color[3], 1)
+            item.label:NCSetPoint('RIGHT', item.mark, 'LEFT', -pad, 0)
+        else
+            item.label:NCSetPoint('RIGHT', item, 'RIGHT', -pad, 0)
+        end
 
         item.icon:SetDesaturated(data.disabled == true)
         item.icon:SetAlpha(data.disabled and theme.disabledAlpha or 1)
@@ -553,11 +570,14 @@ function InstanceMixin:CreateMiniSidebar(parent, opts)
                 afterRows = false
                 afterSection = data.type == 'header' and data.items and data.items[1] and data.key or nil
                 captionGroup = nil
-            else
+            elseif not data.hidden then
                 afterRows, afterSection = true, nil
             end
 
-            if data.type == 'header' then
+            -- Opened from elsewhere, so it can be selected but has no row
+            if data.hidden then
+                leaves[#leaves + 1] = data
+            elseif data.type == 'header' then
                 local header = Acquire(headerPool, CreateHeader)
                 ConfigureHeader(header, data)
                 layout[#layout + 1] = { frame = header, height = theme.navHeaderHeight + ITEM_SPACING }

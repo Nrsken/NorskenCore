@@ -17,10 +17,11 @@ local DEFLATE = Enum.CompressionMethod.Deflate
 -- Our export strings and Blizzard's Cooldown Manager layouts are CBOR, Deflate, then Base64
 
 ---@param data table
+---@param variant Enum.Base64Variant? Standard when nil, HidingBar's strings are StandardUrlSafe
 ---@return string? encoded nil when the data can't be packed
-function Core:EncodeTable(data)
+function Core:EncodeTable(data, variant)
     local ok, encoded = pcall(function()
-        return EncodeBase64(CompressString(SerializeCBOR(data), DEFLATE, OPTIMIZE_SIZE))
+        return EncodeBase64(CompressString(SerializeCBOR(data), DEFLATE, OPTIMIZE_SIZE), variant)
     end)
     if not ok then return nil end
 
@@ -28,11 +29,12 @@ function Core:EncodeTable(data)
 end
 
 ---@param text string without any prefix
+---@param variant Enum.Base64Variant? the one it was encoded with, Standard when nil
 ---@return table? data nil when the text isn't a packed table
-function Core:DecodeTable(text)
+function Core:DecodeTable(text, variant)
     -- Untrusted pasted text and these natives raise rather than return nil
     local ok, data = pcall(function()
-        local compressed = DecodeBase64(text)
+        local compressed = DecodeBase64(text, variant)
         local serialized = compressed and DecompressString(compressed, DEFLATE)
         return serialized and DeserializeCBOR(serialized)
     end)

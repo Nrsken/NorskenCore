@@ -34,7 +34,7 @@ Kaji.premadeCards = {}
 ---Creates an addon's own GUI instance, its theme saved in what store returns
 ---@param store (fun(): table?)? nil keeps the default theme
 ---@param classColorProvider fun(): ColorMixin? the class color for class mode
----@param defaultPreset string? nil starts on the baseline preset
+---@param defaultPreset (string|number[])? a preset or an accent the baseline takes on
 ---@return KajiGUIInstance
 function Kaji:New(store, classColorProvider, defaultPreset)
     ---@type KajiGUIInstance

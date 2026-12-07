@@ -202,6 +202,7 @@ local function BuildFooter(window)
     handle:NCSetSize(23, 23)
     handle:NCSetPoint('BOTTOMRIGHT', footer, 'BOTTOMRIGHT', -2, 2)
     handle:EnableMouse(true)
+    handle:SetShown(window._resizable)
 
     local htex = handle:CreateTexture(nil, 'OVERLAY')
     htex:SetAllPoints()
@@ -630,7 +631,7 @@ function WindowMixin:RestorePosition()
         self.frame:ClearAllPoints()
         self.frame:NCSetPoint(f.point or 'CENTER', UIParent, f.relativePoint or 'CENTER', f.xOffset or 0, f.yOffset or 50)
         -- Clamped so a size saved under an older layout never restores below today's minimum
-        if f.width and f.height then
+        if self._resizable and f.width and f.height then
             self.frame:NCSetSize(max(f.width, self._minW or 0), max(f.height, self._minH or 0))
         end
     end
@@ -703,7 +704,7 @@ function InstanceMixin:CreateGUIWindow(opts)
     frame:SetToplevel(true)
     frame:SetClampedToScreen(false)
     frame:SetMovable(true)
-    frame:SetResizable(true)
+    frame:SetResizable(opts.resizable ~= false)
     frame:SetResizeBounds(minW, minH)
     frame:EnableMouse(true)
     -- Border only, as the header, sidebar, footer and content each paint their own fill
@@ -728,6 +729,7 @@ function InstanceMixin:CreateGUIWindow(opts)
     window._onClose = opts.onClose
     window._onCombatDefer = opts.onCombatDefer
     window._currentId = opts.defaultPage
+    window._resizable = opts.resizable ~= false
     window._minW, window._minH = minW, minH
     window._defW, window._defH = w, h
     window._headerCursor = 0                   -- Running right edge for header buttons

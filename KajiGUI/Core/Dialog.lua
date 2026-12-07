@@ -25,14 +25,17 @@ local UIFrameFadeOut = UIFrameFadeOut
 local IsMetaKeyDown = IsMetaKeyDown
 local UIFrameFadeIn = UIFrameFadeIn
 local CreateFrame = CreateFrame
+local tinsert = table.insert
 local ReloadUI = ReloadUI
 local UIParent = UIParent
+local ipairs = ipairs
 local max = math.max
 
 local After = C_Timer.After
 
 local BUTTON_WIDTH = 100
 local BUTTON_HEIGHT = 26
+local BUTTON_GAP = 8
 local HEADER_HEIGHT = 28
 local EDITBOX_HEIGHT = 38
 local PADDING = 12
@@ -92,8 +95,7 @@ end
 
 -- Prompts --
 
-local function CalculateDialogSize(opts, textHeight)
-    local width = opts.width or 300
+local function CalculateDialogHeight(opts, textHeight)
     local height = HEADER_HEIGHT + PADDING
 
     if opts.editBox then
@@ -111,7 +113,7 @@ local function CalculateDialogSize(opts, textHeight)
         height = height + 4
     end
 
-    return width, height
+    return height
 end
 
 local function CreateHeaderTexture(gui, header, opts)
@@ -181,15 +183,17 @@ function InstanceMixin:Prompt(opts)
     end
 
     local theme = self.theme
-    local dialogWidth = opts.width or 280
-    local textWidth = dialogWidth - (PADDING * 2)
+    -- Wide enough for its row of buttons, three when there's an alternative
+    local buttonCount = opts.altText and 3 or 2
+    local width = max(opts.width or 300, buttonCount * (BUTTON_WIDTH + BUTTON_GAP) - BUTTON_GAP + PADDING * 2)
+    local textWidth = width - (PADDING * 2)
 
     local textHeight
     if not opts.editBox and opts.text then
         textHeight = MeasureTextHeight(self, opts.text, textWidth, 'normal')
     end
 
-    local width, height = CalculateDialogSize(opts, textHeight)
+    local height = CalculateDialogHeight(opts, textHeight)
     local dialog = CreateFrame('Frame', nil, UIParent, 'BackdropTemplate')
     dialog:NCSetSize(width, height)
     dialog:NCSetGridPoint('CENTER', UIParent, 'CENTER', 0, 350)
@@ -295,52 +299,35 @@ function InstanceMixin:Prompt(opts)
         buttonContainer:SetPoint('BOTTOMLEFT', dialog, 'BOTTOMLEFT', PADDING, PADDING)
         buttonContainer:SetPoint('BOTTOMRIGHT', dialog, 'BOTTOMRIGHT', -PADDING, PADDING)
 
-        local acceptBtn = self:CreateButton(buttonContainer, opts.acceptText or L['Accept'], {
-            width = BUTTON_WIDTH,
-            height = BUTTON_HEIGHT,
-            callback = function()
-                if opts.onAccept then
-                    if dialog.editBox then
-                        opts.onAccept(dialog.editBox:GetText())
-                    else
-                        opts.onAccept()
-                    end
-                end
-                CloseDialog()
+        local function Accept()
+            if not opts.onAccept then return end
+            if dialog.editBox then
+                opts.onAccept(dialog.editBox:GetText())
+            else
+                opts.onAccept()
             end
-        })
-        acceptBtn:SetPoint('RIGHT', buttonContainer, 'CENTER', -4, 0)
+        end
 
-        local cancelBtn = self:CreateButton(buttonContainer, opts.cancelText or L['Cancel'], {
-            width = BUTTON_WIDTH,
-            height = BUTTON_HEIGHT,
-            callback = function()
-                if opts.onCancel then
-                    opts.onCancel()
-                end
-                CloseDialog()
-            end
-        })
-        cancelBtn:SetPoint('LEFT', buttonContainer, 'CENTER', 4, 0)
-        cancelBtn.text:SetTextColor(theme.textPrimary[1], theme.textPrimary[2], theme.textPrimary[3], 1)
-
-        -- With three buttons the third takes the center and the other two step out beside it
+        -- Accept, the alternative and Cancel, centered as a group
+        local buttons = { { text = opts.acceptText or L['Accept'], onClick = Accept } }
         if opts.altText then
-            local altBtn = self:CreateButton(buttonContainer, opts.altText, {
+            tinsert(buttons, { text = opts.altText, onClick = opts.onAlt })
+        end
+        tinsert(buttons, { text = opts.cancelText or L['Cancel'], onClick = opts.onCancel, neutral = true })
+        for i, def in ipairs(buttons) do
+            local button = self:CreateButton(buttonContainer, def.text, {
                 width = BUTTON_WIDTH,
                 height = BUTTON_HEIGHT,
+                neutral = def.neutral,
                 callback = function()
-                    if opts.onAlt then
-                        opts.onAlt()
+                    if def.onClick then
+                        def.onClick()
                     end
                     CloseDialog()
-                end
+                end,
             })
-            altBtn:SetPoint('CENTER', buttonContainer, 'CENTER', 0, 0)
-            acceptBtn:ClearAllPoints()
-            acceptBtn:SetPoint('RIGHT', altBtn, 'LEFT', -8, 0)
-            cancelBtn:ClearAllPoints()
-            cancelBtn:SetPoint('LEFT', altBtn, 'RIGHT', 8, 0)
+            local x = (i - (#buttons + 1) / 2) * (BUTTON_WIDTH + BUTTON_GAP)
+            button:NCSetPoint('CENTER', buttonContainer, 'CENTER', x, 0)
         end
     end
 

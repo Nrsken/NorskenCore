@@ -42,7 +42,7 @@ local LDBIcon = LibStub('LibDBIcon-1.0')
 ---@param object table usually the addon's private table
 ---@param name string
 ---@param themeStore (fun(): table?)? the saved theme, none keeps Kaji's defaults
----@param themePreset string? the preset a new or reset theme starts on, none keeps Kaji's
+---@param themePreset (string|number[])? the default theme, a preset or an accent on Kaji's
 ---@param ... string AceAddon mixins
 ---@return table object
 function Core:NewAddon(object, name, themeStore, themePreset, ...)

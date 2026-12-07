@@ -29,6 +29,7 @@ row:Button(L['Apply'], {
     selected = false,
     selectionStyle = 'fill', -- 'fill', 'text' or 'both'
     bare = false, -- No fill or edge, the image alone
+    neutral = false, -- The label rests plain and takes the accent on hover, for Cancel
     fontSize = 'normal', -- 'small', 'normal', 'medium', 'large' or a number
 })
 
@@ -146,6 +147,9 @@ end
 ---The accent marks the latch, the fill style keeps it as its background carries the state
 function ButtonMixin:ApplyLabelColor()
     local accented = self._selectionStyle == 'fill' or self._selected
+    if self._neutral then
+        accented = self._hovered or self._selected
+    end
 
     local color = accented and self._accentColor or self.gui.theme.textPrimary
     self.text:SetTextColor(color[1], color[2], color[3], (color[4] or 1) * (self._labelAlpha or 1))
@@ -287,6 +291,7 @@ function ButtonMixin:OnAcquire(parent, buttonText, config)
 
     self._bgColor = config.bgColor or theme.bgMedium
     self._bare = config.bare == true
+    self._neutral = config.neutral == true
     self._bgAlpha = self._bare and 0 or (config.bgAlpha or 0.9)
     self._selectionStyle = config.selectionStyle or 'fill'
 
@@ -347,6 +352,7 @@ function ButtonMixin:OnRelease()
     self._selected = false
     self._selectionStyle = 'fill'
     self._bare = false
+    self._neutral = false
     self._hovered = false
     self._glow:Hide()
     self._bgAlpha = 0.9

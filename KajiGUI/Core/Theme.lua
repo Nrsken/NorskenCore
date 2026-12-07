@@ -426,19 +426,43 @@ end
 
 -- Instance --
 
----@param defaultPreset string?
-function InstanceMixin:_InitTheme(defaultPreset)
-    self._defaultPreset = defaultPreset or BASELINE_PRESET
+-- The keys a preset colors from its accent
+local ACCENT_KEYS = { 'accent', 'accentHover', 'accentDim', 'selectedBg', 'selectedText' }
+
+-- A new or reset store on the addon's default, its preset or the baseline in its own accent
+---@param gui KajiGUIInstance
+---@param store KajiThemeStore
+local function SetDefaultTheme(gui, store)
+    local accent = gui._defaultAccent
+    store.mode = accent and 'custom' or 'preset'
+    store.selectedPreset = gui._defaultPreset
+    store.customColors = {}
+    if accent then
+        -- Custom mode takes every other key from the baseline, these keep its alphas
+        for _, key in ipairs(ACCENT_KEYS) do
+            store.customColors[key] = { accent[1], accent[2], accent[3], DEFAULT_THEME[key][4] }
+        end
+    end
+end
+
+---@param default (string|number[])? a preset or an accent the baseline takes on
+function InstanceMixin:_InitTheme(default)
+    if type(default) == 'table' then
+        self._defaultAccent = default
+        self._defaultPreset = BASELINE_PRESET
+    else
+        self._defaultPreset = default or BASELINE_PRESET
+    end
     self.theme = {} ---@type KajiTheme
     self._themeCallbacks = LibStub('CallbackHandler-1.0'):New(self)
     MergeInto(self.theme, DEFAULT_THEME)
 end
 
----The addon's saved theme defaults, on its own default preset
+---The addon's saved theme defaults, on its own default
 ---@return KajiThemeStore
 function InstanceMixin:NewThemeStore()
     local store = CopyTable(Core.ThemeDefaults)
-    store.selectedPreset = self._defaultPreset
+    SetDefaultTheme(self, store)
     return store
 end
 
@@ -451,9 +475,7 @@ end
 function InstanceMixin:ResetTheme()
     local store = self:_Store()
     if store then
-        store.mode = 'preset'
-        store.selectedPreset = self._defaultPreset
-        store.customColors = {}
+        SetDefaultTheme(self, store)
     end
     return self:ApplyTheme()
 end

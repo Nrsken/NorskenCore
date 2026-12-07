@@ -100,6 +100,7 @@ function InstanceMixin:CreateContentHost(parent, opts)
     local sidebarInset = 0
     local nested, nestedInset = nil, 0 -- The second column of a page opened from a column item
     local header, headerHeight = nil, 0
+    local footer, footerHeight = nil, 0
 
     -- The header spans the whole host, over the mini sidebar, the strip and the scroll region
     local function AnchorHeader()
@@ -119,20 +120,20 @@ function InstanceMixin:CreateContentHost(parent, opts)
         AnchorHeader()
         scrollFrame:ClearAllPoints()
         scrollFrame:NCSetPoint('TOPLEFT', frame, 'TOPLEFT', 0, -headerHeight)
-        scrollFrame:NCSetPoint('BOTTOMRIGHT', frame, 'BOTTOMRIGHT', 0, 0)
+        scrollFrame:NCSetPoint('BOTTOMRIGHT', frame, 'BOTTOMRIGHT', 0, footerHeight)
     end
     local function AnchorScrollBelow(stripFrame)
         AnchorHeader()
         scrollFrame:ClearAllPoints()
         scrollFrame:NCSetPoint('TOPLEFT', stripFrame, 'BOTTOMLEFT', 0, 0)
         scrollFrame:NCSetPoint('TOPRIGHT', stripFrame, 'BOTTOMRIGHT', 0, 0)
-        scrollFrame:NCSetPoint('BOTTOMRIGHT', frame, 'BOTTOMRIGHT', 0, 0)
+        scrollFrame:NCSetPoint('BOTTOMRIGHT', frame, 'BOTTOMRIGHT', 0, footerHeight)
     end
     local function AnchorScrollBeside(sidebarFrame)
         AnchorHeader()
         scrollFrame:ClearAllPoints()
         scrollFrame:NCSetPoint('TOPLEFT', sidebarFrame, 'TOPRIGHT', 0, 0)
-        scrollFrame:NCSetPoint('BOTTOMRIGHT', frame, 'BOTTOMRIGHT', 0, 0)
+        scrollFrame:NCSetPoint('BOTTOMRIGHT', frame, 'BOTTOMRIGHT', 0, footerHeight)
     end
     AnchorScrollTop()
 
@@ -672,6 +673,25 @@ function InstanceMixin:CreateContentHost(parent, opts)
         headerHeight = headerFrame and height or 0
         if header then
             header:Show()
+        end
+    end
+
+    ---A frame under the scroll region beside the mini sidebar, for actions that stay put
+    ---Stays on every page until replaced and nil removes it
+    ---@param footerFrame? Frame parented to host.frame
+    ---@param height? number
+    function host:SetFooter(footerFrame, height)
+        if footer and footer ~= footerFrame then
+            footer:Hide()
+        end
+        footer = footerFrame
+        footerHeight = footerFrame and height or 0
+        scrollFrame:NCSetPoint('BOTTOMRIGHT', frame, 'BOTTOMRIGHT', 0, footerHeight)
+        if footer then
+            footer:ClearAllPoints()
+            footer:NCSetPoint('TOPLEFT', scrollFrame, 'BOTTOMLEFT', 0, 0)
+            footer:NCSetPoint('BOTTOMRIGHT', frame, 'BOTTOMRIGHT', 0, 0)
+            footer:Show()
         end
     end
 

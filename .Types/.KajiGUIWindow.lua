@@ -37,6 +37,7 @@
 ---@field FlashWidget fun(self: KajiGUIContentHost, widget: Frame): void
 ---@field ScrollToLabel fun(self: KajiGUIContentHost, label: string): void
 ---@field SetHeader fun(self: KajiGUIContentHost, headerFrame?: Frame, height?: number): void
+---@field SetFooter fun(self: KajiGUIContentHost, footerFrame?: Frame, height?: number): void
 ---@field page? KajiGUIPage
 ---@field currentId? string
 ---@field view? string the page, tab and item last built, what a side panel belongs to
@@ -101,6 +102,7 @@
 ---@class KajiGUIMiniSidebarRow : Button
 ---@field key any
 ---@field item table
+---@field mark Texture
 ---@field hovered boolean?
 
 ---@class KajiGUIMiniSidebarItem
@@ -111,11 +113,18 @@
 ---@field iconCoords? number[] crops the icon, left right top bottom
 ---@field accent? number[] the icon border's color, a class color say
 ---@field disabled? boolean dims the row and desaturates its icon
+---@field hidden? boolean selectable without a row, for a page a header button opens
+---@field mark? KajiGUIMiniSidebarMark
 ---@field type? 'header'|'label' a folding section of items or a caption over the rows after it
 ---@field items? KajiGUIMiniSidebarItem[] a section's rows, one level deep
 ---@field defaultExpanded? boolean
 ---@field renamable? boolean a double-click starts a rename
 ---@field draggable? boolean
+
+---A small white icon at a row's right end, a state such as done
+---@class KajiGUIMiniSidebarMark
+---@field texture string
+---@field color string the theme key it's tinted with, so a theme change repaints it
 
 ---@class KajiGUIMiniSidebarConfig
 ---@field items table|fun(): table KajiGUIMiniSidebarItem entries
@@ -267,6 +276,7 @@
 ---@field name? string global frame name
 ---@field size? number[] { width, height }
 ---@field minSize? number[] { minWidth, minHeight }
+---@field resizable? boolean false keeps the window at its size, with no handle
 ---@field logo? KajiGUIWindowLogo
 ---@field state? table { load: fun(): table?, save: fun(data: table) } addon-owned persistence
 ---@field defaultPage? string page id shown on first open
