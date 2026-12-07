@@ -50,21 +50,6 @@ local STATE_TEXT = {
     disabled = { 'Disabled', 'This display is turned off.' },
 }
 
--- Kaji's tooltip look, an accent title and a secondary body
----@param theme KajiTheme
----@param owner Frame
----@param title string
----@param text string?
-local function ShowTooltip(theme, owner, title, text)
-    local accent, secondary = theme.accent, theme.textSecondary
-    Kaji.AnchorTooltip(owner)
-    GameTooltip:SetText(title, accent[1], accent[2], accent[3], 1, false)
-    if text then
-        GameTooltip:AddLine(text, secondary[1], secondary[2], secondary[3], true)
-    end
-    GameTooltip:Show()
-end
-
 local function HideTooltip()
     GameTooltip:Hide()
 end
@@ -279,7 +264,7 @@ function InstanceMixin:CreateItemTree(parent, opts)
             self.hovered = true
             ApplyRowState(self)
             if self.data.tooltip then
-                Kaji.AnchorTooltip(self)
+                Kaji.AnchorTooltip(self, 'beside')
                 self.data.tooltip(GameTooltip)
                 GameTooltip:Show()
             end
