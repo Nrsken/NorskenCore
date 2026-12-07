@@ -12,7 +12,7 @@ local GetNumAddOns = C_AddOns.GetNumAddOns
 
 local DEFAULT_CHAT_FRAME = DEFAULT_CHAT_FRAME
 
-local API_VERSION = 1
+local API_VERSION = 2
 local MIN_SUPPORTED = 1
 
 local PREFIX = '|cffe677f9Norsken|r|cffb3b3b3Core|r: '
