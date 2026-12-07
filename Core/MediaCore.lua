@@ -287,6 +287,20 @@ local function ResolveSpark(name)
     return FALLBACK_PATHS.spark
 end
 
+---A spark texture on a bar, clipped so it never hangs past the bar's ends
+---@param bar Frame
+---@return Texture
+function Core:CreateSpark(bar)
+    local clip = CreateFrame('Frame', nil, bar)
+    clip:SetAllPoints()
+    clip:SetClipsChildren(true)
+
+    local spark = clip:CreateTexture(nil, 'OVERLAY')
+    spark:SetBlendMode('ADD')
+    spark:NCDisablePixelSnap()
+    return spark
+end
+
 ---Draw a named spark white, sized from its art to ride a bar of barHeight
 ---@param texture Texture
 ---@param name string? LSM spark name, literal path or atlas name, Solid without one
