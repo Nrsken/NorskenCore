@@ -345,7 +345,7 @@ function CardMixin:GetNextOffset()
     return self._yOffset + self:GetContentHeight() + self.gui.theme.paddingSmall
 end
 
----An icon action at the right end of the header, tinted in the accent, nil removes it
+---An icon action at the right end of the header, in the accent or config.color, nil removes it
 ---@param config? KajiGUICardHeaderButtonConfig
 function CardMixin:SetHeaderButton(config)
     local button = self.headerButton
@@ -376,6 +376,7 @@ function CardMixin:SetHeaderButton(config)
     end
     button.icon:SetRotation(config.rotation or 0)
     button.icon:SetDesaturated(true)
+    button:SetRestColor(config.color and self.gui.theme[config.color])
     button._onClick = config.onClick
     self.gui:SetTooltip(button, config.tooltip)
     self:UpdateColors()

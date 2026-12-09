@@ -36,6 +36,7 @@
 ---@field texture? string|number
 ---@field size? number
 ---@field rotation? number
+---@field color? string a theme key it rests in instead of the accent, as 'error' for a remove
 ---@field tooltip? string
 ---@field onClick fun()
 
