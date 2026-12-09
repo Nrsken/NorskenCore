@@ -50,6 +50,7 @@
     <Script file='..\Anchors\Panel.lua' />
     <Script file='..\Anchors\Popup.lua' />
     <Script file='DynamicGroup.lua' />
+    <Script file='CDMAnchor.lua' />
     <Include file='..\KajiGUI\KajiGUI.xml' />
     <Script file='Addon.lua' />
 </Ui>
