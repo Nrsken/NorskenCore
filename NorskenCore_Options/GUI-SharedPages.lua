@@ -15,6 +15,8 @@ local unpack = unpack
 local ipairs, pairs = ipairs, pairs
 local CopyTable = CopyTable
 
+local IsAddOnLoaded = C_AddOns.IsAddOnLoaded
+
 local Apply = Core.Enum.Apply
 local _G = _G
 
@@ -729,6 +731,9 @@ end
 
 local GLOBAL_PAGE = 'globalSettings'
 local THEME_ITEM = 'themePage'
+local CDM_ANCHOR_ITEM = 'globalCDMAnchor'
+-- Unit frame addons without a frame chooser hang off the anchor from its page
+local HAS_CDM_ANCHOR_ITEM = IsAddOnLoaded('ElvUI') or IsAddOnLoaded('EllesmereUI')
 local GLOBAL_LIST_WIDTH = 140 -- short labels; beside the Auras tree the colour grids need the room
 Shared.GLOBAL_PAGE = GLOBAL_PAGE
 Shared.THEME_ITEM = THEME_ITEM
@@ -748,6 +753,15 @@ function Shared:GlobalLink(gui, itemKey, tooltip)
     }
 end
 
+---A link to the CDM Anchor item of this window's Global Settings, nil while it isn't listed
+---@param gui table the window's KajiGUI instance
+---@return KajiGUILink?
+function Shared:CDMAnchorLink(gui)
+    if not HAS_CDM_ANCHOR_ITEM then return end
+
+    return Shared:GlobalLink(gui, CDM_ANCHOR_ITEM, L['Open CDM Anchor'])
+end
+
 ---Registers the Global Settings page on an addon's GUI: the shared settings and the GUI theme in a page list.
 ---@param gui table the addon's KajiGUI instance
 ---@param addon table the addon whose window it is, it asks for the reloads
@@ -762,11 +776,15 @@ function Shared:RegisterGlobalPage(gui, addon, open, extra)
         { key = Shared.DURATION_TEXT_ITEM, text = L['Duration Text'] },
         { key = 'globalLanguage',          text = L['Language'] },
     }
+    if HAS_CDM_ANCHOR_ITEM then
+        items[#items + 1] = { key = CDM_ANCHOR_ITEM, text = L['CDM Anchor'] }
+    end
     local builds = {
         globalFonts = function(page) Shared:BuildFonts(page) end,
         globalTextures = function(page) Shared:BuildTextures(page) end,
         [Shared.DURATION_TEXT_ITEM] = function(page) Shared:BuildDurationText(page) end,
         globalLanguage = function(page) Shared:BuildLanguage(page, addon) end,
+        [CDM_ANCHOR_ITEM] = function(page) Shared:BuildCDMAnchor(page, function() open(CDM_ANCHOR_ITEM) end) end,
         [THEME_ITEM] = function(page) Shared:BuildTheme(page, function() open(THEME_ITEM) end) end,
     }
     for _, item in ipairs(extra or {}) do

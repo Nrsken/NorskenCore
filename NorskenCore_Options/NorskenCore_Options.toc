@@ -14,6 +14,7 @@ Locales\Locales.xml
 GUI-SharedPages.lua
 GUI-SharedFonts.lua
 GUI-SharedLanguage.lua
+GUI-SharedCDMAnchor.lua
 GUI-SharedTheme.lua
 GUI-SpellList.lua
 GUI-AuraCards.lua
