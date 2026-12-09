@@ -50,6 +50,9 @@ Core.Media = {
 -- What PlaySoundFile takes as a channel, in the options' order
 Core.SOUND_CHANNELS = { 'Master', 'SFX', 'Music', 'Ambience', 'Dialog' }
 
+-- A setting holding it follows the one a level up, usually the shared global one
+Core.GLOBAL_MEDIA = '__GLOBAL'
+
 -- Registration --
 
 local MEDIA_KEYS = {
@@ -120,7 +123,7 @@ do
     local function ReapplyIfFontChanged()
         if not lastResolvedPath then return end
 
-        local path = Core:ResolveMediaPath('font', Core:GetSharedSettings().globalMedia.profileFont.FontFace)
+        local path = Core:ResolveMediaPath('font', Core.GLOBAL_MEDIA)
         if path == lastResolvedPath then return end
         lastResolvedPath = path
 
@@ -133,7 +136,7 @@ do
     -- A font registered before login is in place when the addons first style
     local events = Core:EmbedEvents({})
     events:RegisterEvent('PLAYER_LOGIN', function()
-        lastResolvedPath = Core:ResolveMediaPath('font', Core:GetSharedSettings().globalMedia.profileFont.FontFace)
+        lastResolvedPath = Core:ResolveMediaPath('font', Core.GLOBAL_MEDIA)
     end)
 
     -- Off screen, the preload strings hang on it
@@ -181,6 +184,9 @@ end
 ---@param name string|nil LSM name or literal path
 ---@return string|nil path nil for an unknown sound, border or background
 function Core:ResolveMediaPath(mediaType, name)
+    if mediaType == 'font' and name == Core.GLOBAL_MEDIA then
+        name = Core:GetSharedSettings().globalMedia.profileFont.FontFace
+    end
     if name and name ~= '' then
         if LSM:IsValid(mediaType, name) then
             local path = LSM:Fetch(mediaType, name, true)
@@ -193,24 +199,6 @@ function Core:ResolveMediaPath(mediaType, name)
         end
     end
     return FALLBACK_PATHS[mediaType]
-end
-
----A module's font as a usable path
----@param moduleDB table?
----@return string path
-function Core:GetFont(moduleDB)
-    local global = self:GetSharedSettings().globalMedia
-    local name
-    if global.Enabled and global.profileFont.Enabled then
-        if moduleDB and moduleDB.UseGlobalFont == false then
-            name = moduleDB.FontFace or DEFAULT_FONT_NAME
-        else
-            name = global.profileFont.FontFace
-        end
-    else
-        name = moduleDB and moduleDB.FontFace or DEFAULT_FONT_NAME
-    end
-    return self:ResolveMediaPath('font', name)
 end
 
 ---A module's statusbar as a usable texture path

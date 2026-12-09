@@ -347,7 +347,6 @@
 ---@field Style table<string, any> read through ICON_STYLE_TEMPLATE
 
 ---@class NorskenCore.TimerText
----@field UseGlobalFont boolean
 ---@field FontFace string
 ---@field FontSize number
 ---@field FontOutline string
@@ -392,7 +391,6 @@
 ---@field Color number[]
 ---@field EachPip boolean? text and border, copied onto every pip of a split bar
 ---@field Text string? text
----@field UseGlobalFont boolean? text
 ---@field FontFace string? text
 ---@field FontOutline string? text
 ---@field FontShadow NorskenCore.FontShadow? text

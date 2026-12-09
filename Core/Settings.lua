@@ -13,6 +13,9 @@ local NewTimer = C_Timer.NewTimer
 -- Counts every change, so a look drawn from these (Core:LookStamp) knows it's stale
 Core.SharedVersion = 0
 
+-- The shared settings loaded with the old global font switch off
+Core.GlobalFontWasOff = false
+
 -- What every Norsken addon shares, one account wide copy that any of them can edit
 local DEFAULTS = {
     global = {
@@ -97,7 +100,7 @@ local DEFAULTS = {
         },
         globalMedia = {
             Enabled = true,
-            profileFont = { Enabled = true, FontFace = 'Expressway', },
+            profileFont = { FontFace = 'Expressway', Outline = 'OUTLINE' },
             profileBar = { statusBar = 'NorskenUI' },
             profileSpark = { sparkTexture = 'Solid', Scale = 1, Width = 2, color = { 1, 1, 1, 1 } },
             profileBorder = { BorderColor = { 0, 0, 0, 1 }, BackdropColor = { 0, 0, 0, 0.8 } },
@@ -139,6 +142,19 @@ local NOT_SHARED = 'blizzardFonts'
 
 local sharedDB, anchorsDB
 local hadSavedValues
+
+-- The global font had an off switch until 2026-12, off meant the default font
+---@param globalMedia table
+---@return boolean wasOff
+local function UpgradeFontSwitch(globalMedia)
+    local font = globalMedia.profileFont
+    local wasOff = font.Enabled == false
+    if wasOff then
+        font.FontFace = Core.Media.DefaultFont
+    end
+    font.Enabled = nil
+    return wasOff
+end
 
 -- What's built from the settings, rebuilt whenever they change under it
 local function Rebuild()
@@ -185,6 +201,7 @@ function Core.Ace:OnInitialize()
     hadSavedValues = saved ~= nil and saved.global ~= nil and next(saved.global) ~= nil
     sharedDB = LibStub('AceDB-3.0'):New('NorskenCoreDB', DEFAULTS, true)
     anchorsDB = sharedDB:RegisterNamespace('Anchors', ANCHORS_DEFAULTS)
+    Core.GlobalFontWasOff = UpgradeFontSwitch(sharedDB.global.globalMedia)
     Rebuild()
 end
 
@@ -330,6 +347,7 @@ function Core:AdoptSharedSettings(globalMedia, colors, language)
 
     if globalMedia then
         Merge(shared.globalMedia, globalMedia)
+        Core.GlobalFontWasOff = UpgradeFontSwitch(shared.globalMedia)
     end
     if colors then
         Merge(shared.Colors, colors)
@@ -398,6 +416,8 @@ function Core:ApplySharedSettings(block)
             Merge(shared[section], block[section])
         end
     end
+    -- An import reads the string's own switch for its blocks, so the load time answer stays
+    UpgradeFontSwitch(shared.globalMedia)
     Rebuild()
 
     -- Every addon re-applies, not only the one importing, as the font may have changed too

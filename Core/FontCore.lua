@@ -1,7 +1,7 @@
 ---@class NorskenCore
 local Core = select(2, ...)
-local DEFAULT_FONT_NAME = Core.Media.DefaultFont
 local DEFAULT_SIZE = Core.Media.FallbackSize
+local GLOBAL_MEDIA = Core.GLOBAL_MEDIA
 local L = Core.L
 
 local CreateFontFamily = CreateFontFamily
@@ -44,10 +44,21 @@ for _, option in ipairs(FONT_OUTLINES) do
     end
 end
 
+---A stored outline as the one it gives, the global outline for the global marker
+---@param value string?
+---@return string?
+function Core:ResolveOutline(value)
+    if value == GLOBAL_MEDIA then
+        return Core:GetSharedSettings().globalMedia.profileFont.Outline
+    end
+    return value
+end
+
 ---Get a localized label for a stored outline flag string
 ---@param flags string|nil stored flags, nil or '' reads as no outline
 ---@return string? label the raw flags when nothing in the list matches
 function Core:GetOutlineLabel(flags)
+    flags = Core:ResolveOutline(flags)
     if not flags or flags == '' then
         flags = 'NONE'
     end
@@ -66,29 +77,48 @@ function Core:GetOutlineLabel(flags)
     return flags
 end
 
----Get a list of outline options for a GUI dropdown, optionally keeping the SLUG variants
----@param includeSlug boolean? keep the SLUG variants, slug is otherwise its own axis
+---Get a list of outline options for a GUI dropdown
+---@param follow { value: string, text: string }? a GetFollowOption entry to lead the list
 ---@return { value: string, text: string }[]
-function Core:GetOutlineOptions(includeSlug)
-    local options = {}
+function Core:GetOutlineOptions(follow)
+    local options = { follow }
     for _, option in ipairs(FONT_OUTLINES) do
         local value = option.value
         if type(value) == 'table' then
             value = value[1]
         end
-        if includeSlug or not value:find('SLUG') then
-            options[#options + 1] = { value = value, text = L[option.label] }
-        end
+        options[#options + 1] = { value = value, text = L[option.label] }
     end
     return options
 end
 
+---A dropdown entry following the setting a level up, named for the level and its value
+---@param kind 'font'|'outline'
+---@param level string? the level's name, the shared global setting when nil
+---@param value string? the level's face or outline, the shared one's when level is nil
+---@return { value: string, text: string }
+function Core:GetFollowOption(kind, level, value)
+    local font = Core:GetSharedSettings().globalMedia.profileFont
+    if not level then
+        level = L['Global']
+        value = kind == 'font' and font.FontFace or font.Outline
+    end
+
+    if kind == 'outline' then
+        value = Core:GetOutlineLabel(value)
+    elseif value == GLOBAL_MEDIA then
+        value = font.FontFace
+    end
+    return { value = GLOBAL_MEDIA, text = format('%s (%s)', level, value) }
+end
+
 ---Resolve an outline value and slug preference into final SetFont flags
 ---@param value string|nil outline value, e.g. 'THICKOUTLINE,MONOCHROME' or 'NONE'
----@param slugPref boolean? force slug on top of the outline, nil lets the value decide
+---@param slugPref boolean? true forces slug, false blocks it, nil lets the value decide
 ---@return string flags the final SetFont flag string, slug included when active
 ---@return boolean slug whether slug ended up active, which picks the scale animation mode
 function Core:ResolveFlags(value, slugPref)
+    value = Core:ResolveOutline(value)
     local flags = type(value) == 'string' and value:upper():gsub('%s+', '') or ''
     if flags == 'NONE' then
         flags = ''
@@ -97,7 +127,9 @@ function Core:ResolveFlags(value, slugPref)
     flags = flags:gsub('SOFTOUTLINE', 'OUTLINE')
 
     if flags:find('SLUG') then
-        slugPref = true
+        if slugPref == nil then
+            slugPref = true
+        end
         flags = flags:gsub('SLUG', ''):gsub('^,', ''):gsub(',$', ''):gsub(',,', ',')
     end
     if flags ~= '' and not ValidOutlines[flags] then
@@ -219,16 +251,6 @@ end
 
 -- Style --
 
----The font text without its own draws with, the default while the global font is off
----@return string
-function Core:GetGlobalFontName()
-    local global = Core:GetSharedSettings().globalMedia
-    if global.Enabled and global.profileFont.Enabled then
-        return global.profileFont.FontFace
-    end
-    return DEFAULT_FONT_NAME
-end
-
 -- Style any FontString, Font or EditBox in one call
 ---@param self table FontString, Font or EditBox
 ---@param source string|table|nil a DB block or an LSM name or path, nil for the global font
@@ -252,22 +274,15 @@ local function SetFontStyle(self, source, size, outline, shadow, skip, setOwner)
 
     local font
     if type(source) == 'table' then
-        local db = source
-        local global = Core:GetSharedSettings().globalMedia
-        local useGlobal = global.Enabled and global.profileFont.Enabled and db.UseGlobalFont ~= false
-
-        -- Leave font nil under global so it resolves the global face again on a refresh
-        if not useGlobal then
-            font = db.FontFace
-        end
-        size = size or db.FontSize
-        outline = outline or db.FontOutline
-        shadow = shadow or db.FontShadow
+        font = source.FontFace
+        size = size or source.FontSize
+        outline = outline or source.FontOutline
+        shadow = shadow or source.FontShadow
     else
         font = source
     end
 
-    local fontPath = Core:ResolveMediaPath('font', font or Core:GetGlobalFontName())
+    local fontPath = Core:ResolveMediaPath('font', font or GLOBAL_MEDIA)
     size = (type(size) == 'number' and size > 0) and size or DEFAULT_SIZE
     local style, slug = Core:ResolveFlags(outline)
     local obj = AcquireFontObject(fontPath, size, style, ShadowSignature(shadow), shadow)
@@ -422,6 +437,80 @@ local function GetWidestDigit(self)
         self:SetText(prev)
     end
     return widest
+end
+
+-- Upgrade --
+
+-- A block saved with the Use Global Font checkbox (until 2026-12) onto the Global entry
+---@param block table
+---@param hasOutline boolean its defaults have an outline, a stripped default left it out
+---@param keepFaces boolean the old global font switch was off
+local function UpgradeFontBlock(block, hasOutline, keepFaces)
+    -- No old save held the marker, so one here is a default AceDB filled in
+    if block.UseGlobalFont ~= false and not keepFaces then
+        block.FontFace = GLOBAL_MEDIA
+    elseif block.FontFace == nil or block.FontFace == GLOBAL_MEDIA then
+        block.FontFace = Core.Media.DefaultFont
+    end
+    block.UseGlobalFont = nil
+
+    local outline = block.FontOutline
+    if hasOutline and (outline == nil or outline == GLOBAL_MEDIA) then
+        outline = 'OUTLINE'
+    end
+    -- One the global outline gives anyway follows it, as it looks the same
+    if outline and Core:ResolveFlags(outline) == Core:ResolveFlags(GLOBAL_MEDIA) then
+        outline = GLOBAL_MEDIA
+    end
+    block.FontOutline = outline
+end
+
+-- The defaults are every table AceDB fills this spot from, archetypes included
+---@param saved table
+---@param defaults table[]
+---@param keepFaces boolean
+---@param skip string? a key whose tables the caller upgrades itself
+local function UpgradeFontTables(saved, defaults, keepFaces, skip)
+    local isBlock, hasOutline = saved.UseGlobalFont ~= nil, false
+    for _, filler in ipairs(defaults) do
+        if filler.FontFace == GLOBAL_MEDIA then
+            isBlock = true
+        end
+        if filler.FontOutline ~= nil then
+            hasOutline = true
+        end
+    end
+    if isBlock then
+        UpgradeFontBlock(saved, hasOutline, keepFaces)
+    end
+
+    for key, value in pairs(saved) do
+        if type(value) == 'table' and key ~= skip then
+            local fillers = {}
+            for _, filler in ipairs(defaults) do
+                local own = filler[key]
+                if type(own) == 'table' then
+                    fillers[#fillers + 1] = own
+                elseif own == nil and type(filler['*']) == 'table' then
+                    fillers[#fillers + 1] = filler['*']
+                end
+                if type(filler['**']) == 'table' then
+                    fillers[#fillers + 1] = filler['**']
+                end
+            end
+            UpgradeFontTables(value, fillers, keepFaces, skip)
+        end
+    end
+end
+
+---Move the font blocks of a raw save onto the Global entry, run once per save
+---A block left on the default face saved no key, so its new defaults are what mark it
+---@param saved table
+---@param defaults table the new defaults for the same spot
+---@param keepFaces boolean the old global font switch was off, so blocks keep their face
+---@param skip string? a key whose tables the caller upgrades itself, at any depth
+function Core:UpgradeFontSettings(saved, defaults, keepFaces, skip)
+    UpgradeFontTables(saved, { defaults }, keepFaces, skip)
 end
 
 -- Exports --

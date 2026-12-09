@@ -8,32 +8,30 @@ local ROW_HEIGHT_LAST = Core.Kaji.ROW_HEIGHT_LAST
 function Shared:BuildFonts(page)
     local fontDB = Core:GetSharedSettings().globalMedia.profileFont
 
-    page:SetCondition('globFontON', function() return fontDB.Enabled end)
+    local function Apply()
+        Core:SharedSettingsChanged(Core.Enum.Apply.Text)
+        Core:RefreshFontStyles()
+    end
 
     local globalCard = page:Card(L['Global Font'])
     local globalRow = globalCard:Row(ROW_HEIGHT_LAST, 0)
-    globalRow:Checkbox(L['Use Global Font'], {
-        width = 0.5,
-        value = fontDB.Enabled,
-        msgPopup = true,
-        msgText = L['Global Font'],
-        callback = function(checked)
-            fontDB.Enabled = checked
-            Core:SharedSettingsChanged(Core.Enum.Apply.Text)
-            Core:RefreshFontStyles()
-            page:Refresh()
-        end,
-    })
     globalRow:Dropdown(L['Font'], {
         width = 0.5,
         media = 'font',
         value = fontDB.FontFace,
         searchable = true,
-        conditions = { 'globFontON' },
         callback = function(key)
             fontDB.FontFace = key
-            Core:SharedSettingsChanged(Core.Enum.Apply.Text)
-            Core:RefreshFontStyles()
+            Apply()
+        end,
+    })
+    globalRow:Dropdown(L['Outline'], {
+        width = 0.5,
+        options = Core:GetOutlineOptions(),
+        value = fontDB.Outline,
+        callback = function(key)
+            fontDB.Outline = key
+            Apply()
         end,
     })
 

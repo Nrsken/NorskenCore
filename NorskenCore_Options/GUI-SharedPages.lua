@@ -780,10 +780,10 @@ function Shared:RegisterGlobalPage(gui, addon, open, extra)
 
     -- the harvest skips card titles, so each item's name is a term of its own and opens it
     local search = {
-        { text = L['Use Global Font'], itemKey = 'globalFonts' },
-        { text = L['Theme Mode'],      itemKey = THEME_ITEM },
-        { text = L['Copy From'],       itemKey = THEME_ITEM },
-        { text = L['Reset Custom'],    itemKey = THEME_ITEM },
+        { text = L['Global Font'],  itemKey = 'globalFonts' },
+        { text = L['Theme Mode'],   itemKey = THEME_ITEM },
+        { text = L['Copy From'],    itemKey = THEME_ITEM },
+        { text = L['Reset Custom'], itemKey = THEME_ITEM },
     }
     for _, item in ipairs(items) do
         if item.type ~= 'label' then

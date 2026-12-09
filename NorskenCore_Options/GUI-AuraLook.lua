@@ -395,7 +395,6 @@ end
 function AuraLook.TimerTextSettings(card, page, style, set, mixed, triggers)
     local function counts() return not style.HideCountdown or mixed({ 'HideCountdown' }) end
     page:SetCondition('cdm:timerText', counts)
-    page:SetCondition('cdm:timerFont', function() return counts() and (not style.TimerText.UseGlobalFont or mixed({ 'TimerText', 'UseGlobalFont' })) end)
     -- the whole table is written, so an icon saved before Timer Text never holds half of one
     local function setTimer(key, value, part)
         local timer = CopyTable(style.TimerText)
@@ -404,8 +403,8 @@ function AuraLook.TimerTextSettings(card, page, style, set, mixed, triggers)
     end
     local timer = style.TimerText
 
-    local fontRow = card:Row(ROW_HEIGHT)
-    fontRow:Checkbox(L['Show Timer Text'], {
+    local showRow = card:Row(ROW_HEIGHT)
+    showRow:Checkbox(L['Show Timer Text'], {
         width = 0.5,
         tooltip = L["The cooldown's own countdown, as the action bar shows it; unlike %p it speeds up with recovery-rate buffs."],
         value = not style.HideCountdown,
@@ -415,28 +414,35 @@ function AuraLook.TimerTextSettings(card, page, style, set, mixed, triggers)
             page:Refresh()
         end,
     })
-    fontRow:Checkbox(L['Use Global Font'], {
+    showRow:ColorPicker(L['Color'], {
         width = 0.5,
         conditions = { 'cdm:timerText' },
-        value = timer.UseGlobalFont,
-        mixed = mixed({ 'TimerText', 'UseGlobalFont' }),
-        callback = function(checked)
-            setTimer('UseGlobalFont', checked, Apply.Text)
-            page:Refresh()
-        end,
+        value = timer.Color,
+        mixed = mixed({ 'TimerText', 'Color' }),
+        callback = function(r, g, b, a) setTimer('Color', { r, g, b, a }, Apply.Color) end,
     })
 
-    local sizeRow = card:Row(ROW_HEIGHT)
-    sizeRow:Dropdown(L['Font'], {
+    local fontRow = card:Row(ROW_HEIGHT)
+    fontRow:Dropdown(L['Font'], {
         width = 0.5,
         media = 'font',
-        conditions = { 'cdm:timerFont' },
+        conditions = { 'cdm:timerText' },
+        options = { Core:GetFollowOption('font') },
         value = timer.FontFace,
         mixed = mixed({ 'TimerText', 'FontFace' }),
         callback = function(value) setTimer('FontFace', value, Apply.Text) end,
     })
-    sizeRow:Slider(L['Size'], {
+    fontRow:Dropdown(L['Outline'], {
         width = 0.5,
+        conditions = { 'cdm:timerText' },
+        options = Core:GetOutlineOptions(Core:GetFollowOption('outline')),
+        value = timer.FontOutline,
+        mixed = mixed({ 'TimerText', 'FontOutline' }),
+        callback = function(value) setTimer('FontOutline', value, Apply.Text) end,
+    })
+
+    card:Row(ROW_HEIGHT):Slider(L['Size'], {
+        width = 1,
         conditions = { 'cdm:timerText' },
         min = 6,
         max = 40,
@@ -444,23 +450,6 @@ function AuraLook.TimerTextSettings(card, page, style, set, mixed, triggers)
         value = timer.FontSize,
         mixed = mixed({ 'TimerText', 'FontSize' }),
         callback = function(value) setTimer('FontSize', value, Apply.Text) end,
-    })
-
-    local outlineRow = card:Row(ROW_HEIGHT)
-    outlineRow:Dropdown(L['Outline'], {
-        width = 0.5,
-        conditions = { 'cdm:timerText' },
-        options = Core:GetOutlineOptions(),
-        value = timer.FontOutline,
-        mixed = mixed({ 'TimerText', 'FontOutline' }),
-        callback = function(value) setTimer('FontOutline', value, Apply.Text) end,
-    })
-    outlineRow:ColorPicker(L['Color'], {
-        width = 0.5,
-        conditions = { 'cdm:timerText' },
-        value = timer.Color,
-        mixed = mixed({ 'TimerText', 'Color' }),
-        callback = function(r, g, b, a) setTimer('Color', { r, g, b, a }, Apply.Color) end,
     })
 
     local sources = { { value = 0, text = L['Automatic'] } }
@@ -786,10 +775,9 @@ end
 ---@param ctx AuraLookTextContext
 function AuraLook.TextRows(card, page, element, set, mixed, key, ctx)
     local displays, main, pipName = ctx.displays, ctx.main, ctx.pipName
-    local shown, customFont, shadow = key .. ':shown', key .. ':font', key .. ':shadow'
+    local shown, shadow = key .. ':shown', key .. ':shadow'
     local customTime, decimals, fixedWidth = key .. ':time', key .. ':decimals', key .. ':fixed'
     page:SetCondition(shown, function() return element.Enabled == true or mixed({ 'Enabled' }) end)
-    page:SetCondition(customFont, function() return element.UseGlobalFont ~= true or mixed({ 'UseGlobalFont' }) end)
     page:SetCondition(shadow, function() return element.FontShadow.Enabled == true or mixed({ 'FontShadow', 'Enabled' }) end)
     page:SetCondition(customTime, function() return element.TimeFormat == 'custom' or mixed({ 'TimeFormat' }) end)
     page:SetCondition(decimals, function()
@@ -838,28 +826,26 @@ function AuraLook.TextRows(card, page, element, set, mixed, key, ctx)
     end
 
     local fontRow = card:Row(ROW_HEIGHT)
-    fontRow:Checkbox(L['Use Global Font'], {
-        width = 0.5,
-        conditions = { shown },
-        value = element.UseGlobalFont,
-        mixed = mixed({ 'UseGlobalFont' }),
-        callback = function(checked)
-            set({ 'UseGlobalFont' }, checked, Apply.Text)
-            page:Refresh()
-        end,
-    })
     fontRow:Dropdown(L['Font'], {
         width = 0.5,
         media = 'font',
-        conditions = { shown, customFont },
+        conditions = { shown },
+        options = { Core:GetFollowOption('font') },
         value = element.FontFace,
         mixed = mixed({ 'FontFace' }),
         callback = function(value) set({ 'FontFace' }, value, Apply.Text) end,
     })
-
-    local sizeRow = card:Row(ROW_HEIGHT)
-    sizeRow:Slider(L['Size'], {
+    fontRow:Dropdown(L['Outline'], {
         width = 0.5,
+        conditions = { shown },
+        options = Core:GetOutlineOptions(Core:GetFollowOption('outline')),
+        value = element.FontOutline,
+        mixed = mixed({ 'FontOutline' }),
+        callback = function(value) set({ 'FontOutline' }, value, Apply.Text) end,
+    })
+
+    card:Row(ROW_HEIGHT):Slider(L['Size'], {
+        width = 1,
         conditions = { shown },
         min = 6,
         max = main and 72 or 40,
@@ -867,14 +853,6 @@ function AuraLook.TextRows(card, page, element, set, mixed, key, ctx)
         value = element.FontSize,
         mixed = mixed({ 'FontSize' }),
         callback = function(value) set({ 'FontSize' }, value, Apply.Text) end,
-    })
-    sizeRow:Dropdown(L['Outline'], {
-        width = 0.5,
-        conditions = { shown },
-        options = Core:GetOutlineOptions(),
-        value = element.FontOutline,
-        mixed = mixed({ 'FontOutline' }),
-        callback = function(value) set({ 'FontOutline' }, value, Apply.Text) end,
     })
 
     page:SetCondition(key .. ':numberDecimals', function() return element.NumberFormat == 'decimals' or mixed({ 'NumberFormat' }, 'auto') end)

@@ -7,14 +7,14 @@ local L = Core.L
 --[[
 # FontSettingsCard
 
-A font's face, size, outline and shadow bound to a db table. Outlines that draw their own edge turn
-the shadow off and Use Global Font grays out the face
+A font's face, size, outline and shadow bound to a db table. Face and outline lead with a Global entry
+and outlines that draw their own edge turn the shadow off
 
 ## Example
 
 page:PremadeCard('FontSettingsCard', {
     title = L['Font'],
-    db = db, -- Reads UseGlobalFont, FontFace, FontOutline, FontSize and FontShadow
+    db = db, -- Reads FontFace, FontOutline, FontSize and FontShadow
     onChangeCallback = Apply,
     includeSoftOutline = false,
     fontSizeRange = { 8, 72 },
@@ -77,42 +77,28 @@ Kaji.premadeCards.FontSettingsCard = {
 
         local shadowSubWidgets = {}
         local shadowEnableCheck
-        local fontDropdown
 
         local function UpdateShadowState()
-            local noShadowOutline = NO_SHADOW_OUTLINES[getValue('FontOutline', 'OUTLINE')] == true
+            local noShadowOutline = NO_SHADOW_OUTLINES[Core:ResolveOutline(db.FontOutline)] == true
             shadowEnableCheck:SetEnabled(not noShadowOutline)
             for _, widget in ipairs(shadowSubWidgets) do
                 widget:SetEnabled(not noShadowOutline and shadowDb.Enabled == true)
             end
         end
 
-        local function UpdateGlobalOverrideState()
-            fontDropdown:SetEnabled(db.UseGlobalFont == false)
-        end
-
-        card:Row(theme.rowHeight):Checkbox(L['Use Global Font'], {
-            width = 1,
-            value = db.UseGlobalFont ~= false,
-            callback = function(checked)
-                setValue('UseGlobalFont', checked)
-                UpdateGlobalOverrideState()
-            end,
-        })
-        card:Separator(nil, { inSection = true })
-
         -- Face and outline
         local faceRow = card:Row(theme.rowHeight)
 
-        fontDropdown = faceRow:Dropdown(L['Font'], {
+        faceRow:Dropdown(L['Font'], {
             width = 0.5,
             media = 'font',
-            value = getValue('FontFace', Core:GetGlobalFontName()),
+            options = { Core:GetFollowOption('font') },
+            value = db.FontFace,
             searchable = true,
             callback = function(key) setValue('FontFace', key) end,
         })
 
-        local outlineOptions = Core:GetOutlineOptions(true)
+        local outlineOptions = Core:GetOutlineOptions(Core:GetFollowOption('outline'))
         if config.includeSoftOutline then
             outlineOptions = { unpack(outlineOptions) }
             tinsert(outlineOptions, { value = 'SOFTOUTLINE', text = L['Soft'] })
@@ -121,7 +107,7 @@ Kaji.premadeCards.FontSettingsCard = {
         faceRow:Dropdown(L['Outline'], {
             width = 0.5,
             options = outlineOptions,
-            value = getValue('FontOutline', 'OUTLINE'),
+            value = db.FontOutline,
             callback = function(key)
                 setValue('FontOutline', key)
                 UpdateShadowState()
@@ -194,15 +180,13 @@ Kaji.premadeCards.FontSettingsCard = {
             callback = function(val) setValue('FontShadow.OffsetY', val) end,
         })
 
-        -- The outline, the shadow toggle and the global font decide what the manager's pass
-        -- would turn on, so set them again after it
+        -- The outline and the shadow toggle decide what the manager's pass would turn on, so set
+        -- them again after it
         card:SetEnabledHandler(function(enabled)
             if not enabled then return end
-            UpdateGlobalOverrideState()
             UpdateShadowState()
         end)
 
         UpdateShadowState()
-        UpdateGlobalOverrideState()
     end,
 }

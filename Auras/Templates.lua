@@ -1,5 +1,6 @@
 ---@class NorskenCore
 local Core = select(2, ...)
+local GLOBAL_MEDIA = Core.GLOBAL_MEDIA
 
 --[[
 What an icon style and its sub elements start from, and a saved look seeded and read through them
@@ -36,10 +37,9 @@ Core.ICON_STYLE_TEMPLATE = {
     DispelIconPosition = nil,
     -- The cooldown's own number follows recovery-rate buffs like the action bar, %p doesn't
     TimerText = {
-        UseGlobalFont = true,
-        FontFace = 'Expressway',
+        FontFace = GLOBAL_MEDIA,
         FontSize = 15,
-        FontOutline = 'OUTLINE',
+        FontOutline = GLOBAL_MEDIA,
         Color = { 1, 1, 1, 1 },
         AnchorTo = 'CENTER',
         XOffset = 0,
@@ -55,9 +55,8 @@ Core.SUBREGION_TEMPLATES = {
         type = 'text',
         Enabled = true,
         Text = '%p',
-        UseGlobalFont = true,
-        FontFace = 'Expressway',
-        FontOutline = 'OUTLINE',
+        FontFace = GLOBAL_MEDIA,
+        FontOutline = GLOBAL_MEDIA,
         FontShadow = {
             Enabled = false,
             Color = { 0, 0, 0, 1 },

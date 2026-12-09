@@ -223,7 +223,6 @@ L['Fixed Width'] = true
 L['Font Flags'] = true
 L['Format Options'] = true
 L['Full'] = true
-L['Global'] = true
 L['Global uses the duration breakpoints from the global settings.'] = true
 L['Glow'] = true
 L['Height'] = true

@@ -250,8 +250,8 @@
 
 ---@class NorskenCore.GlobalMedia.profileFont
 ---@field [string] any
----@field Enabled boolean
 ---@field FontFace string
+---@field Outline string
 
 ---@class NorskenCore.GlobalMedia.profileSpark
 ---@field [string] any
