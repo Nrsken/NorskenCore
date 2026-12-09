@@ -27,6 +27,7 @@ row:Slider(L['Thickness'], {
     tooltip = L['The line thickness'], -- Or { text = ..., default = ... } with cvartooltip
     cvartooltip = false,
     notice = { level = 'info', text = L['In pixels'] },
+    link = { onClick = OpenWidths, tooltip = L['Open Widths'] },
     mixed = { { name = 'Display 1', value = 2 }, { name = 'Display 2', value = 4 } },
     showMixedValue = false, -- Show the resting 0 instead of a blank, for offsets
 })
@@ -287,6 +288,7 @@ function SliderMixin:OnAcquire(parent, labelText, config)
     end
     self.gui:SetTooltip(self, labelText, spec)
     self.gui:SetNotice(self, self.label, config.notice)
+    self.gui:SetLink(self, self.label, config.link)
 
     self:SetEnabled(true)
     self:SetAlpha(1)

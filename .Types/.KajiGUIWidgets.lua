@@ -499,6 +499,7 @@
 ---@field tooltip? any
 ---@field cvartooltip? boolean
 ---@field notice? KajiGUINotice a marker after the label, see gui:SetNotice
+---@field link? KajiGUILink an arrow after the label opening where this is set, see gui:SetLink
 ---@field mixed? KajiGUIMixedEntry[] the things it edits disagree: blank, resting at 0, see Kaji.SetMixed
 ---@field showMixedValue? boolean a mixed box shows its resting 0 instead of a blank (offsets)
 
