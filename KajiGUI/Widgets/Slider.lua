@@ -38,6 +38,7 @@ local tonumber = tonumber
 local tostring = tostring
 local floor = math.floor
 local GetTime = GetTime
+local abs = math.abs
 local ipairs = ipairs
 local max = math.max
 local min = math.min
@@ -376,7 +377,8 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
     row.thumbFrame = thumbFrame
 
     -- The thumb glows faintly while hovered, fully while dragged
-    local thumbGlow = gui:CreateFrameGlow(thumbFrame, gui.theme.glowReach, slider)
+    -- On the thumb itself, as the track and fill draw over the slider's own textures
+    local thumbGlow = gui:CreateFrameGlow(thumbFrame, gui.theme.glowReach)
     local function PaintThumbGlow()
         gui:SetFrameGlow(thumbGlow, row._dragging and Kaji.GLOW_ACTIVE or (row._thumbHovered and Kaji.GLOW_HOVER or 0))
     end
@@ -472,8 +474,15 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
     end)
 
     slider:SetScript('OnValueChanged', function(_, val)
-        -- A drag, a step or a typed number gives them all one value
         if not row._suppressCallback then
+            -- A drag lands between steps even with ObeyStepOnDrag, so put it back on one
+            local minVal, maxVal = slider:GetMinMaxValues()
+            local snapped = min(maxVal, minVal + floor((val - minVal) / row._step + 0.5) * row._step)
+            if abs(snapped - val) > row._step * 0.001 then
+                slider:SetValue(snapped)
+                return
+            end
+            -- A drag, a step or a typed number gives them all one value
             Kaji.ClearMixed(row)
         end
         row:UpdateFill()
