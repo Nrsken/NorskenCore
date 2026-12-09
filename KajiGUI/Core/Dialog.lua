@@ -183,20 +183,7 @@ function InstanceMixin:Prompt(opts)
     end
 
     local theme = self.theme
-    -- Wide enough for its row of buttons, three when there's an alternative
-    local buttonCount = opts.altText and 3 or 2
-    local width = max(opts.width or 300, buttonCount * (BUTTON_WIDTH + BUTTON_GAP) - BUTTON_GAP + PADDING * 2)
-    local textWidth = width - (PADDING * 2)
-
-    local textHeight
-    if not opts.editBox and opts.text then
-        textHeight = MeasureTextHeight(self, opts.text, textWidth, 'normal')
-    end
-
-    local height = CalculateDialogHeight(opts, textHeight)
     local dialog = CreateFrame('Frame', nil, UIParent, 'BackdropTemplate')
-    dialog:NCSetSize(width, height)
-    dialog:NCSetGridPoint('CENTER', UIParent, 'CENTER', 0, 350)
     dialog:SetFrameStrata('FULLSCREEN_DIALOG') -- Below TOOLTIP so its own button tooltips draw on top
     dialog:SetFrameLevel(100)
     dialog:EnableMouse(true)
@@ -250,6 +237,19 @@ function InstanceMixin:Prompt(opts)
     end)
 
     CreateHeaderTexture(self, header, opts)
+
+    -- Wide enough for its buttons and for the centered title to clear close on both sides
+    local buttonCount = opts.altText and 3 or 2
+    local titleClear = closeButton:GetWidth() + theme.paddingMedium + 2 + PADDING
+    local width = max(opts.width or 300, buttonCount * (BUTTON_WIDTH + BUTTON_GAP) - BUTTON_GAP + PADDING * 2,
+        titleLabel:GetUnboundedStringWidth() + titleClear * 2)
+
+    local textHeight
+    if not opts.editBox and opts.text then
+        textHeight = MeasureTextHeight(self, opts.text, width - PADDING * 2, 'normal')
+    end
+    dialog:NCSetSize(width, CalculateDialogHeight(opts, textHeight))
+    dialog:NCSetGridPoint('CENTER', UIParent, 'CENTER', 0, 350)
 
     local isCopyMode = opts.editBox and not opts.onAccept
 
