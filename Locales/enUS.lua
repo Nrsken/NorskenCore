@@ -440,6 +440,7 @@ L['Chi'] = true
 L['Arcane Charges'] = true
 L['Essence'] = true
 L['Runes'] = true
+L['Souls'] = true
 L['Dispel'] = true
 L['Status'] = true
 L['%s needs a newer NorskenCore, update NorskenCore.'] = true

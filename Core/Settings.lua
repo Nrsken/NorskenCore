@@ -41,6 +41,7 @@ local DEFAULTS = {
                 [12] = { 0.71, 1, 0.92 }, -- Chi
                 [16] = { 0.1, 0.1, 0.98 }, -- Arcane Charges
                 [19] = { 0.392, 0.678, 0.808 }, -- Essence (oUF's, Blizzard has none)
+                SOULS = { 0.35, 0.25, 0.73 }, -- Devourer's souls, the color before Void Metamorphosis
             },
             -- oUF's rune colors per Death Knight spec, Blood, Frost and Unholy
             Runes = {

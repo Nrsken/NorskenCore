@@ -195,6 +195,7 @@ local PowerColorSpecs = {
     { key = 16, label = L['Arcane Charges'] },
     { key = 19, label = L['Essence'] },
     { key = 5,  label = L['Runes'] },
+    { key = 'SOULS', label = L['Souls'] },
 }
 
 local RuneColorSpecs = {
