@@ -140,7 +140,7 @@ local DEFAULTS = {
 -- The skinning addon keeps a namespace under globalMedia in old saves, it isn't shared
 local NOT_SHARED = 'blizzardFonts'
 
-local sharedDB, anchorsDB
+local sharedDB, anchorsDB, cdmAnchorDB
 local hadSavedValues
 
 -- The global font had an off switch until 2026-12, off meant the default font
@@ -194,6 +194,13 @@ local ANCHORS_DEFAULTS = {
     },
 }
 
+-- Own namespace too, ElvUI movers by name
+local CDM_ANCHOR_DEFAULTS = {
+    global = {
+        ElvUI = {},
+    },
+}
+
 function Core.Ace:OnInitialize()
     -- Read before AceDB fills in the defaults
     -- An addon's own settings only count on a fresh store
@@ -201,6 +208,7 @@ function Core.Ace:OnInitialize()
     hadSavedValues = saved ~= nil and saved.global ~= nil and next(saved.global) ~= nil
     sharedDB = LibStub('AceDB-3.0'):New('NorskenCoreDB', DEFAULTS, true)
     anchorsDB = sharedDB:RegisterNamespace('Anchors', ANCHORS_DEFAULTS)
+    cdmAnchorDB = sharedDB:RegisterNamespace('CDMAnchor', CDM_ANCHOR_DEFAULTS)
     Core.GlobalFontWasOff = UpgradeFontSwitch(sharedDB.global.globalMedia)
     Rebuild()
 end
@@ -213,6 +221,11 @@ end
 ---@return table
 function Core:GetAnchorsSettings()
     return anchorsDB.global
+end
+
+---@return NorskenCore.CDMAnchorSettings
+function Core:GetCDMAnchorSettings()
+    return cdmAnchorDB.global
 end
 
 ---What only this character needs kept, never exported

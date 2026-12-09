@@ -259,3 +259,15 @@
 ---@field Width number
 ---@field color table
 ---@field sparkTexture string
+
+---Read with GetCDMAnchorSettings
+---@class NorskenCore.CDMAnchorSettings
+---@field ElvUI table<string, NorskenCore.ElvUIAnchor> by ElvUI mover name
+
+---An ElvUI mover hung off the CDM anchor
+---@class NorskenCore.ElvUIAnchor
+---@field AnchorFrom FramePoint
+---@field AnchorTo FramePoint
+---@field XOffset number
+---@field YOffset number
+---@field Replaced table<string, string|false> the mover's own string per ElvUI profile, false when it had none
