@@ -352,22 +352,23 @@ end
 local function SetFontJustify(self, source, parent, offsetX, offsetY, skip, bound, flip)
     if not source then return false end
 
+    local anchor
+    if type(source) == 'string' then
+        anchor = source
+    else
+        anchor = source.Position.AnchorFrom
+    end
+
+    -- The anchor as read now, a profile switch empties the DB block a hidden string holds
     if not skip then
         styledJustify[self] = {
-            source = source,
+            anchor = anchor,
             parent = parent,
             offsetX = offsetX,
             offsetY = offsetY,
             bound = bound,
             flip = flip,
         }
-    end
-
-    local anchor
-    if type(source) == 'string' then
-        anchor = source
-    else
-        anchor = source.Position.AnchorFrom
     end
 
     -- Flip X inward on a side anchor, so a text with a backdrop stays inside the frame edge
@@ -413,7 +414,7 @@ function Core:RefreshFontStyles()
     end
     -- After the font pass, so a placed string takes its anchor's again
     for fs, data in pairs(styledJustify) do
-        SetFontJustify(fs, data.source, data.parent, data.offsetX, data.offsetY, true, data.bound, data.flip)
+        SetFontJustify(fs, data.anchor, data.parent, data.offsetX, data.offsetY, true, data.bound, data.flip)
     end
 end
 
