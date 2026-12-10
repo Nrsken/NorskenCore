@@ -200,7 +200,7 @@
 
 ---@class KajiGUIDropdownConfig : KajiGUIWidgetConfig
 ---@field options? table key to text, a list of strings or a list of KajiGUIDropdownOption
----@field media? "font"|"statusbar"|"sound"|"border"|"background" lists and previews LSM media, given options in front
+---@field media? "font"|"statusbar"|"spark"|"sound"|"border"|"background" lists and previews LSM media, given options in front
 ---@field value? any
 ---@field callback? fun(value: any)
 ---@field searchable? boolean

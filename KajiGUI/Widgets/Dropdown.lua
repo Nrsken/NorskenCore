@@ -28,7 +28,7 @@ list has closed, so one that rebuilds the page never cuts the close short
 ## Example
 
 row:Dropdown(L['Font'], {
-    media = 'font', -- 'font', 'statusbar', 'sound', 'border', 'background' or any LSM type
+    media = 'font', -- 'font', 'statusbar', 'spark', 'sound', 'border' or 'background'
     options = { -- key to text, a list of texts or a list of these, in front of the media
         { value = 'None', text = L['None'] },
         {
