@@ -76,6 +76,7 @@ function EditBox:SetFontJustify(source, parent, offsetX, offsetY, skip, bound, f
 ---@field NCRefreshGridPoint fun(self: Frame, relativeTo?: Frame) places it again where its last NCSetGridPoint put it, after a resize or onto relativeTo
 ---@field NCDisablePixelSnap fun(self: Frame) Disable Blizzard's grid snapping / texel bias on this object
 ---@field NCAddBorders fun(self: Frame, inset: number?, keepPixelSnap: boolean?) Four 1px OVERLAY edges, inset from the frame's edges (default 0); does nothing on a frame that has them
+---@field NCSnapBackdrop fun(self: Frame) Draws the background inset and edges in the frame's own pixels, after its scale changes
 ---@field SetBorderLayer fun(self: Frame, layer: string, sublevel?: number) Set the draw layer of all 4 edges (e.g. 'ARTWORK', 'OVERLAY')
 ---@field SetBorderParent fun(self: Frame, parent: Frame) Draw the edges from another frame (one above a statusbar fill)
 ---@field SetBorderShown fun(self: Frame, shown: boolean) Show/hide all 4 edges
@@ -239,6 +240,7 @@ function Frame:NCStyleChildFontStrings(source, getSize, outline, shadow, skip, s
 ---@field NCDisablePixelSnap fun(self: Button) Disable Blizzard's grid snapping / texel bias on this object
 ---@field NCStyleButton fun(self: Button, style: NorskenCore.ButtonStyle, noHover?: boolean, noPushed?: boolean, noChecked?: boolean) Hover, pushed and checked looks in the button's own state slots
 ---@field NCAddBorders fun(self: Button, inset: number?, keepPixelSnap: boolean?) Four 1px OVERLAY edges, inset from the frame's edges (default 0); does nothing on a frame that has them
+---@field NCSnapBackdrop fun(self: Button) Draws the background inset and edges in the frame's own pixels, after its scale changes
 ---@field SetBorderLayer fun(self: Button, layer: string, sublevel?: number) Set the draw layer of all 4 edges (e.g. 'ARTWORK', 'OVERLAY')
 ---@field SetBorderParent fun(self: Button, parent: Frame) Draw the edges from another frame (one above a statusbar fill)
 ---@field SetBorderShown fun(self: Button, shown: boolean) Show/hide all 4 edges
@@ -303,6 +305,7 @@ function Button:NCApplyPosition(Config, extraX, extraY) end
 ---@field NCRefreshGridPoint fun(self: StatusBar, relativeTo?: Frame) places it again where its last NCSetGridPoint put it, after a resize or onto relativeTo
 ---@field NCDisablePixelSnap fun(self: StatusBar) Disable Blizzard's grid snapping / texel bias on this object
 ---@field NCAddBorders fun(self: StatusBar, inset: number?, keepPixelSnap: boolean?) Four 1px OVERLAY edges, inset from the frame's edges (default 0); does nothing on a frame that has them
+---@field NCSnapBackdrop fun(self: StatusBar) Draws the background inset and edges in the frame's own pixels, after its scale changes
 ---@field SetBorderLayer fun(self: StatusBar, layer: string, sublevel?: number) Set the draw layer of all 4 edges (e.g. 'ARTWORK', 'OVERLAY')
 ---@field SetBorderParent fun(self: StatusBar, parent: Frame) Draw the edges from another frame (one above a statusbar fill)
 ---@field SetBorderShown fun(self: StatusBar, shown: boolean) Show/hide all 4 edges

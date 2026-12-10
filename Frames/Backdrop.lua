@@ -1,6 +1,9 @@
 ---@class NorskenCore
 local Core = select(2, ...)
 local methods = Core.FrameMethods
+local ToPixelGrid = Core.Pixel.ToPixelGrid
+local GetMult = Core.Pixel.GetMult
+local GetStep = Core.Pixel.GetStep
 
 local CreateFrame = CreateFrame
 local ipairs = ipairs
@@ -16,6 +19,9 @@ local CreateTexture = CreateFrame('Frame').CreateTexture
 ---@class PublicBackdropMixin : Frame
 ---@field backdropBackground Texture?
 ---@field Borders Texture[]?
+---@field _backgroundInsetX number?
+---@field _backgroundInsetY number?
+---@field _borderInset number?
 
 ---@type PublicBackdropMixin
 local BackgroundMixin = {}
@@ -111,6 +117,33 @@ end
 
 -- Builders --
 
+-- Insets and edges count UIParent's pixels, step units each, so a scaled frame takes its own
+---@param frame Frame & PublicBackdropMixin
+---@param step number
+local function PlaceBackground(frame, step)
+    local x = ToPixelGrid(frame._backgroundInsetX) / GetMult() * step
+    local y = ToPixelGrid(frame._backgroundInsetY) / GetMult() * step
+    local background = frame.backdropBackground
+    background:SetPoint('TOPLEFT', frame, 'TOPLEFT', x, -y)
+    background:SetPoint('BOTTOMRIGHT', frame, 'BOTTOMRIGHT', -x, y)
+end
+
+---@param frame Frame & PublicBackdropMixin
+---@param step number
+local function PlaceEdges(frame, step)
+    local i = ToPixelGrid(frame._borderInset) / GetMult() * step
+    local thickness = ToPixelGrid(1) / GetMult() * step
+    local top, left, bottom, right = frame.Borders[1], frame.Borders[2], frame.Borders[3], frame.Borders[4]
+    top:SetPoint('TOPLEFT', frame, 'TOPLEFT', i, -i)
+    top:SetPoint('TOPRIGHT', frame, 'TOPRIGHT', -i, -i)
+    top:SetHeight(thickness)
+    bottom:SetPoint('BOTTOMLEFT', frame, 'BOTTOMLEFT', i, i)
+    bottom:SetPoint('BOTTOMRIGHT', frame, 'BOTTOMRIGHT', -i, i)
+    bottom:SetHeight(thickness)
+    left:SetWidth(thickness)
+    right:SetWidth(thickness)
+end
+
 -- The background, 0.8 black until colored and skipped on a frame that has one
 ---@param frame Frame
 ---@param inset number? from the frame's edges, default 1 so edges at 0 sit around it
@@ -120,13 +153,12 @@ local function CreateBackdrop(frame, inset, insetY)
     ---@cast frame Frame & PublicBackdropMixin
     Mixin(frame, BackgroundMixin, BorderMixin)
 
-    local x = inset or 1
-    local y = insetY or x
+    frame._backgroundInsetX = inset or 1
+    frame._backgroundInsetY = insetY or frame._backgroundInsetX
     local background = CreateTexture(frame, nil, 'BACKGROUND')
-    background:NCSetPoint('TOPLEFT', frame, 'TOPLEFT', x, -y)
-    background:NCSetPoint('BOTTOMRIGHT', frame, 'BOTTOMRIGHT', -x, y)
     background:NCDisablePixelSnap()
     frame.backdropBackground = background
+    PlaceBackground(frame, GetMult())
     frame:SetBackgroundColor(0, 0, 0, 0.8)
 end
 
@@ -152,29 +184,20 @@ local function AddBorders(frame, inset, keepPixelSnap)
     ---@cast frame Frame & PublicBackdropMixin
     Mixin(frame, BorderMixin)
 
-    local i = inset or 0
     local top = CreateEdge(frame, keepPixelSnap)
-    top:NCSetPoint('TOPLEFT', frame, 'TOPLEFT', i, -i)
-    top:NCSetPoint('TOPRIGHT', frame, 'TOPRIGHT', -i, -i)
-    top:NCSetHeight(1)
-
     local bottom = CreateEdge(frame, keepPixelSnap)
-    bottom:NCSetPoint('BOTTOMLEFT', frame, 'BOTTOMLEFT', i, i)
-    bottom:NCSetPoint('BOTTOMRIGHT', frame, 'BOTTOMRIGHT', -i, i)
-    bottom:NCSetHeight(1)
 
     -- Sides fit between top and bottom, so translucent corners aren't drawn twice
     local left = CreateEdge(frame, keepPixelSnap)
-    left:NCSetPoint('TOPLEFT', top, 'BOTTOMLEFT')
-    left:NCSetPoint('BOTTOMLEFT', bottom, 'TOPLEFT')
-    left:NCSetWidth(1)
-
+    left:SetPoint('TOPLEFT', top, 'BOTTOMLEFT')
+    left:SetPoint('BOTTOMLEFT', bottom, 'TOPLEFT')
     local right = CreateEdge(frame, keepPixelSnap)
-    right:NCSetPoint('TOPRIGHT', top, 'BOTTOMRIGHT')
-    right:NCSetPoint('BOTTOMRIGHT', bottom, 'TOPRIGHT')
-    right:NCSetWidth(1)
+    right:SetPoint('TOPRIGHT', top, 'BOTTOMRIGHT')
+    right:SetPoint('BOTTOMRIGHT', bottom, 'TOPRIGHT')
 
     frame.Borders = { top, left, bottom, right }
+    frame._borderInset = inset or 0
+    PlaceEdges(frame, GetMult())
     frame:SetBorderColor(0, 0, 0, 1)
 end
 
@@ -182,6 +205,20 @@ end
 ---@return boolean
 local function HasBackdrop(frame)
     return frame.backdropBackground ~= nil or frame.Borders ~= nil
+end
+
+-- Draw the background inset and edges in the frame's own pixels, after its scale changes
+-- Until then a frame with a scale of its own gets them a UIParent pixel thick
+---@param frame Frame
+local function SnapBackdrop(frame)
+    ---@cast frame Frame & PublicBackdropMixin
+    local step = GetStep(frame)
+    if frame._backgroundInsetX then
+        PlaceBackground(frame, step)
+    end
+    if frame._borderInset then
+        PlaceEdges(frame, step)
+    end
 end
 
 -- Fit to text --
@@ -217,4 +254,5 @@ Core.AddBorders = AddBorders
 methods.NCCreateBackdrop = CreateBackdrop
 methods.NCAddBorders = AddBorders
 methods.NCHasBackdrop = HasBackdrop
+methods.NCSnapBackdrop = SnapBackdrop
 methods.NCFitBackdropToText = FitBackdropToText
