@@ -270,6 +270,11 @@ do
     end
 end
 
+-- Loot --
+
+-- This season's bonus roll coin, as BONUS_ROLL_REQUIRED_CURRENCY still names an old one
+Core.BONUS_ROLL_CURRENCY = 3418
+
 -- Operators --
 
 -- Picked by key, by load conditions and NorskenAuras' conditions alike
