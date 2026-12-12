@@ -29,6 +29,12 @@ local After = C_Timer.After
 Core.CDM_ANCHOR = 'NorskenCDMAnchor'
 Core.OLD_CDM_ANCHOR = 'NRSKNUF_CDMAnchor' -- NorskenUI's name for it until 2026-12, still in old saves
 
+---Cooldown managers drawing Blizzard's own viewer icons, so the viewers must stay visible
+Core.VIEWER_SKIN_ADDONS = {
+    'SkironCooldownManager',
+    'EllesmereUICooldownManager',
+}
+
 local CDM_ADDONS = {
     -- Skiron Cooldown Manager by Permok
     {
