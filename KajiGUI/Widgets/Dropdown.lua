@@ -352,7 +352,7 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
 
     -- Plain text unless the caller passed its own accentColor
     local function PaintValue()
-        local c = row._accentOverride and accent or row.gui.theme.textPrimary
+        local c = row._accentSource and accent or row.gui.theme.textPrimary
         selectedText:SetTextColor(c[1], c[2], c[3], c[4] or 1)
     end
     PaintValue()
@@ -987,13 +987,10 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
     -- re-tint is written once here and replayed by UpdateColors
     row._restyle = function()
         local active = row.gui.theme
-        if not row._accentOverride then
-            accent[1], accent[2], accent[3], accent[4] =
-                active.accent[1], active.accent[2], active.accent[3], active.accent[4] or 1
-        end
-        if not row._bgOverride then
-            bg[1], bg[2], bg[3] = active.bgMedium[1], active.bgMedium[2], active.bgMedium[3]
-        end
+        local accentSource = row._accentSource or active.accent
+        accent[1], accent[2], accent[3], accent[4] = accentSource[1], accentSource[2], accentSource[3], accentSource[4] or 1
+        local bgSource = row._bgSource or active.bgMedium
+        bg[1], bg[2], bg[3] = bgSource[1], bgSource[2], bgSource[3]
 
         local edge = active.widgetBorder
         Kaji.RefreshBackdrop(dropdownButton)
@@ -1057,12 +1054,12 @@ function DropdownMixin:OnAcquire(parent, labelText, config)
     local source = config.accentColor or theme.accent
     local accent = self._accentColor
     accent[1], accent[2], accent[3], accent[4] = source[1], source[2], source[3], source[4] or 1
-    self._accentOverride = config.accentColor ~= nil
+    self._accentSource = config.accentColor
 
     local bgSource = config.bgColor or theme.bgMedium
     local bg = self._bgColor
     bg[1], bg[2], bg[3] = bgSource[1], bgSource[2], bgSource[3]
-    self._bgOverride = config.bgColor ~= nil
+    self._bgSource = config.bgColor
 
     self.label:SetText(labelText or '')
     self.gui:SetTooltip(self, labelText, config.tooltip)
@@ -1112,8 +1109,8 @@ function DropdownMixin:OnRelease()
     self._itemActions = nil
     self._currentValue = nil
     self._multiSelect = false
-    self._accentOverride = nil
-    self._bgOverride = nil
+    self._accentSource = nil
+    self._bgSource = nil
     self._selectedSet = nil
     self._mediaType = nil
     self._hasPending, self._pendingValue = false, nil

@@ -243,11 +243,10 @@ end
 function ButtonMixin:UpdateColors()
     local theme = self.gui.theme
 
+    -- Read again each time, so a caller's own accent table can change under us as the theme's does
     local accent = self._accentColor
-    if not self._accentOverride then
-        accent[1], accent[2], accent[3], accent[4] =
-            theme.accent[1], theme.accent[2], theme.accent[3], theme.accent[4] or 1
-    end
+    local source = self._accentSource or theme.accent
+    accent[1], accent[2], accent[3], accent[4] = source[1], source[2], source[3], source[4] or 1
 
     -- The hover animator rests on the border color, so reseat it after a palette change
     self._syncBorder(theme.widgetBorder[1], theme.widgetBorder[2], theme.widgetBorder[3], theme.widgetBorder[4] or 1)
@@ -300,7 +299,7 @@ function ButtonMixin:OnAcquire(parent, buttonText, config)
     local source = config.accentColor or theme.accent
     local accent = self._accentColor
     accent[1], accent[2], accent[3], accent[4] = source[1], source[2], source[3], source[4] or 1
-    self._accentOverride = config.accentColor ~= nil
+    self._accentSource = config.accentColor
 
     self._selected = config.selected == true
     self._callback = config.callback
@@ -348,7 +347,7 @@ end
 function ButtonMixin:OnRelease()
     self._callback = nil
     self._labelAlpha = nil
-    self._accentOverride = nil
+    self._accentSource = nil
     self._selected = false
     self._selectionStyle = 'fill'
     self._bare = false
