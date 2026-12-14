@@ -141,7 +141,7 @@ local DEFAULTS = {
 -- The skinning addon keeps a namespace under globalMedia in old saves, it isn't shared
 local NOT_SHARED = 'blizzardFonts'
 
-local sharedDB, anchorsDB, cdmAnchorDB
+local sharedDB, anchorsDB, cdmAnchorDB, charactersDB
 local hadSavedValues
 
 -- The global font had an off switch until 2026-12, off meant the default font
@@ -202,6 +202,11 @@ local CDM_ANCHOR_DEFAULTS = {
     },
 }
 
+-- Own namespace too, every character that logged in by GUID
+local CHARACTERS_DEFAULTS = {
+    global = {},
+}
+
 function Core.Ace:OnInitialize()
     -- Read before AceDB fills in the defaults
     -- An addon's own settings only count on a fresh store
@@ -210,6 +215,7 @@ function Core.Ace:OnInitialize()
     sharedDB = LibStub('AceDB-3.0'):New('NorskenCoreDB', DEFAULTS, true)
     anchorsDB = sharedDB:RegisterNamespace('Anchors', ANCHORS_DEFAULTS)
     cdmAnchorDB = sharedDB:RegisterNamespace('CDMAnchor', CDM_ANCHOR_DEFAULTS)
+    charactersDB = sharedDB:RegisterNamespace('Characters', CHARACTERS_DEFAULTS)
     Core.GlobalFontWasOff = UpgradeFontSwitch(sharedDB.global.globalMedia)
     Rebuild()
 end
@@ -227,6 +233,12 @@ end
 ---@return NorskenCore.CDMAnchorSettings
 function Core:GetCDMAnchorSettings()
     return cdmAnchorDB.global
+end
+
+---Every character that logged in with a Norsken addon, by GUID
+---@return table<string, NorskenCore.Character>
+function Core:GetCharacters()
+    return charactersDB.global
 end
 
 ---What only this character needs kept, never exported

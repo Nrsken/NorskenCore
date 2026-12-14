@@ -264,6 +264,14 @@
 ---@class NorskenCore.CDMAnchorSettings
 ---@field ElvUI table<string, NorskenCore.ElvUIAnchor> by ElvUI mover name
 
+---A character in GetCharacters, written at its login
+---@class NorskenCore.Character
+---@field name string
+---@field realm string
+---@field classFile NorskenCore.ClassFile
+---@field level number
+---@field realmKey string? the realm as whispers take it, set once in the world
+
 ---An ElvUI mover hung off the CDM anchor
 ---@class NorskenCore.ElvUIAnchor
 ---@field AnchorFrom FramePoint

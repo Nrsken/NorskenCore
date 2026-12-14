@@ -2,10 +2,13 @@
 local Core = select(2, ...)
 
 local GetSpecializationInfoForClassID = GetSpecializationInfoForClassID
+local GetNormalizedRealmName = GetNormalizedRealmName
 local GetNumGroupMembers = GetNumGroupMembers
 local GetNumClasses = GetNumClasses
+local GetRealmName = GetRealmName
 local UnitFullName = UnitFullName
 local UnitClass = UnitClass
+local UnitLevel = UnitLevel
 local IsInRaid = IsInRaid
 local UnitGUID = UnitGUID
 local UnitRace = UnitRace
@@ -37,11 +40,29 @@ end
 -- Core enables first, so an addon's own OnEnable can read the spec
 function Core.Ace:OnEnable()
     UpdateSpec()
+    Core:GetCharacters()[Core.MyGUID] = {
+        name = Core.MyName,
+        realm = GetRealmName(),
+        classFile = Core.MyClass,
+        level = UnitLevel('player'),
+    }
     -- Every addon that needs Core has loaded by now
     Core:CheckAddonVersions()
 end
 
 Core.Libs.LS.RegisterPlayerSpecChange(Core, UpdateSpec)
+
+local events = Core:EmbedEvents({})
+
+-- Whispers need it, proven to read right only once in the world
+events:RegisterEvent('PLAYER_ENTERING_WORLD', function()
+    events:UnregisterEvent('PLAYER_ENTERING_WORLD')
+    Core:GetCharacters()[Core.MyGUID].realmKey = GetNormalizedRealmName()
+end)
+
+events:RegisterEvent('PLAYER_LEVEL_UP', function(_, level)
+    Core:GetCharacters()[Core.MyGUID].level = level
+end)
 
 ---The group's unit tokens, a raid's include the player and a party's don't
 ---@return fun(): string? iterator
