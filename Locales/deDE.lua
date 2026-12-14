@@ -345,6 +345,7 @@ L['No anchor selected. Click an overlay to select it.'] = "Kein Anker ausgewähl
 L['X Offset:'] = "X-Versatz:"
 L['Y Offset:'] = "Y-Versatz:"
 L['Show'] = "Anzeigen"
+L['Hide'] = "Verbergen"
 L['Shift'] = "Umschalt"
 L['Alt'] = "ALT"
 L['Ctrl'] = "STRG"

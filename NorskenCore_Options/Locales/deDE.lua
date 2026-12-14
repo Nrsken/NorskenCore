@@ -2,6 +2,8 @@
 local L = (_G.NorskenCore --[[@as NorskenCore]]):NewLocale('deDE')
 
 L['Reload UI'] = "UI neu laden"
+L['Information'] = "Informationen"
+L['Never'] = "Nie"
 L['Anchor'] = "Anker"
 L['Reverse Swipe'] = "Swipe umkehren"
 L['Sort Method'] = "Sortiermethode"

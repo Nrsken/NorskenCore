@@ -348,6 +348,7 @@ L['Reset to Default'] = true
 L['X Offset:'] = true
 L['Y Offset:'] = true
 L['Show'] = true
+L['Hide'] = true
 L['All'] = true
 L['Boss & Arena'] = true
 L['Action Bars'] = true

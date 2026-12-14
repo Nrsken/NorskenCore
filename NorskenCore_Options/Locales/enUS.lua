@@ -2,6 +2,8 @@
 local L = (_G.NorskenCore --[[@as NorskenCore]]):NewLocale('enUS')
 
 L['Reload UI'] = true
+L['Information'] = true
+L['Never'] = true
 L['Anchor'] = true
 L['Reverse Swipe'] = true
 L['Sort Method'] = true
