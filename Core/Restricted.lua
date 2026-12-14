@@ -22,6 +22,7 @@ local type = type
 
 local GetAddOnRestrictionState = C_RestrictedActions.GetAddOnRestrictionState
 local IsEncounterInProgress = C_InstanceEncounter.IsEncounterInProgress
+local InChatMessagingLockdown = C_ChatInfo.InChatMessagingLockdown
 local ShouldCooldownsBeSecret = C_Secrets.ShouldCooldownsBeSecret
 local GetSpellAuraSecrecy = C_Secrets.GetSpellAuraSecrecy
 local ShouldAurasBeSecret = C_Secrets.ShouldAurasBeSecret
@@ -174,6 +175,25 @@ function Core:RunWhenSafe(fn)
     end
 end
 
+-- Chat Queue --
+
+local chatQueue = {}
+local chatQueuedFns = {}
+
+---Run fn now unless addon messages are locked down, then once they're allowed again
+---@param fn function
+function Core:RunWhenChatAllowed(fn)
+    -- A message sent in lockdown is dropped, not delayed
+    if InChatMessagingLockdown() then
+        if chatQueuedFns[fn] then return end
+
+        chatQueuedFns[fn] = true
+        chatQueue[#chatQueue + 1] = fn
+    else
+        fn()
+    end
+end
+
 -- Restriction State Tracking --
 
 local active = {}
@@ -272,6 +292,22 @@ end
 
 -- Lifecycle --
 
+-- Taken off first so a callback may queue again
+local function RunQueue(queue, queued)
+    if #queue == 0 then return end
+
+    local fns = {}
+    for i = 1, #queue do
+        fns[i] = queue[i]
+    end
+    wipe(queue)
+    wipe(queued)
+    -- One erroring callback must not strand the ones queued behind it
+    for i = 1, #fns do
+        Core:SafeCall(fns[i])
+    end
+end
+
 function Restricted:PLAYER_REGEN_DISABLED()
     lockdown = true
     self:SendMessage('NRSKNUI_COMBAT_CHANGED', true)
@@ -280,16 +316,7 @@ end
 function Restricted:PLAYER_REGEN_ENABLED()
     lockdown = false
 
-    -- Flush protected work queued during combat
-    if #combatQueue > 0 then
-        local snapshot = combatQueue
-        combatQueue = {}
-        wipe(queuedFns)
-        -- One erroring callback must not strand the protected work queued behind it
-        for i = 1, #snapshot do
-            Core:SafeCall(snapshot[i])
-        end
-    end
+    RunQueue(combatQueue, queuedFns)
 
     self:SendMessage('NRSKNUI_COMBAT_CHANGED', false)
 end
@@ -308,6 +335,11 @@ function Restricted:ADDON_RESTRICTION_STATE_CHANGED(_, restrictionType, state)
     -- Activating and Active both count as on, only Inactive is off
     active[TYPE_NAMES[restrictionType]] = state ~= RestrictionInactive
     Recompute()
+
+    -- Chat lockdown has no event of its own, so every restriction change looks again
+    if not InChatMessagingLockdown() then
+        RunQueue(chatQueue, chatQueuedFns)
+    end
 end
 
 function Restricted:OnEnable()
