@@ -36,6 +36,7 @@ Core.Media = {
     Solid = SOLID,
     GUITextures = 'Interface\\AddOns\\NorskenCore\\Media\\GUITextures\\',
     Buttons = 'Interface\\AddOns\\NorskenCore\\Media\\Buttons\\',
+    Banners = 'Interface\\AddOns\\NorskenCore\\Media\\Banners\\',
     -- The white Norsken mark, tinted by whoever draws it
     Logo = 'Interface\\AddOns\\NorskenCore\\Media\\Logo\\NorskenLogo.png',
     LogoBG = 'Interface\\AddOns\\NorskenCore\\Media\\Logo\\NorskenLogoBG.png',
