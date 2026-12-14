@@ -446,6 +446,7 @@ L['Dispel'] = true
 L['Status'] = true
 L['%s needs a newer NorskenCore, update NorskenCore.'] = true
 L['%s is too old for this NorskenCore, update %s.'] = true
+L['%s %s is out, you have %s.'] = true
 L['%s is missing, reinstall %s.'] = true
 L['%s is version %s but %s is %s, update both.'] = true
 L['GUI position and size reset to defaults.'] = true
