@@ -273,6 +273,40 @@ function AuraLook.DispelIconRows(card, page, style, set, mixed)
     })
 end
 
+---An icon's zoom under its Use Global Zoom toggle, for an icon display and a bar's icon
+---@param card table
+---@param page table
+---@param style table read side
+---@param set fun(path: string[], value: any, part: NorskenCore.Apply)
+---@param mixed fun(path: (string|number)[], default: any?): KajiGUIMixedEntry[]?
+---@param shown string the page condition for the icon being shown
+function AuraLook.ZoomRow(card, page, style, set, mixed, shown)
+    page:SetCondition('cdm:customZoom', function() return style.UseGlobalZoom == false or mixed({ 'UseGlobalZoom' }) end)
+
+    local zoomRow = card:Row(ROW_HEIGHT)
+    zoomRow:Checkbox(L['Use Global Zoom'], {
+        width = 0.5,
+        conditions = { shown },
+        tooltip = L['The icon zoom from the General page.'],
+        value = style.UseGlobalZoom,
+        mixed = mixed({ 'UseGlobalZoom' }),
+        callback = function(checked)
+            set({ 'UseGlobalZoom' }, checked, Apply.Look)
+            page:Refresh()
+        end,
+    })
+    zoomRow:Slider(L['Zoom'], {
+        width = 0.5,
+        conditions = { shown, 'cdm:customZoom' },
+        min = 0,
+        max = 1,
+        step = 0.01,
+        value = style.Zoom,
+        mixed = mixed({ 'Zoom' }),
+        callback = function(value) set({ 'Zoom' }, value, Apply.Look) end,
+    })
+end
+
 ---@param card table
 ---@param page table
 ---@param style table read side
@@ -311,17 +345,7 @@ function AuraLook.IconSettings(card, page, style, set, mixed, sourceRows)
         mixed = mixed({ 'Desaturate' }),
         callback = function(checked) set({ 'Desaturate' }, checked, Apply.Color) end,
     })
-    lookRow:Slider(L['Zoom'], {
-        width = 0.5,
-        min = 0,
-        max = 1,
-        step = 0.01,
-        conditions = { 'cdm:icon' },
-        value = style.Zoom or Core.GlobalZoom,
-        mixed = mixed({ 'Zoom' }, Core.GlobalZoom),
-        callback = function(value) set({ 'Zoom' }, value, Apply.Look) end,
-    })
-    card:Row(ROW_HEIGHT):Checkbox(L['Keep Aspect Ratio'], {
+    lookRow:Checkbox(L['Keep Aspect Ratio'], {
         width = 0.5,
         conditions = { 'cdm:icon' },
         tooltip = L['Crop the icon to the frame shape instead of stretching it.'],
@@ -329,6 +353,7 @@ function AuraLook.IconSettings(card, page, style, set, mixed, sourceRows)
         mixed = mixed({ 'KeepAspectRatio' }),
         callback = function(checked) set({ 'KeepAspectRatio' }, checked, Apply.Look) end,
     })
+    AuraLook.ZoomRow(card, page, style, set, mixed, 'cdm:icon')
 end
 
 ---@param card table

@@ -68,6 +68,7 @@
 ---@class NorskenCore.GlobalMedia
 ---@field [string] any
 ---@field Enabled boolean
+---@field IconZoom number
 ---@field blizzardFonts NorskenCore.GlobalMedia.blizzardFonts
 ---@field durationBreakpointColors boolean
 ---@field durationCurveColors boolean

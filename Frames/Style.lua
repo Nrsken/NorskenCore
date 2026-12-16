@@ -3,19 +3,57 @@ local Core = select(2, ...)
 local ButtonStyle = Core.Enum.ButtonStyle
 local methods = Core.FrameMethods
 
+local setmetatable = setmetatable
 local ipairs = ipairs
 local select = select
+local pairs = pairs
 local type = type
 local _G = _G
 
 -- Icons --
 
--- Crop an icon's edges, by Core.GlobalZoom unless given a zoom
+local WEAK_KEYS = { __mode = 'k' }
+
+-- Every texture on the global zoom, with the ratio it's cut to and the left edge its crop got
+---@type table<Texture, number>
+local followRatios = setmetatable({}, WEAK_KEYS)
+---@type table<Texture, number>
+local followEdges = setmetatable({}, WEAK_KEYS)
+
+-- Crop an icon's edges by the global zoom or its own, down to a width to height ratio
 ---@param object Texture
 ---@param zoom number?
-local function SetZoom(object, zoom)
-    local crop = 0.25 * (zoom or Core.GlobalZoom)
-    object:SetTexCoord(crop, 1 - crop, crop, 1 - crop)
+---@param ratio number?
+local function SetZoom(object, zoom, ratio)
+    ratio = ratio or 1
+    local margin = 0.25 * (zoom or Core:GetSharedSettings().globalMedia.IconZoom)
+    local span = 1 - 2 * margin
+    local x, y = margin, margin
+    if ratio > 1 then
+        y = y + span * (1 - 1 / ratio) / 2
+    elseif ratio < 1 then
+        x = x + span * (1 - ratio) / 2
+    end
+    object:SetTexCoord(x, 1 - x, y, 1 - y)
+
+    if zoom then
+        followRatios[object], followEdges[object] = nil, nil
+    else
+        followRatios[object] = ratio
+        -- Read back, as the texture rounds it and an atlas moves it
+        followEdges[object] = object:GetTexCoord()
+    end
+end
+
+---Crop every icon on the global zoom again, after it changed
+function Core:RefreshIconZoom()
+    for texture, ratio in pairs(followRatios) do
+        -- One cropped another way since then isn't ours anymore
+        local left = texture:GetTexCoord()
+        if left == followEdges[texture] then
+            SetZoom(texture, nil, ratio)
+        end
+    end
 end
 
 -- Buttons --

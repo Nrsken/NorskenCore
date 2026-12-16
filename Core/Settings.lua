@@ -105,6 +105,7 @@ local DEFAULTS = {
             profileBar = { statusBar = 'NorskenUI' },
             profileSpark = { sparkTexture = 'Solid', Scale = 1, Width = 2, color = { 1, 1, 1, 1 } },
             profileBorder = { BorderColor = { 0, 0, 0, 1 }, BackdropColor = { 0, 0, 0, 0.8 } },
+            IconZoom = 0.3,
             -- Duration text
             durationBreakpointColors = true,
             durationCurveColors = false,
@@ -445,6 +446,7 @@ function Core:ApplySharedSettings(block)
     -- An import reads the string's own switch for its blocks, so the load time answer stays
     UpgradeFontSwitch(shared.globalMedia)
     Rebuild()
+    Core:RefreshIconZoom()
 
     -- Every addon re-applies, not only the one importing, as the font may have changed too
     Core:SharedSettingsChanged(Core.Enum.Apply.All)

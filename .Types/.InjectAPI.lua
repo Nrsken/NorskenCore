@@ -363,7 +363,7 @@ function StatusBar:NCApplyPosition(Config, extraX, extraY) end
 ---@field NCSetGridPoint fun(self: Texture, point: string, relativeTo?: Frame|string, relativePoint?: string, offsetX?: number, offsetY?: number) SetPoint but snaps the resulting edges onto the pixel grid (for anchoring to off-grid frames)
 ---@field NCRefreshGridPoint fun(self: Texture, relativeTo?: Frame) places it again where its last NCSetGridPoint put it, after a resize or onto relativeTo
 ---@field NCDisablePixelSnap fun(self: Texture) Disable Blizzard's grid snapping / texel bias on this texture
----@field NCSetZoom fun(self: Texture, zoom?: number) Apply a zoom crop via SetTexCoord (uses NRSKNUI.GlobalZoom when omitted)
+---@field NCSetZoom fun(self: Texture, zoom?: number, ratio?: number) Crop an icon's edges by the global zoom or its own, down to a width to height ratio
 ---@field NCStripTextures fun(self: Texture, mode?: string, arg?: string|string[]) Strip this texture (clear, or per `mode`). Same modes as the frame version.
 local Texture
 
@@ -374,11 +374,12 @@ local Texture
 ---@param arg? string|string[] 'Keyed': the action for every texture it reaches ('Alpha', 'ClearHide', 'Kill'), clear by default · 'Layer'/'Atlas': the draw layer(s) or atlas name(s) to hide
 function Texture:NCStripTextures(mode, arg) end
 
----Apply a zoom crop via SetTexCoord (uses NRSKNUI.GlobalZoom when omitted).
+---Crop an icon's edges by the global icon zoom or its own. Without a zoom it follows the global one as it changes.
 ---
 ---[Documentation](https://github.com/Nrsken/NorskenUI/blob/PTR/Docs/API.md#ncsetzoom-texture)
 ---@param zoom? number
-function Texture:NCSetZoom(zoom) end
+---@param ratio? number width over height, to crop a wide or tall icon rather than stretch it
+function Texture:NCSetZoom(zoom, ratio) end
 
 -- MaskTextures and Lines get the pixel methods too (injected in InjectAPI).
 ---@class MaskTexture ---@diagnostic disable-line: class-shadows-builtin

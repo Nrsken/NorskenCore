@@ -359,7 +359,8 @@
 ---@field Width number
 ---@field Height number
 ---@field KeepAspectRatio boolean
----@field Zoom number?
+---@field UseGlobalZoom boolean
+---@field Zoom number its own, read with UseGlobalZoom off
 ---@field Color number[]
 ---@field Desaturate boolean
 ---@field IconSource string

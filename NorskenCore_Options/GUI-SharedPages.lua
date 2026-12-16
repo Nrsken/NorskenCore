@@ -330,6 +330,7 @@ local PREVIEW_BAR_HEIGHT = 22
 local PREVIEW_FILL = 0.62
 local PREVIEW_PAD = 12 -- checker showing around the bar, so the backdrop and border sit on it
 local PREVIEW_CHECKER = Core.Media.GUITextures .. 'PreviewChecker.png'
+local PREVIEW_ICON_GAP = 4
 
 -- GUI-only sentinel for the flat backdrop, the db stores nil.
 local FLAT_BACKGROUND = '__FLAT'
@@ -352,6 +353,7 @@ function PreviewMixin:Refresh()
     self.holder:SetBackgroundTexture(Core:GetBarBackground())
     self.holder:SetBackgroundColor(bg[1], bg[2], bg[3], bg[4])
     self.borders:SetBorderColor(border[1], border[2], border[3], border[4])
+    self.iconHolder:SetBorderColor(border[1], border[2], border[3], border[4])
     self.bar:SetStatusBarTexture(Core:GetStatusbar())
     self.bar:SetStatusBarColor(c.r, c.g, c.b, 1)
     Core:SetSpark(self.spark, nil, PREVIEW_BAR_HEIGHT)
@@ -370,9 +372,20 @@ Kaji:RegisterWidgetType(PREVIEW_TYPE, function()
     checker:SetVertTile(true)
     checker:SetAllPoints()
 
+    local iconHolder = CreateFrame('Frame', nil, frame)
+    iconHolder:NCSetSize(PREVIEW_BAR_HEIGHT, PREVIEW_BAR_HEIGHT)
+    iconHolder:NCSetPoint('LEFT', frame, 'LEFT', PREVIEW_PAD, 0)
+    iconHolder:NCAddBorders()
+    frame.iconHolder = iconHolder
+
+    local icon = iconHolder:CreateTexture(nil, 'ARTWORK')
+    icon:NCSetInside(iconHolder)
+    icon:SetTexture(Core.QuestionMarkTexture)
+    icon:NCSetZoom()
+
     local holder = CreateFrame('Frame', nil, frame)
     holder:NCSetHeight(PREVIEW_BAR_HEIGHT)
-    holder:NCSetPoint('LEFT', frame, 'LEFT', PREVIEW_PAD, 0)
+    holder:NCSetPoint('LEFT', iconHolder, 'RIGHT', PREVIEW_ICON_GAP, 0)
     holder:NCSetPoint('RIGHT', frame, 'RIGHT', -PREVIEW_PAD, 0)
     holder:NCCreateBackdrop()
     frame.holder = holder
@@ -490,6 +503,21 @@ local function BuildTexturesPage(page, db)
                 end,
             })
         end
+
+        c:Separator(L['Icons'], { useLabel = true })
+        c:Row(ROW_HEIGHT):Slider(L['Zoom'], {
+            width = 1,
+            min = 0,
+            max = 1,
+            step = 0.01,
+            value = db.IconZoom,
+            tooltip = L['How far every icon is cropped in, unless it has its own zoom.'],
+            -- Only the icons following it are cropped again, so no addon has to re-apply
+            callback = function(val)
+                db.IconZoom = val
+                Core:RefreshIconZoom()
+            end,
+        })
 
         c:Separator(L['Borders & Backdrops'], { useLabel = true })
         local colorRow = c:Row(ROW_HEIGHT_LAST, 0)

@@ -10,6 +10,7 @@ local setmetatable = setmetatable
 local tremove = table.remove
 local CopyTable = CopyTable
 local select = select
+local abs = math.abs
 local pairs = pairs
 local type = type
 
@@ -19,6 +20,8 @@ Core.ICON_STYLE_TEMPLATE = {
     Width = 40,
     Height = 40,
     KeepAspectRatio = false,
+    UseGlobalZoom = true,
+    Zoom = Core:GetSharedDefaults().globalMedia.IconZoom,
     Color = { 1, 1, 1, 1 },
     Desaturate = false,
     IconSource = 'auto',
@@ -216,6 +219,23 @@ function Core:ReadStyle(saved, template)
             return value
         end,
     })
+end
+
+-- The one zoom there was before it became a setting
+local OLD_GLOBAL_ZOOM = 0.3
+
+---Give styles saved before Use Global Zoom the toggle, on for one still at the old zoom
+---@param saved table any save, its styles are found at every depth
+function Core:UpgradeIconZoom(saved)
+    if type(saved.Zoom) == 'number' and saved.UseGlobalZoom == nil then
+        -- A slider saves 0.3 as 0.29999998
+        saved.UseGlobalZoom = abs(saved.Zoom - OLD_GLOBAL_ZOOM) < 0.001
+    end
+    for _, value in pairs(saved) do
+        if type(value) == 'table' then
+            Core:UpgradeIconZoom(value)
+        end
+    end
 end
 
 ---A saved table given every key its template has, a wrongly typed one the template's too

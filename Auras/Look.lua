@@ -271,23 +271,18 @@ end
 
 -- Icon --
 
----Crop the icon to its frame's shape, so a wide icon isn't stretched
+---Zoom the icon and crop it to its frame's shape, so a wide icon isn't stretched
 ---@param texture Texture
 ---@param style NorskenCore.IconStyle
 function Core:ApplyTexCoords(texture, style)
-    local margin = 0.25 * (style.Zoom or Core.GlobalZoom)
-    local left, right, top, bottom = margin, 1 - margin, margin, 1 - margin
-    if style.KeepAspectRatio and style.Width ~= style.Height then
-        local span = 1 - 2 * margin
-        if style.Width > style.Height then
-            local cut = span * (1 - style.Height / style.Width) / 2
-            top, bottom = top + cut, bottom - cut
-        else
-            local cut = span * (1 - style.Width / style.Height) / 2
-            left, right = left + cut, right - cut
-        end
+    local zoom, ratio
+    if not style.UseGlobalZoom then
+        zoom = style.Zoom
     end
-    texture:SetTexCoord(left, right, top, bottom)
+    if style.KeepAspectRatio then
+        ratio = style.Width / style.Height
+    end
+    texture:NCSetZoom(zoom, ratio)
 end
 
 ---The cooldown frame's own number, styled as a text
