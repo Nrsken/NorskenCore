@@ -76,6 +76,9 @@ local TIMINGS = {
 local HARMFUL_DISPELS = { 'Magic', 'Curse', 'Disease', 'Poison', 'Bleed', 'None' }
 local HELPFUL_DISPELS = { 'Magic', 'None', 'Enrage' }
 
+-- Seconds a lone dummy shows each dispel type before the next
+local DISPEL_STEP = 2
+
 local iconCache = {}
 
 ---@param spellID number
@@ -187,6 +190,33 @@ local function EntrySpell(spells, classSpells, dispel, slot)
     return DEBUFF_SPELLS[dispel] or DEBUFF_SPELLS.None
 end
 
+-- The typed dispel a lone dummy shows on this step, as most skins draw nothing untyped
+---@param dispels string[]
+---@param step number
+---@return string
+local function StepDispel(dispels, step)
+    local typed = 0
+    for _, dispel in ipairs(dispels) do
+        if dispel ~= 'None' then
+            typed = typed + 1
+        end
+    end
+    if typed == 0 then
+        return 'None'
+    end
+
+    local skip = step % typed
+    for _, dispel in ipairs(dispels) do
+        if dispel ~= 'None' then
+            if skip == 0 then
+                return dispel
+            end
+            skip = skip - 1
+        end
+    end
+    return 'None'
+end
+
 -- Fill in one display's fake auras, reusing the entry tables so a rebuild allocates nothing
 ---@param state AuraPreviewState
 local function BuildEntries(state)
@@ -213,6 +243,10 @@ local function BuildEntries(state)
     local lead = state.lead
     local leadCount = lead and lead.count or 0
 
+    -- A dummy covering its host shows one aura, so it steps through the dispel types instead
+    local step = state.config.fill and floor(GetTime() / DISPEL_STEP) or nil
+    state.dispelStep = nil
+
     local entries = state.entries
     for index = 1, state.count do
         local entry = entries[index]
@@ -233,7 +267,13 @@ local function BuildEntries(state)
             entrySpells, entryDispels, entryHarmful, entryClassSpells = resolved.spells, resolved.dispels, resolved.harmful, resolved.classSpells
             slot = index - ceil((branchIndex - 1) * state.count / #branches)
         end
-        local dispel = entryDispels[(index - 1) % #entryDispels + 1]
+        local dispel
+        if step and not entrySpells then
+            dispel = StepDispel(entryDispels, step)
+            state.dispelStep = step
+        else
+            dispel = entryDispels[(index - 1) % #entryDispels + 1]
+        end
 
         entry.branch = branchIndex
         entry.harmful = entryHarmful
@@ -725,6 +765,8 @@ local function Tick()
         -- Re-skinning waits for the tick, so a slider drag costs one pass per tick at most
         if state.dirtySkin then
             Refresh(state, true)
+        elseif state.dispelStep and floor(now / DISPEL_STEP) ~= state.dispelStep then
+            Refresh(state, false)
         end
 
         for index = 1, state.count do
@@ -780,6 +822,7 @@ end
 ---@field lead NorskenCore.AuraPreviewLead?
 ---@field frame AuraPreviewFrame? built the first time it shows
 ---@field dirtySkin boolean?
+---@field dispelStep number? the step a lone dummy's dispel type is on, nil when it doesn't step
 
 -- The container is only ever a key, a method call on it would touch its forbidden aspects
 ---@param container table
