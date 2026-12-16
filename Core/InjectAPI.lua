@@ -45,6 +45,7 @@ do
         object = EnumerateFrames(object)
     end
 
-    -- No ScrollFrame exists this early
+    -- None of these exist this early, the wardrobe's models load on demand
     Core:InjectAPI(CreateFrame('ScrollFrame'), methods)
+    Core:InjectAPI(CreateFrame('DressUpModel'), methods)
 end
