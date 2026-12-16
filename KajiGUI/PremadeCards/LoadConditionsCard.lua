@@ -6,6 +6,7 @@ local FillZoneTooltip = Kaji.LoadConditionsData.FillZoneTooltip
 local DifficultyList = Kaji.LoadConditionsData.DifficultyList
 local PlayableRaces = Kaji.LoadConditionsData.PlayableRaces
 local ClassSpecs = Kaji.LoadConditionsData.ClassSpecs
+local ParseSpells = Core.LoadConditions.ParseSpells
 local SingleSpec = Core.LoadConditions.SingleSpec
 local L = Core.L
 
@@ -29,6 +30,7 @@ page:PremadeCard('LoadConditionsCard', {
 
 local format = string.format
 local tconcat = table.concat
+local strtrim = string.trim
 local tonumber = tonumber
 local tostring = tostring
 local wipe = table.wipe
@@ -150,16 +152,27 @@ local function RaceSummary(db)
     return #picked > 0 and tconcat(picked, ', ') or nil
 end
 
+-- An ID with no spell behind it reads as itself
+---@param text string
+---@return string
+local function SpellNames(text)
+    local names = {}
+    for i, spellID in ipairs(ParseSpells(text)) do
+        names[i] = GetSpellName(spellID) or tostring(spellID)
+    end
+    return tconcat(names, ', ')
+end
+
 ---@param db table
 ---@return string?
 local function SpellsSummary(db)
     local known, notKnown = db.Spells.Known, db.Spells.NotKnown
     local parts = {}
     if known then
-        parts[#parts + 1] = GetSpellName(known) or tostring(known)
+        parts[#parts + 1] = SpellNames(known)
     end
     if notKnown then
-        parts[#parts + 1] = format(L['Not %s'], GetSpellName(notKnown) or tostring(notKnown))
+        parts[#parts + 1] = format(L['Not %s'], SpellNames(notKnown))
     end
     return #parts > 0 and tconcat(parts, ', ') or nil
 end
@@ -490,29 +503,41 @@ Kaji.premadeCards.LoadConditionsCard = {
         local function AddSpellField(key, label)
             local spells = db.Spells
             local path = { 'Spells', key }
-            local spellID = spells[key]
+            local text = spells[key]
             card:Row(theme.rowHeight):EditBox(label, {
                 width = 1,
-                value = spellID and tostring(spellID) or '',
+                value = text or '',
                 mixed = Mixed(path),
-                tooltip = L['A spell ID or the name of a spell you know. Pet spells count.'],
-                callback = function(text)
-                    local info = text ~= '' and GetSpellInfo(tonumber(text) or text) or nil
-                    spells[key] = info and info.spellID or nil
+                tooltip = L['Spell IDs or names of spells you know, separated by commas. Any one of them counts, pet spells too.'],
+                callback = function(typed)
+                    -- Saved as IDs, as a name only finds a spell the player knows
+                    local ids = {}
+                    for entry in typed:gmatch('[^,]+') do
+                        entry = strtrim(entry)
+                        local info = entry ~= '' and GetSpellInfo(tonumber(entry) or entry) or nil
+                        if info then
+                            ids[#ids + 1] = info.spellID
+                        end
+                    end
+                    spells[key] = #ids > 0 and tconcat(ids, ', ') or nil
                     fireChange(path, spells[key])
                     ScheduleRebuild()
                 end,
             })
 
-            local info = spellID and GetSpellInfo(spellID)
-            if info then
-                card:Row(24):Icon({
-                    width = 1,
-                    size = 20,
-                    texture = info.iconID,
-                    tooltip = function(tooltip) tooltip:SetSpellByID(spellID) end,
-                    text = { text = info.name, position = 'RIGHT' },
-                })
+            if not text then return end
+
+            for _, spellID in ipairs(ParseSpells(text)) do
+                local info = GetSpellInfo(spellID)
+                if info then
+                    card:Row(24):Icon({
+                        width = 1,
+                        size = 20,
+                        texture = info.iconID,
+                        tooltip = function(tooltip) tooltip:SetSpellByID(spellID) end,
+                        text = { text = info.name, position = 'RIGHT' },
+                    })
+                end
             end
         end
 

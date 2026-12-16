@@ -20,6 +20,7 @@ local UnitIsPVP = UnitIsPVP
 local UnitLevel = UnitLevel
 local IsInRaid = IsInRaid
 local tonumber = tonumber
+local tostring = tostring
 local UnitRace = UnitRace
 local LibStub = LibStub
 local wipe = table.wipe
@@ -448,10 +449,55 @@ local function SpellsChanged()
     return changed
 end
 
+-- Comma separated spell IDs, parsed once per text
+local spellLists = {} ---@type table<string, number[]>
+
+---@param text string
+---@return number[]
+local function ParseSpells(text)
+    local spells = spellLists[text]
+    if not spells then
+        spells = {}
+        for id in text:gmatch('%d+') do
+            spells[#spells + 1] = tonumber(id)
+        end
+        spellLists[text] = spells
+    end
+    return spells
+end
+
+---@param text string
+---@return boolean
+local function KnowsAny(text)
+    for _, spellID in ipairs(ParseSpells(text)) do
+        if IsKnown(spellID) then return true end
+    end
+    return false
+end
+
 local function CheckSpells(config)
-    if config.Known and not IsKnown(config.Known) then return false end
-    if config.NotKnown and IsKnown(config.NotKnown) then return false end
+    if config.Known and not KnowsAny(config.Known) then return false end
+    if config.NotKnown and KnowsAny(config.NotKnown) then return false end
     return true
+end
+
+local SPELL_KEYS = { 'Known', 'NotKnown' }
+
+-- Spell Known held one spell ID as a number until it took a list (2026-12)
+---@param block table
+local function SpellsToText(block)
+    local spells = block.Spells
+    -- A save only holds the categories someone changed
+    if not spells then return end
+
+    for _, key in ipairs(SPELL_KEYS) do
+        local value = spells[key]
+        if type(value) == 'number' then
+            spells[key] = tostring(value)
+        elseif type(value) ~= 'string' then
+            spells[key] = nil
+        end
+    end
 end
 
 -- State --
@@ -658,9 +704,12 @@ function LoadConditions:HasTalent(entryID)
     return takenTalents[entryID] == true
 end
 
----An import can carry an operator nothing compares with or a count that isn't a number
+---An import can carry an operator nothing compares with, a count that isn't a number
+---or a spell list from before lists
 ---@param load table
-function LoadConditions:ConformCompares(load)
+function LoadConditions:Conform(load)
+    SpellsToText(load)
+
     local operator = self:GetDefaults().Level.Operator
     for _, compare in ipairs({ load.Group.Size, load.Level }) do
         if not OPERATORS[compare.Operator] then
@@ -907,9 +956,17 @@ function LoadConditions:MoveCombatToState(saved)
     end)
 end
 
+---Spell Known and Not Spell Known as the text a list is saved as
+---@param saved table
+function LoadConditions:MoveSpellsToText(saved)
+    EachLoadBlock(saved, SpellsToText)
+end
+
 -- Exports --
 
 Core.LoadConditions = LoadConditions
 LoadConditions.STATES = STATES
 LoadConditions.SingleSpec = SingleSpec
+-- The load card lists what a spell text resolves to
+LoadConditions.ParseSpells = ParseSpells
 -- The load card builds its state picker from this list

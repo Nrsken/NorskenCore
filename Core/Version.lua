@@ -29,7 +29,7 @@ local PREFIX = '|cffDEDEDENorsken|r|cffb3b3b3Core|r: '
 -- Core API --
 
 local API_VERSION = 3
-local MIN_SUPPORTED = 1
+local MIN_SUPPORTED = 2
 
 function Core:CheckAddonVersions()
     for index = 1, GetNumAddOns() do
