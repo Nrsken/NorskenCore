@@ -479,7 +479,13 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
         if not row._suppressCallback then
             -- A drag lands between steps even with ObeyStepOnDrag, so put it back on one
             local minVal, maxVal = slider:GetMinMaxValues()
-            local snapped = min(maxVal, minVal + floor((val - minVal) / row._step + 0.5) * row._step)
+            local snapped
+            if row._dragging and row._stepper then
+                -- On the arrows' grid, so a dragged offset never stops between two pixels
+                snapped = max(minVal, min(maxVal, row._stepper(val, 0)))
+            else
+                snapped = min(maxVal, minVal + floor((val - minVal) / row._step + 0.5) * row._step)
+            end
             if abs(snapped - val) > row._step * 0.001 then
                 slider:SetValue(snapped)
                 return
