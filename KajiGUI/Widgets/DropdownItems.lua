@@ -117,8 +117,6 @@ local function AcquireItemButton(gui, parent)
 
     local indicator = btn:CreateFontString(nil, 'OVERLAY')
     indicator:NCSetPoint('RIGHT', btn, 'RIGHT', -gui.theme.popupTextInset, 0)
-    gui:ApplyFont(indicator, 'large')
-    indicator:SetText('•')
     indicator:Hide()
     btn._indicator = indicator
     btn._actions = {}

@@ -171,6 +171,7 @@
 ---@field _bgColor number[]
 ---@field _normalizedOptions table<any, string>
 ---@field _optionFonts table<any, string>
+---@field _optionIndicators table<any, string>
 ---@field _optionHeaders table<any, boolean>
 ---@field _optionTooltips table<any, string>
 ---@field _optionSpells table<any, number>
@@ -191,7 +192,7 @@
 ---@field text string
 ---@field color? table the option's text color, so the selected one also gets an accent dot
 ---@field valueColor? table tints the chosen value on the closed button only
----@field indicator? number[] a dot of its own color, which says something other than selection
+---@field indicator? string a letter at the right end, in place of the selected dot
 ---@field tooltip? string
 ---@field spellID? number the spell's tooltip beside the open list
 ---@field header? boolean an unselectable group title, the options under it indented

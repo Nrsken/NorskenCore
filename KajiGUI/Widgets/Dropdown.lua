@@ -36,7 +36,7 @@ row:Dropdown(L['Font'], {
             text = L['Custom'],
             color = { 1, 0.8, 0 }, -- The option's text, the selected one gets an accent dot too
             valueColor = { 1, 0.8, 0 }, -- The chosen value on the closed button only
-            indicator = { 0, 1, 0 }, -- A dot of its own color
+            indicator = 'C', -- A letter at the right end, in place of the selected dot
             tooltip = L['Pick your own'],
             spellID = spellID, -- The spell's tooltip beside the list
         },
@@ -706,7 +706,9 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
 
             local isHeader = row._optionHeaders[key]
             local optionColor = row._optionColors and row._optionColors[key]
-            local indicatorColor = row._optionIndicators and row._optionIndicators[key]
+            local letter = row._optionIndicators[key]
+            gui:ApplyFont(btn._indicator, letter and 'normal' or 'large')
+            btn._indicator:SetText(letter or '•')
 
             ---@param instant? boolean
             local function UpdateItemState(instant)
@@ -714,11 +716,9 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
                 btn._swatchRest = isSelected and 1 or SWATCH_REST_ALPHA
                 gui:SetRowSelection(btn, isSelected and 1 or 0, btn.selection.hoverTo, instant)
                 PaintItemSwatch(btn)
-                local dot = indicatorColor or (isSelected and accent or nil)
-                if dot then
-                    btn._indicator:SetTextColor(dot[1], dot[2], dot[3], 1)
-                end
-                btn._indicator:SetShown(dot ~= nil)
+                local indicatorColor = isSelected and accent or theme.textSecondary
+                btn._indicator:SetTextColor(indicatorColor[1], indicatorColor[2], indicatorColor[3], 1)
+                btn._indicator:SetShown(isSelected or letter ~= nil)
 
                 if optionColor then
                     btn._text:SetTextColor(optionColor.r or optionColor[1], optionColor.g or optionColor[2], optionColor.b or optionColor[3], isSelected and 1 or 0.7)
