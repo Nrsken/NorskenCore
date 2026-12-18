@@ -68,12 +68,15 @@ local function InShowGroup(addon, module, group)
 end
 
 -- Fill into with every module that can preview, with a Show group only those it lists
+-- A module setting previewSkipsHome sits out when only the home page asks for everything
 ---@param addon table
 ---@param into table module -> true
 ---@param group string?
-local function ResolveAll(addon, into, group)
+---@param homeOnly boolean
+local function ResolveAll(addon, into, group, homeOnly)
     for _, module in addon:IterateModules() do
-        if IsPreviewable(module) and (not group or InShowGroup(addon, module, group)) then
+        local skips = homeOnly and module.previewSkipsHome
+        if IsPreviewable(module) and not skips and (not group or InShowGroup(addon, module, group)) then
             into[module] = true
         end
     end
@@ -116,7 +119,8 @@ function PreviewManager:Refresh()
         -- The everything view still hands the open page's module its page id
         -- so a module that shows extra for its own page keeps showing it
         if showAll then
-            ResolveAll(self.addon, wanted, group)
+            local homeOnly = not self.forceAll and not (self.anchorsActive and not self.anchorsModule)
+            ResolveAll(self.addon, wanted, group, homeOnly)
         end
         -- A window put away behind a Show group's anchors adds nothing for its page
         if not group then
