@@ -1,15 +1,7 @@
-# NorskenCore v12.1.7.5 alpha
+# NorskenCore v12.1.7.6 alpha
 
 ## New
-- New addon version alert with the help of AceComm-3.0 library
-- Dispel previews now cycle through all of the different dispel types
-- Custom new banner art
-- Global zoom setting
-
-## Changes
-- GUI Dropdowns can now show letters as indicators
-- GUI Sliders dragging is now synced with how arrow buttons work out pixel steps
-- Previews can now opt out of being previewed when home page is the selected page
+- Tell Norsken addons about every UI scale change so they can update old stale values with new scale
 
 ## Fixes
-- Fix load conditions spell known and not known to properly support multiple entries
+- Stop groups on the anchor shifting with icon count
