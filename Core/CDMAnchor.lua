@@ -1,5 +1,7 @@
 ---@class NorskenCore
 local Core = select(2, ...)
+local CenterOffset = Core.Pixel.CenterOffset
+local GetMult = Core.Pixel.GetMult
 
 --[[
 # CDM anchor
@@ -17,6 +19,7 @@ local CreateFrame = CreateFrame
 local format = string.format
 local strsplit = strsplit
 local UIParent = UIParent
+local ceil = math.ceil
 local ipairs = ipairs
 local max = math.max
 local pairs = pairs
@@ -27,7 +30,7 @@ local IsAddOnLoaded = C_AddOns.IsAddOnLoaded
 local After = C_Timer.After
 
 Core.CDM_ANCHOR = 'NorskenCDMAnchor'
-Core.OLD_CDM_ANCHOR = 'NRSKNUF_CDMAnchor' -- NorskenUI's name for it until 2026-12, still in old saves
+Core.OLD_CDM_ANCHOR = 'NRSKNUF_CDMAnchor' -- Old anchor name
 
 ---Cooldown managers drawing Blizzard's own viewer icons, so the viewers must stay visible
 Core.VIEWER_SKIN_ADDONS = {
@@ -113,35 +116,40 @@ end
 ---@param minWidth number
 local function PlaceOnGroups(primary, secondary, minWidth)
     local saved = Core:GetCharacterSettings()
-    local x, y = primary:GetCenter()
+    local left, bottom = primary:GetLeft(), primary:GetBottom()
     local width = Core:SafeValue(primary:GetWidth())
     local height = Core:SafeValue(primary:GetHeight())
-    if x and width and height then
+    if left and width and height then
         local scale = primary:GetEffectiveScale() / UIParent:GetEffectiveScale()
-        x, y = x * scale, y * scale
+        left, bottom = left * scale, bottom * scale
     else
-        x = nil
+        left = nil
     end
 
+    -- From the primary's edges, as a copied centre on a half pixel rounds that half twice
+    -- Even wide on the whole pixel its offset names, so even groups on it never round either way
     local shown = primary:IsShown() and (not secondary or secondary:IsShown())
-    if shown and x then
-        local secondaryWidth = secondary and Core:SafeValue(secondary:GetWidth()) or 0
-        saved.CDMAnchor = { x = x, y = y, width = max(width, secondaryWidth, minWidth), height = height }
+    if left then
+        local secondaryWidth = shown and secondary and Core:SafeValue(secondary:GetWidth()) or 0
+        local mult = GetMult()
+        local half = ceil(max(width, secondaryWidth, minWidth) / 2 / mult - 0.001) * mult
+        left, width = left + CenterOffset(width, 0) - half, half * 2
+        if shown then
+            saved.CDMAnchor = { left = left, bottom = bottom, width = width, height = height }
+        end
     end
 
+    -- Never seen shown on this character, so it waits at the minimum width
     local rect = saved.CDMAnchor
-    if rect then
-        x, y, width, height = rect.x, rect.y, rect.width, rect.height
-    elseif x then
-        -- Never seen shown on this character, so where it waits at the minimum width
-        width = max(width, minWidth)
-    else
+    if rect and rect.left then
+        left, bottom, width, height = rect.left, rect.bottom, rect.width, rect.height
+    elseif not left then
         return
     end
 
     anchor:NCSetSize(width, height)
     anchor:ClearAllPoints()
-    anchor:NCSetGridPoint('CENTER', UIParent, 'BOTTOMLEFT', x, y)
+    anchor:NCSetGridPoint('BOTTOMLEFT', UIParent, 'BOTTOMLEFT', left, bottom)
 end
 
 local function Update()
