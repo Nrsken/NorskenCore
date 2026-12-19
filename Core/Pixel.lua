@@ -17,6 +17,8 @@ local pcall = pcall
 local type = type
 local _G = _G
 
+local After = C_Timer.After
+
 local UIParent = UIParent
 
 local WEAK_KEYS = { __mode = 'k' }
@@ -96,6 +98,15 @@ end
 
 local events = Core:EmbedEvents({})
 
+-- The scale last seen, so a SetScale that changes nothing tells nobody
+local seenScale, seenHeight
+local sendQueued = false
+
+local function SendScaleChanged()
+    sendQueued = false
+    Core.Ace:SendMessage('NRSKNUI_PIXEL_SCALE_CHANGED')
+end
+
 local function Recompute()
     -- A display mode change can briefly report 0, keep the last good height
     local _, h = GetPhysicalScreenSize()
@@ -119,8 +130,15 @@ local function Recompute()
         mult = 1
     end
 
+    -- Frames built while a scale lasted only through the loading screen stay on its grid,
+    -- so a change counts even when the next one undoes it
+    local changed = seenScale and (scale ~= seenScale or physH ~= seenHeight)
+    seenScale, seenHeight = scale, physH
+    if not changed or sendQueued then return end
+
     -- What's drawn from the new size waits for this, as its scale event could run first
-    Core.Ace:SendMessage('NRSKNUI_PIXEL_SCALE_CHANGED')
+    sendQueued = true
+    After(0, SendScaleChanged)
 end
 
 Recompute()
