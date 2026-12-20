@@ -3,6 +3,7 @@ local Core = select(2, ...)
 
 local GetSpecializationInfoForClassID = GetSpecializationInfoForClassID
 local GetNormalizedRealmName = GetNormalizedRealmName
+local GetNumSubgroupMembers = GetNumSubgroupMembers
 local GetNumGroupMembers = GetNumGroupMembers
 local GetNumClasses = GetNumClasses
 local GetRealmName = GetRealmName
@@ -79,6 +80,18 @@ function Core:IterateGroupUnits()
     end
 end
 
+---The party's healer, never the player, so in a raid only from the player's own subgroup
+---@return string? unit the first party token whose role is HEALER
+function Core:GetPartyHealer()
+    for i = 1, GetNumSubgroupMembers() do
+        local unit = 'party' .. i
+        if Core:GetSafeRole(unit) == 'HEALER' then
+            return unit
+        end
+    end
+    return nil
+end
+
 ---@alias NorskenCore.ClassFile 'WARRIOR'|'HUNTER'|'ROGUE'|'MAGE'|'PRIEST'|'WARLOCK'|'DRUID'|'SHAMAN'|'PALADIN'|'DEATHKNIGHT'|'MONK'|'DEMONHUNTER'|'EVOKER'
 
 ---Whether a class is in the group, the player included and solo too
@@ -102,7 +115,7 @@ end
 ---@field id number
 ---@field file NorskenCore.ClassFile
 ---@field name string
----@field specs { id: number, name: string, icon: number }[]
+---@field specs { id: number, name: string, icon: number, role: string }[]
 
 local classSpecs ---@type NorskenCore.ClassSpecs[]?
 
@@ -119,9 +132,9 @@ function Core:GetClassSpecs()
         if info then
             local entry = { id = classID, file = info.classFile, name = info.className, specs = {} }
             for index = 1, GetNumSpecializationsForClassID(classID) do
-                local specID, name, _, icon = GetSpecializationInfoForClassID(classID, index)
+                local specID, name, _, icon, role = GetSpecializationInfoForClassID(classID, index)
                 if specID then
-                    entry.specs[#entry.specs + 1] = { id = specID, name = name, icon = icon }
+                    entry.specs[#entry.specs + 1] = { id = specID, name = name, icon = icon, role = role }
                 end
             end
             classSpecs[#classSpecs + 1] = entry
