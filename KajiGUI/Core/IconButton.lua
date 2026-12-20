@@ -14,7 +14,7 @@ on hover, an accent one rests in the accent and lightens. Both fade and dim whil
 
 ## Example
 
-local clear = gui:CreateIconButton(box, Core.Media.GUITextures .. 'cross.png', 10)
+local clear = gui:CreateIconButton(box, Core.Media.GUITextures .. 'cross-small.png', 10)
 gui:SetTooltip(clear, L['Clear'])
 clear:SetScript('OnClick', Clear)
 clear:SetRestColor(theme.textMuted, 0.4) -- An owner with states of its own, nil back to the look's

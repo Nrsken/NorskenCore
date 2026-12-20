@@ -54,6 +54,7 @@ function Core:NewAddon(object, name, themeStore, themePreset, ...)
     LibStub('AceAddon-3.0'):NewAddon(object, name, ...)
 
     object.shortName = name:match('^Norsken(.+)$')
+    object.MediaPath = 'Interface\\AddOns\\' .. name .. '\\Media\\'
     object.Version = GetAddOnMetadata(name, 'Version')
     if object.Version == PROJECT_VERSION then
         object.Version = DEV_VERSION

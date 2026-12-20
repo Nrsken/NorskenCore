@@ -36,12 +36,11 @@ Core.Media = {
     Solid = SOLID,
     GUITextures = 'Interface\\AddOns\\NorskenCore\\Media\\GUITextures\\',
     Buttons = 'Interface\\AddOns\\NorskenCore\\Media\\Buttons\\',
-    Banners = 'Interface\\AddOns\\NorskenCore\\Media\\Banners\\',
     -- The white Norsken mark, tinted by whoever draws it
     Logo = 'Interface\\AddOns\\NorskenCore\\Media\\Logo\\NorskenLogo.png',
     LogoBG = 'Interface\\AddOns\\NorskenCore\\Media\\Logo\\NorskenLogoBG.png',
-    -- A top to bottom white fade, tinted by whoever draws it like the dispel highlight
-    Gradient = 'Interface\\AddOns\\NorskenCore\\Media\\white_gradient.tga',
+    -- A thick white ring, tinted by whoever draws it
+    Ring = 'Interface\\AddOns\\NorskenCore\\Media\\CursorCircles\\nauraThick.png',
     LogoGlow = 'Interface\\AddOns\\NorskenCore\\Media\\Logo\\NorskenLogoGlow.png',
     FallbackFont = FALLBACK_FONT,
     FallbackSize = FALLBACK_SIZE,
@@ -94,7 +93,7 @@ end
 
 -- Fonts
 RegisterLSMMedia('font', 'Expressway.TTF', true, WEST_AND_RU)
-RegisterLSMMedia('font', 'ExpresswayMonoNum.TTF', true, WEST_AND_RU)
+RegisterLSMMedia('font', 'ExpresswayMonoNum.ttf', true, WEST_AND_RU)
 RegisterLSMMedia('font', 'Quazii.TTF', true, WEST_AND_RU)
 
 -- Statusbars, stripes in the WA style
@@ -105,6 +104,7 @@ RegisterLSMMedia('statusbar', 'StripesThick.blp', true)
 
 -- Sounds
 RegisterLSMMedia('sound', 'Whisper.ogg', '|cffe51039NorskenWhisper|r')
+RegisterLSMMedia('sound', 'Healccd.ogg', '|cffe51039NorskenHealerCC|r')
 
 -- Sparks
 RegisterLSMMedia('spark', SOLID, 'Solid')
