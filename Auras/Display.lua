@@ -1,5 +1,6 @@
 ---@class NorskenCore
 local Core = select(2, ...)
+local HEALER_UNIT = Core.AuraTriggers.HEALER_UNIT
 local AuraPreview = Core.AuraPreview
 
 --[[
@@ -38,6 +39,11 @@ local ENCHANT_SLOTS = {
     AuraContainerItemEnchantmentSlot.MainHand,
     AuraContainerItemEnchantmentSlot.OffHand,
 }
+
+local healerUnit ---@type string?
+
+-- Defined with the healer below
+local FollowHealer
 
 ---@class AuraDisplayEntry
 ---@field refs NorskenCore.AuraButtonRefs
@@ -203,7 +209,15 @@ end
 ---@param display AuraDisplay
 local function ApplyUnit(display)
     local unit, container = display.unit, display.container
-    if not unit then return end
+    if unit == HEALER_UNIT then
+        unit = healerUnit
+    end
+    -- A disabled container clears its auras, so a healer display without one shows nothing
+    container:SetEnabled(unit ~= nil)
+    if not unit then
+        container:StopUnitGate()
+        return
+    end
 
     container:SetUnit(unit) -- Early-outs on the same token
     if container:UpdateUnitGate() then
@@ -249,6 +263,10 @@ end
 local function Ready(display)
     local released = display.released
     display.released = nil
+    -- Release stopped it following the roster
+    if released then
+        FollowHealer(display, display.unit == HEALER_UNIT)
+    end
 
     local container = display.container
     if not container then
@@ -260,6 +278,44 @@ local function Ready(display)
         Core:RunWhenSafe(display.park)
     end
     return container
+end
+
+-- Healer --
+
+local HEALER_EVENTS = { 'GROUP_ROSTER_UPDATE', 'PLAYER_ROLES_ASSIGNED' }
+
+local healerDisplays = {} ---@type table<AuraDisplay, true>
+local healerEvents = Core:EmbedEvents({})
+
+local function UpdateHealer()
+    healerUnit = Core:GetPartyHealer()
+    for display in pairs(healerDisplays) do
+        local container = display.container
+        if container then
+            ApplyUnit(display)
+            -- The same token can hold someone else now
+            container:UpdateAllAuras()
+        end
+    end
+end
+
+-- Listens to the roster only while a display follows the healer
+---@param display AuraDisplay
+---@param follow boolean
+function FollowHealer(display, follow)
+    local listening = next(healerDisplays) ~= nil
+    healerDisplays[display] = follow or nil
+    local listen = next(healerDisplays) ~= nil
+    if listen == listening then return end
+
+    if listen then
+        healerUnit = Core:GetPartyHealer()
+        for _, event in ipairs(HEALER_EVENTS) do
+            healerEvents:RegisterEvent(event, UpdateHealer)
+        end
+    else
+        healerEvents:UnregisterAllEvents()
+    end
 end
 
 -- Slots --
@@ -434,6 +490,7 @@ end
 ---@param unit string
 function DisplayMixin:SetUnit(unit)
     self.unit = unit
+    FollowHealer(self, unit == HEALER_UNIT)
     if not Ready(self) then return end
 
     ApplyUnit(self)
@@ -521,6 +578,7 @@ function DisplayMixin:Release()
     self.restyleList = nil
     self.lookStamp = nil
     self.host:Hide()
+    FollowHealer(self, false)
 
     -- The live container comes back with the display, not the dummies
     local previewing = self.previewing
@@ -697,9 +755,9 @@ function Core:NewAuraDisplay(parent, opts)
 
     display.park = function()
         local container = display.container
-        container:SetEnabled(not display.released)
         -- A parked container mustn't keep redrawing on every target or gate event
         if display.released then
+            container:SetEnabled(false)
             container:StopUnitGate()
         else
             ApplyUnit(display)

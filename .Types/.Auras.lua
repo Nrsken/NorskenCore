@@ -259,7 +259,7 @@
 
 ---@class NorskenCore.AuraTrigger : NorskenCore.AuraTriggerOverrides
 ---@field Type string 'AuraFilter' or 'Preset', 'SpellIDs' on old saves
----@field Unit string? 'player' or 'target', standalone displays only
+---@field Unit string? an AuraTriggers.UnitOptions value, standalone displays only
 ---@field Base string? 'HELPFUL' or 'HARMFUL', for every branch
 ---@field Preset string? a preset key, Type 'Preset'
 ---@field Added table<number, string>? spells added to the preset's list, by group

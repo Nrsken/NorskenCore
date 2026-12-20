@@ -28,11 +28,15 @@ AuraTriggers.Types = {
 
 local Types = AuraTriggers.Types
 
+-- Not a unit token, a display resolves it to the party's healer
+AuraTriggers.HEALER_UNIT = 'healer'
+
 Core:OnLanguageSet(function()
     AuraTriggers.UnitOptions = {
         { value = 'player', text = L['Player'] },
         { value = 'target', text = L['Target'] },
         { value = 'focus', text = L['Focus'] },
+        { value = AuraTriggers.HEALER_UNIT, text = L['Healer'] },
     }
 end)
 
