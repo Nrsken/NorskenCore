@@ -27,6 +27,7 @@ local wipe = table.wipe
 local ipairs = ipairs
 local select = select
 local max = math.max
+local min = math.min
 local pairs = pairs
 local next = next
 local type = type
@@ -43,6 +44,7 @@ local GetSubTreeInfo = C_Traits.GetSubTreeInfo
 local IsInPetBattle = C_PetBattles.IsInBattle
 local IsWarModeActive = C_PvP.IsWarModeActive
 local GetConfigInfo = C_Traits.GetConfigInfo
+local GetEntryInfo = C_Traits.GetEntryInfo
 local GetTreeNodes = C_Traits.GetTreeNodes
 local GetMapGroupID = C_Map.GetMapGroupID
 local GetNodeInfo = C_Traits.GetNodeInfo
@@ -50,6 +52,7 @@ local NewTimer = C_Timer.NewTimer
 local After = C_Timer.After
 
 local PET_SPELLS = Enum.SpellBookSpellBank.Pet
+local TIERED_NODE = Enum.TraitNodeType.Tiered
 
 ---@class NorskenCore.LoadConditions : CallbackHandler.Target
 local LoadConditions = {}
@@ -118,9 +121,14 @@ local function RebuildTalents()
             local node = GetNodeInfo(configID, nodeID)
             if node and node.ID ~= 0 then
                 local heroInactive = node.subTreeID and not GetSubTreeInfo(configID, node.subTreeID).isActive
+                -- An Apex node is one entry per tier, its ranks fill them in order
+                local tierRanks = node.type == TIERED_NODE and node.currentRank or nil
                 for _, entryID in ipairs(node.entryIDs) do
                     local rank = node.activeRank
-                    if node.activeEntry then
+                    if tierRanks then
+                        rank = min(tierRanks, GetEntryInfo(configID, entryID).maxRanks)
+                        tierRanks = tierRanks - rank
+                    elseif node.activeEntry then
                         rank = node.activeEntry.entryID == entryID and node.activeEntry.rank or 0
                     end
                     if rank > 0 and not heroInactive then
