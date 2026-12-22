@@ -98,7 +98,6 @@ function InstanceMixin:CreateContentHost(parent, opts)
 
     local tabStrip, miniSidebar
     local sidebarInset = 0
-    local nested, nestedInset = nil, 0 -- The second column of a page opened from a column item
     local header, headerHeight = nil, 0
     local footer, footerHeight = nil, 0
 
@@ -153,7 +152,7 @@ function InstanceMixin:CreateContentHost(parent, opts)
 
     local scrollbarVisible = false
     local function ApplyScrollChildWidth()
-        local w = frame:GetWidth() - sidebarInset - nestedInset
+        local w = frame:GetWidth() - sidebarInset
         scrollChild:NCSetWidth(scrollbarVisible and (w - scrollbarWidth) or w)
     end
 
@@ -310,14 +309,6 @@ function InstanceMixin:CreateContentHost(parent, opts)
         msf:NCSetPoint('BOTTOMLEFT', frame, 'BOTTOMLEFT', 0, 0)
     end
 
-    -- The second column goes with whatever shows next unless an item opens it again
-    local function HideNested()
-        if nested then
-            nested.frame:Hide()
-        end
-        nestedInset = 0
-    end
-
     local function OnColumnSelect(key, item)
         local descriptor = host._descriptor
         if not descriptor then return end
@@ -343,8 +334,8 @@ function InstanceMixin:CreateContentHost(parent, opts)
         local slot = sd.create or 'default'
         local column = columns[slot]
         if not column then
-            local opts = { onSelect = OnColumnSelect }
-            column = sd.create and sd.create(gui, frame, opts) or gui:CreateMiniSidebar(frame, opts)
+            local columnOpts = { onSelect = OnColumnSelect, onBack = opts.onBack }
+            column = sd.create and sd.create(gui, frame, columnOpts) or gui:CreateMiniSidebar(frame, columnOpts)
             columns[slot] = column
         end
 
@@ -494,43 +485,6 @@ function InstanceMixin:CreateContentHost(parent, opts)
         -- A later item click comes through here too, with no target
         local target = host._pendingTarget
         host._pendingTarget = nil
-        -- A page opened beside the column, its own list as a second column and its content after
-        if item and item.page then
-            if tabStrip then
-                tabStrip.frame:Hide()
-            end
-            host._currentTab = nil
-
-            local pageId, nestedPage = item.page, gui._pages[item.page]
-            local sd = nestedPage.sidebar
-            if not nested then
-                nested = gui:CreateMiniSidebar(frame, {
-                    onSelect = function(key, entry)
-                        host._itemMemory[host._nestedId] = key
-                        gui:ClearScrollChild(scrollChild)
-                        host.page = nil
-                        BuildPage(gui._pages[host._nestedId], nil, key, entry)
-                        ResetScroll()
-                    end,
-                })
-            end
-            host._nestedId = pageId
-
-            local items = nested:SetConfig(sd)
-            nested.frame:ClearAllPoints()
-            nested.frame:NCSetPoint('TOPLEFT', miniSidebar.frame, 'TOPRIGHT', 0, 0)
-            nested.frame:NCSetPoint('BOTTOMLEFT', miniSidebar.frame, 'BOTTOMRIGHT', 0, 0)
-            nested.frame:Show()
-            nestedInset = sd.width or 192
-            AnchorScrollBeside(nested.frame)
-
-            local nestedKey, nestedItem = ResolveInitialItem(items, target and target.subItemKey, host._itemMemory[pageId], sd.default)
-            nested:SetSelected(nestedKey)
-            host._itemMemory[pageId] = nestedKey
-            BuildPage(nestedPage, nil, nestedKey, nestedItem)
-            return
-        end
-        HideNested()
         local tabs = ResolveTabs(descriptor, itemKey, item)
 
         -- An item with no tabs gets no strip, its content fills the space beside the sidebar
@@ -619,8 +573,15 @@ function InstanceMixin:CreateContentHost(parent, opts)
             or ((target.itemKey == nil or target.itemKey == host._currentItem) and (target.tabId == nil or target.tabId == host._currentTab)))
         local keepScroll = sameView and scrollFrame:GetVerticalScroll() or 0
 
+        -- Before anything builds, as a page taking the window has the window's full width
+        if opts.onTakeWindow then
+            local takes = descriptor ~= nil and descriptor.window == true
+            local left = takes and previousId and not (previous and previous.window)
+                and { id = previousId, itemKey = host._currentItem, tabId = host._currentTab } or nil
+            opts.onTakeWindow(takes, left)
+        end
+
         gui:ClearScrollChild(scrollChild)
-        HideNested()
         host.page = nil
         host.currentId = id
         host._descriptor = descriptor

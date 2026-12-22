@@ -79,6 +79,16 @@ local function SnapEdges(frame)
     frame:NCSetPoint('TOPLEFT', UIParent, 'BOTTOMLEFT', left, top)
 end
 
+-- Right of the sidebar, the full width while a page takes the window
+---@param window KajiGUIWindowMixin
+local function AnchorContent(window)
+    local theme, container = window.gui.theme, window.contentContainer
+    local left = window.sidebar and not window._taken and theme.sidebarWidth or 0
+    container:ClearAllPoints()
+    container:NCSetPoint('TOPLEFT', window.frame, 'TOPLEFT', left, -theme.windowHeaderHeight)
+    container:NCSetPoint('BOTTOMRIGHT', window.frame, 'BOTTOMRIGHT', 0, theme.footerHeight)
+end
+
 -- Header / Footer builders --
 
 ---A window's title bar across the top of the parent, repainted with the theme
@@ -315,8 +325,22 @@ end
 ---@param config table as gui:CreateHeaderButton takes it
 ---@return KajiHeaderButton
 function WindowMixin:AddHeaderButton(config)
+    -- The button opening a page that takes the window leads back out of it, lit meanwhile
+    local open = config.onClick
+    if config.windowPage then
+        config.onClick = function(btn)
+            if self._taken then
+                self:Back()
+            else
+                open(btn)
+            end
+        end
+    end
     local btn = self.gui:CreateHeaderButton(self.header, config, self._headerCursor)
     self._headerCursor = self._headerCursor - btn:GetWidth() - HEADER_GAP
+    if config.windowPage then
+        self._windowPageButton = btn
+    end
     return btn
 end
 
@@ -423,11 +447,6 @@ function WindowMixin:SetSidebar(config, opts)
     local searchConfig = {}
     local searchBoxHeight = gui:SearchBoxHeight()
 
-    -- Inset the content to the right of the sidebar column
-    self.contentContainer:ClearAllPoints()
-    self.contentContainer:NCSetPoint('TOPLEFT', frame, 'TOPLEFT', theme.sidebarWidth, -theme.windowHeaderHeight)
-    self.contentContainer:NCSetPoint('BOTTOMRIGHT', frame, 'BOTTOMRIGHT', 0, theme.footerHeight)
-
     -- The search tops the sidebar's panel with the list under it
     -- The scrollbar track runs past it, so it steps aside
     local sidebar, search
@@ -466,6 +485,7 @@ function WindowMixin:SetSidebar(config, opts)
     sidebar.frame:NCSetPoint('BOTTOMLEFT', frame, 'BOTTOMLEFT', 0, theme.footerHeight)
     sidebar.frame:NCSetWidth(theme.sidebarWidth)
     self.sidebar = sidebar
+    AnchorContent(self)
 
     search = gui:CreateSearchBox(sidebar.panel, {
         height = searchBoxHeight,
@@ -661,6 +681,37 @@ function WindowMixin:ResetPosition()
     self:SavePosition()
 end
 
+-- Pages that take the window --
+
+-- Hides the sidebar while one shows and keeps the view it was opened from
+---@param window KajiGUIWindowMixin
+---@param takes boolean
+---@param left? KajiGUIPageView
+local function TakeWindow(window, takes, left)
+    if takes and not window._taken then
+        window._returnView = left
+    end
+    window._taken = takes
+    if window.sidebar then
+        window.sidebar.frame:SetShown(not takes)
+    end
+    if window._windowPageButton then
+        window._windowPageButton:SetActive(takes)
+    end
+    AnchorContent(window)
+end
+
+---Leaves a page that takes the window for the view it was opened from, else the first page
+function WindowMixin:Back()
+    local view = self._returnView
+    self._returnView = nil
+    if view then
+        self:ShowPage(view.id, { itemKey = view.itemKey, tabId = view.tabId })
+    else
+        self:ShowPage(self._defaultPage)
+    end
+end
+
 -- Combat --
 
 local events = Core:EmbedEvents({})
@@ -729,6 +780,7 @@ function InstanceMixin:CreateGUIWindow(opts)
     window._onClose = opts.onClose
     window._onCombatDefer = opts.onCombatDefer
     window._currentId = opts.defaultPage
+    window._defaultPage = opts.defaultPage
     window._resizable = opts.resizable ~= false
     window._minW, window._minH = minW, minH
     window._defW, window._defH = w, h
@@ -741,10 +793,12 @@ function InstanceMixin:CreateGUIWindow(opts)
 
     -- Content fills the area between header and footer. SetSidebar insets the left edge later
     local container = CreateFrame('Frame', nil, frame)
-    container:NCSetPoint('TOPLEFT', frame, 'TOPLEFT', 0, -theme.windowHeaderHeight)
-    container:NCSetPoint('BOTTOMRIGHT', frame, 'BOTTOMRIGHT', 0, theme.footerHeight)
     window.contentContainer = container
-    window.content = gui:CreateContentHost(container, {})
+    AnchorContent(window)
+    window.content = gui:CreateContentHost(container, {
+        onTakeWindow = function(takes, left) TakeWindow(window, takes, left) end,
+        onBack = function() window:Back() end,
+    })
 
     BuildFooter(window)
 

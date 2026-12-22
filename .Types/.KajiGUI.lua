@@ -4,7 +4,12 @@
 ---@class KajiGUIPageTarget
 ---@field tabId string?
 ---@field itemKey string?
----@field subItemKey string?
+
+---A view a page that takes the window was opened from, where Back goes
+---@class KajiGUIPageView
+---@field id string
+---@field itemKey? any
+---@field tabId? any
 
 ---The saved half of a theme, an addon's copy of Core.ThemeDefaults
 ---@class KajiThemeStore

@@ -4,7 +4,12 @@
 
 ---@class KajiGUIPageSidebar : KajiGUIMiniSidebarConfig
 ---@field default? any the item picked when none is remembered
----@field create? fun(gui: KajiGUIInstance, parent: Frame, opts: table): table a column of the page's own in place of a MiniSidebar
+---@field create? fun(gui: KajiGUIInstance, parent: Frame, opts: KajiGUIColumnOptions): table a column of the page's own in place of a MiniSidebar
+
+---What a page's column is made with
+---@class KajiGUIColumnOptions
+---@field onSelect fun(key: any, item: table)
+---@field onBack? fun() leaves a page that takes the window
 
 ---@class KajiGUIPageTab
 ---@field id any
@@ -21,11 +26,14 @@
 ---@field noHarvest? boolean search skips running the build
 ---@field onEnter? fun(pageId: string) on every ShowPage of this page, kept apart from build as search runs that
 ---@field onLeave? fun(pageId: string) when another page shows
+---@field window? boolean takes the whole window, its sidebar hidden, a Back row atop its own list
 
 ---Creates the scrollable content host filling a parent frame
 ---@class KajiGUIContentHostOptions
 ---@field topOffset? number
 ---@field scrollbarOptions? KajiGUIScrollbarOptions
+---@field onTakeWindow? fun(takes: boolean, left?: KajiGUIPageView) on every ShowPage, the view left when one starts taking it
+---@field onBack? fun() what a column's Back row runs
 
 ---@class KajiGUIContentHost
 ---@field frame Frame
@@ -225,10 +233,11 @@
 ---@field items? { id: any, text: string }[] a section's rows
 
 ---@class KajiGUISidebarConfig
----@field config KajiGUISidebarEntry[]
+---@field config? KajiGUISidebarEntry[]
 ---@field onSelect fun(id: any, searchResult?: table)
 ---@field isDisabled? fun(entry: table): boolean
 ---@field top? number room at the panel's top for what the window puts there
+---@field onPage? boolean on a page's ground already, so it paints none of its own
 ---@field onScrollbar? fun(shown: boolean)
 
 -- Window --
@@ -244,6 +253,11 @@
 ---@field _state? table
 ---@field _defW number
 ---@field _defH number
+---@field sidebar? table
+---@field _defaultPage? string
+---@field _taken? boolean a page taking the window shows
+---@field _returnView? KajiGUIPageView
+---@field _windowPageButton? KajiHeaderButton
 
 ---@class KajiHeaderButtonConfig
 ---@field icon string
@@ -254,8 +268,9 @@
 ---@field yOffset? number
 ---@field rotation? number degrees
 ---@field strata? FrameStrata
----@field onClick? fun()
+---@field onClick? fun(btn: KajiHeaderButton)
 ---@field tooltip? string
+---@field windowPage? boolean opens a page that takes the window, so it leads back out and is lit there
 
 ---@class KajiHeaderButton : KajiIconButton
 

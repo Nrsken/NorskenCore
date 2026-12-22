@@ -15,6 +15,9 @@ config list. Search results take the tree's place until ClearResults
 ## Example
 
 local sidebar = gui:CreateSidebar(parent, { config = entries, onSelect = OpenPage })
+
+-- A page's list as one, made by a page that takes the window
+local column = gui:CreateSidebarColumn(parent, { onSelect = ShowItem, onBack = Back })
 ]]
 
 local CreateFrame = CreateFrame
@@ -24,6 +27,7 @@ local wipe = table.wipe
 local ipairs = ipairs
 local max = math.max
 local pairs = pairs
+local type = type
 local PI = math.pi
 
 -- Shared with MiniSidebar, so a page list reads as a small copy of this one
@@ -50,7 +54,9 @@ function InstanceMixin:CreateSidebar(parent, opts)
 
     -- Page ground as the content area's, the list a panel on it as a page's list is
     local frame = CreateFrame('Frame', nil, parent, 'BackdropTemplate')
-    gui:AddPageGround(frame)
+    if not opts.onPage then
+        gui:AddPageGround(frame)
+    end
 
     -- Inset as a page's list is, flush right where the next column's inset is the gap
     local panel = CreateFrame('Frame', nil, frame, 'BackdropTemplate')
@@ -686,4 +692,86 @@ function InstanceMixin:CreateSidebar(parent, opts)
         sidebar:SetConfig(opts.config)
     end
     return sidebar
+end
+
+-- Column --
+
+---A page's list drawn as this sidebar under a Back row, for a page that takes the window
+---@param parent Frame
+---@param opts KajiGUIColumnOptions
+---@return table column
+function InstanceMixin:CreateSidebarColumn(parent, opts)
+    local gui, theme = self, self.theme
+    local rowHeight = gui:SearchBoxHeight()
+    -- The page's own items by key, handed back on select
+    local items = {}
+
+    -- Where the window's sidebar has its search, stepping aside for the scrollbar the same way
+    local sidebar, back
+    local function AnchorBack(scrollbarShown)
+        if not back then return end
+
+        back:ClearAllPoints()
+        back:NCSetPoint('TOPLEFT', sidebar.panel, 'TOPLEFT', theme.borderSize, -theme.borderSize)
+        back:NCSetPoint('TOPRIGHT', sidebar.panel, 'TOPRIGHT', -(scrollbarShown and theme.scrollbarWidth or theme.borderSize), -theme.borderSize)
+    end
+
+    sidebar = gui:CreateSidebar(parent, {
+        top = rowHeight,
+        onPage = true,
+        onScrollbar = AnchorBack,
+        onSelect = function(key)
+            opts.onSelect(key, items[key])
+        end,
+    })
+    back = gui:CreateButton(sidebar.panel, L['Back'], {
+        height = rowHeight,
+        image = theme.backTexture,
+        imageColor = theme.accent,
+        bgColor = theme.bgDark,
+        callback = opts.onBack,
+    })
+    AnchorBack(false)
+
+    local column = { frame = sidebar.frame }
+
+    -- A label starts a section, the items after it are its rows
+    ---@param sd KajiGUIPageSidebar
+    ---@return table[] items
+    function column:SetConfig(sd)
+        wipe(items)
+        local list = sd.items
+        if type(list) == 'function' then
+            list = list()
+        end
+        local config, section = {}, nil
+        for _, item in ipairs(list) do
+            if item.type == 'label' then
+                section = { type = 'header', id = item.key, text = item.text, items = {}, defaultExpanded = true }
+                config[#config + 1] = section
+            else
+                items[item.key] = item
+                local entry = { type = 'item', id = item.key, text = item.text, disabled = item.disabled }
+                if section then
+                    section.items[#section.items + 1] = entry
+                else
+                    config[#config + 1] = entry
+                end
+            end
+        end
+        sidebar.frame:NCSetWidth(sd.width)
+        sidebar:SetConfig(config)
+        sidebar:Refresh()
+        return list
+    end
+
+    ---@param key any
+    function column:SetSelected(key)
+        if sidebar:EnsureExpandedFor(key) then
+            sidebar:Refresh()
+        end
+        sidebar:SetSelected(key)
+    end
+
+    return column
 end
