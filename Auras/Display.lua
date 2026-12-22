@@ -282,13 +282,11 @@ end
 
 -- Healer --
 
-local HEALER_EVENTS = { 'GROUP_ROSTER_UPDATE', 'PLAYER_ROLES_ASSIGNED' }
-
 local healerDisplays = {} ---@type table<AuraDisplay, true>
-local healerEvents = Core:EmbedEvents({})
 
-local function UpdateHealer()
-    healerUnit = Core:GetPartyHealer()
+---@param unit string?
+local function UpdateHealer(_, unit)
+    healerUnit = unit
     for display in pairs(healerDisplays) do
         local container = display.container
         if container then
@@ -310,11 +308,9 @@ function FollowHealer(display, follow)
 
     if listen then
         healerUnit = Core:GetPartyHealer()
-        for _, event in ipairs(HEALER_EVENTS) do
-            healerEvents:RegisterEvent(event, UpdateHealer)
-        end
+        Core.PartyHealer.RegisterCallback(healerDisplays, 'Changed', UpdateHealer)
     else
-        healerEvents:UnregisterAllEvents()
+        Core.PartyHealer.UnregisterCallback(healerDisplays, 'Changed')
     end
 end
 

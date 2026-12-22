@@ -13,6 +13,8 @@ local UnitLevel = UnitLevel
 local IsInRaid = IsInRaid
 local UnitGUID = UnitGUID
 local UnitRace = UnitRace
+local LibStub = LibStub
+local ipairs = ipairs
 local select = select
 
 local GetNumSpecializationsForClassID = C_SpecializationInfo.GetNumSpecializationsForClassID
@@ -90,6 +92,30 @@ function Core:GetPartyHealer()
         end
     end
     return nil
+end
+
+local HEALER_EVENTS = { 'GROUP_ROSTER_UPDATE', 'PLAYER_ROLES_ASSIGNED' }
+
+---Changed(unit) on every roster change while someone listens, nil without a healer
+---@class NorskenCore.PartyHealer : CallbackHandler.Target
+Core.PartyHealer = {}
+
+local healerCallbacks = LibStub('CallbackHandler-1.0'):New(Core.PartyHealer)
+local healerEvents = Core:EmbedEvents({})
+
+-- Every roster change fires, as the same token can hold someone else
+local function FireHealerChanged()
+    healerCallbacks:Fire('Changed', Core:GetPartyHealer())
+end
+
+function healerCallbacks.OnUsed()
+    for _, event in ipairs(HEALER_EVENTS) do
+        healerEvents:RegisterEvent(event, FireHealerChanged)
+    end
+end
+
+function healerCallbacks.OnUnused()
+    healerEvents:UnregisterAllEvents()
 end
 
 ---@alias NorskenCore.ClassFile 'WARRIOR'|'HUNTER'|'ROGUE'|'MAGE'|'PRIEST'|'WARLOCK'|'DRUID'|'SHAMAN'|'PALADIN'|'DEATHKNIGHT'|'MONK'|'DEMONHUNTER'|'EVOKER'
