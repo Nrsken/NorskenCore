@@ -254,8 +254,9 @@ function SliderMixin:OnAcquire(parent, labelText, config)
     self:SetParent(parent)
     self:ClearAllPoints()
     -- Reparenting resets levels, so keep the thumb above the fill bar
+    -- and its face above its backing, as two frames on one level draw in no set order
     self.thumbFrameBG:SetFrameLevel(self.fillBar:GetFrameLevel() + 1)
-    self.thumbFrame:SetFrameLevel(self.fillBar:GetFrameLevel() + 1)
+    self.thumbFrame:SetFrameLevel(self.fillBar:GetFrameLevel() + 2)
     self:NCSetHeight(36)
 
     self.label:SetText(labelText or '')
