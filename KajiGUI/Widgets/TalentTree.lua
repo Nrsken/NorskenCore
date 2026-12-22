@@ -37,6 +37,7 @@ local min = math.min
 local Mixin = Mixin
 local pairs = pairs
 
+local GetHeroSpecs = C_ClassTalents.GetHeroTalentSpecsForClassSpec
 local InitializeViewLoadout = C_ClassTalents.InitializeViewLoadout
 local GetDefinitionInfo = C_Traits.GetDefinitionInfo
 local GetSpellTexture = C_Spell.GetSpellTexture
@@ -139,6 +140,15 @@ function Kaji.GetTalentTreeData(specID)
     local config = GetConfigInfo(configID)
     if not config then return nil end
 
+    -- The class's trees hold all its hero trees, a spec takes some and none before they unlock
+    local heroTrees = {}
+    local subTreeIDs = GetHeroSpecs(configID, specID)
+    if subTreeIDs then
+        for _, subTreeID in ipairs(subTreeIDs) do
+            heroTrees[subTreeID] = true
+        end
+    end
+
     local trees, byKey = {}, {}
     local function Tree(key, name)
         local tree = byKey[key]
@@ -154,7 +164,7 @@ function Kaji.GetTalentTreeData(specID)
     for _, treeID in ipairs(config.treeIDs) do
         for _, nodeID in ipairs(GetTreeNodes(treeID)) do
             local node = GetNodeInfo(configID, nodeID)
-            if node and node.ID ~= 0 and node.isVisible then
+            if node and node.ID ~= 0 and node.isVisible and (not node.subTreeID or heroTrees[node.subTreeID]) then
                 local tree, ox, oy = byKey.main, 0, 0
                 if node.subTreeID then
                     local sub = GetSubTreeInfo(configID, node.subTreeID)
