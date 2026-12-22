@@ -17,9 +17,12 @@ local CHANNEL_LABELS = {
 
 local CHANNEL_OPTIONS = Core.ChoiceOptions(Core.SOUND_CHANNELS, CHANNEL_LABELS)
 
+-- Sound names run long and channel names are short, so the sound takes most of the row
+local SOUND_WIDTH = 0.65
+
 ---@class NorskenCore.GUISoundRow
 ---@field label string
----@field db table where the sound is saved, read again when Test plays it
+---@field db table where the sound is saved
 ---@field soundKey string
 ---@field channelKey string? leaves the channel out without one
 ---@field set fun(key: string, value: string)
@@ -27,7 +30,8 @@ local CHANNEL_OPTIONS = Core.ChoiceOptions(Core.SOUND_CHANNELS, CHANNEL_LABELS)
 ---@field notice table? shown on the sound
 ---@field last boolean? the card's last row
 
----A sound with its channel and a Test button, 'None' playing nothing
+---A sound with its channel, 'None' playing nothing
+---The sound list plays each option without picking it, so there's no Test button
 ---@param card table
 ---@param config NorskenCore.GUISoundRow
 function Sounds.SoundRow(card, config)
@@ -36,7 +40,7 @@ function Sounds.SoundRow(card, config)
     local row = card:Row(config.last and ROW_HEIGHT_LAST or ROW_HEIGHT, config.last and 0 or nil)
 
     row:Dropdown(config.label, {
-        width = channelKey and 0.4 or 0.5,
+        width = channelKey and SOUND_WIDTH or 1,
         media = 'sound',
         searchable = true,
         value = db[soundKey],
@@ -46,21 +50,11 @@ function Sounds.SoundRow(card, config)
     })
     if channelKey then
         row:Dropdown(L['Channel'], {
-            width = 0.3,
+            width = 1 - SOUND_WIDTH,
             options = CHANNEL_OPTIONS,
             value = db[channelKey],
             mixed = mixed and mixed(channelKey),
             callback = function(value) config.set(channelKey, value) end,
         })
     end
-    row:Button(L['Test'], {
-        width = channelKey and 0.3 or 0.5,
-        yOffset = -14,
-        height = 24,
-        callback = function()
-            if db[soundKey] ~= 'None' then
-                Core:PlaySafeSound(db[soundKey], channelKey and db[channelKey])
-            end
-        end,
-    })
 end
