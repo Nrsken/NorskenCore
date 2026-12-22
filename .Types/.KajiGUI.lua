@@ -37,6 +37,7 @@
 ---@field _flashToken number?
 ---@field _frameChooser table?
 ---@field _contextMenu table? the open menu: its frame and armed state
+---@field _flyout KajiFlyout?
 ---@field _activePrompt Frame?
 ---@field _activeDropdown Frame?
 ---@field _dropdownPool table?
@@ -55,6 +56,18 @@
 ---@field submenu? KajiGUIContextMenuEntry[] opens beside the entry on hover, its onClick is ignored
 ---@field disabled? boolean
 ---@field divider? boolean a line in place of an entry
+
+-- Flyout --
+
+---@class KajiFlyout
+---@field frame Frame|BackdropTemplate
+---@field content Frame the page's parent
+---@field armed boolean the press that opened it has passed
+---@field owner Frame? the widget it's open for
+
+---@class KajiFlyoutConfig
+---@field width number
+---@field build fun(page: KajiGUIPage)
 
 -- Dialog --
 

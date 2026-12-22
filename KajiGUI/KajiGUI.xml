@@ -20,6 +20,7 @@
     <Script file="Core\Dialog.lua" />
     <Script file="Core\FrameChooser.lua" />
     <Script file="Core\ContextMenu.lua" />
+    <Script file="Core\Flyout.lua" />
 
     <!-- Layout + state infra -->
     <Script file="Layout\StateManager.lua" />
