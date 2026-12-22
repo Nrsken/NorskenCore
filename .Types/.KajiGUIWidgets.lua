@@ -318,7 +318,7 @@
 ---@field row? boolean a full-width button row, icon and text centered
 ---@field tile? boolean an upright tile, the icon on top and the label under it
 ---@field tileHeight? number
----@field previewWidth? number a tile picture wider than size, handed to draw as width
+---@field previewWidth? number a tile's or row's picture wider than size, handed to draw as width
 ---@field disabled? boolean grayed and unclickable, whatever the state manager says
 ---@field rowHeight? number a row taller than its icon, which sits centered
 

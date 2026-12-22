@@ -44,7 +44,7 @@ row:Icon({
     row = false, -- A full-width button row
     tile = false, -- An upright tile, icon on top and the label under it
     tileHeight = 80, -- Fits the picture and text by default
-    previewWidth = 48, -- A tile picture wider than size
+    previewWidth = 48, -- A tile's or row's picture wider than size
     disabled = false,
     rowHeight = 32, -- A row taller than its icon, its own size by default
 })
@@ -211,6 +211,7 @@ function IconMixin:LayoutIcon()
     elseif self._row then
         -- The icon keeps the same margin on its left as above it, the texts center on it together
         local margin = CenterOffset(self:GetHeight(), self._size)
+        frame:NCSetSize(self._previewWidth or self._size, self._size)
         frame:NCSetPoint('TOPLEFT', self, 'TOPLEFT', margin, -margin)
         if self.description:IsShown() then
             label:NCSetPoint('BOTTOMLEFT', frame, 'RIGHT', self._textSpacing, 1)
@@ -339,7 +340,8 @@ function IconMixin:OnAcquire(parent, _, config)
 
     local height = size
     self._tile = config.tile == true
-    self._previewWidth = self._tile and config.previewWidth or nil
+    self._row = config.row == true
+    self._previewWidth = (self._tile or self._row) and config.previewWidth or nil
 
     local description = spec and (self._tile or not spec.stacked) and text.description or nil
     self.gui:ApplyFont(self.description, 'small')
@@ -362,7 +364,6 @@ function IconMixin:OnAcquire(parent, _, config)
         self.label:Hide()
     end
 
-    self._row = config.row == true
     if self._row then
         height = config.rowHeight or height
     end
