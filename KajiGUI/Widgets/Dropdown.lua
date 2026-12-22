@@ -767,8 +767,13 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
                 end)
             end
 
+            -- Actions keep the right edge and the selected dot sits left of them, so an unselected
+            -- row leaves no gap between its actions and the edge
             local actions = row._itemActions and row._itemActions(key)
             local actionCount = actions and #actions or 0
+            local actionsWidth = actionCount * (ACTION_SIZE + ACTION_GAP)
+            btn._indicator:ClearAllPoints()
+            btn._indicator:NCSetPoint('RIGHT', btn, 'RIGHT', -theme.popupTextInset - actionsWidth, 0)
             for j = 1, actionCount do
                 local def = actions[j]
                 local action = AcquireItemAction(gui, btn, j)
@@ -785,7 +790,7 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
                     Core:SafeCall(def.onClick, key)
                 end
                 action:ClearAllPoints()
-                action:NCSetPoint('RIGHT', btn, 'RIGHT', -TEXT_RIGHT_INSET - (actionCount - j) * (ACTION_SIZE + ACTION_GAP), 0)
+                action:NCSetPoint('RIGHT', btn, 'RIGHT', -theme.popupTextInset - (actionCount - j) * (ACTION_SIZE + ACTION_GAP), 0)
                 action:Show()
             end
             btn._text:ClearAllPoints()
@@ -793,7 +798,7 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
             if swatched then
                 btn._text:NCSetPoint('RIGHT', btn._previewBar._backing, 'LEFT', -SWATCH_GAP, 0)
             else
-                btn._text:NCSetPoint('RIGHT', btn, 'RIGHT', -TEXT_RIGHT_INSET - actionCount * (ACTION_SIZE + ACTION_GAP), 0)
+                btn._text:NCSetPoint('RIGHT', btn, 'RIGHT', -TEXT_RIGHT_INSET - actionsWidth, 0)
             end
 
             btn:NCSetPoint('TOPLEFT', scrollChild, 'TOPLEFT', 0, -(i - 1) * theme.popupRowHeight)
