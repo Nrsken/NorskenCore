@@ -46,6 +46,8 @@ Core.Media = {
     FallbackSize = FALLBACK_SIZE,
     DefaultFont = DEFAULT_FONT_NAME,
 }
+-- White speaker lines, on whatever plays or sets a sound
+Core.Media.SoundIcon = Core.Media.GUITextures .. 'audio-lines.png'
 
 -- What PlaySoundFile takes as a channel, in the options' order
 Core.SOUND_CHANNELS = { 'Master', 'SFX', 'Music', 'Ambience', 'Dialog' }

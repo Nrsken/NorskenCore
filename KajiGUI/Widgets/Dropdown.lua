@@ -103,7 +103,7 @@ local ACTION_GAP = 6
 ---@type KajiGUIDropdownItemAction[]
 local SOUND_ACTIONS = {
     {
-        icon = Core.Media.GUITextures .. 'audio-lines.png',
+        icon = Core.Media.SoundIcon,
         keepOpen = true,
         onClick = function(value) Core:PlaySafeSound(value) end,
     },
