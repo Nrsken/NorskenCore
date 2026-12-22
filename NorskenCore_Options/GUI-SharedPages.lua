@@ -763,7 +763,6 @@ local THEME_ITEM = 'themePage'
 local CDM_ANCHOR_ITEM = 'globalCDMAnchor'
 -- Unit frame addons without a frame chooser hang off the anchor from its page
 local HAS_CDM_ANCHOR_ITEM = IsAddOnLoaded('ElvUI') or IsAddOnLoaded('EllesmereUI')
-local GLOBAL_LIST_WIDTH = 140 -- short labels; beside the Auras tree the colour grids need the room
 Shared.GLOBAL_PAGE = GLOBAL_PAGE
 Shared.THEME_ITEM = THEME_ITEM
 Shared.DURATION_TEXT_ITEM = 'globalDurationText'
@@ -838,10 +837,12 @@ function Shared:RegisterGlobalPage(gui, addon, open, extra)
         end
     end
 
+    -- The whole window, its list the size of the window's own
     gui:RegisterPage(GLOBAL_PAGE, {
         mode = 'clean',
+        window = true,
         search = search,
-        sidebar = { items = items, width = GLOBAL_LIST_WIDTH, default = 'globalFonts' },
+        sidebar = { items = items, width = gui.theme.sidebarWidth, default = 'globalFonts', create = gui.CreateSidebarColumn },
         build = function(page, _, itemKey, item)
             if item.specs then
                 Shared:BuildColors(page, item)
@@ -870,5 +871,6 @@ function Shared:HeaderButton(name, onClick)
     local config = Kaji.HeaderIcon(name)
     config.tooltip = HEADER_TOOLTIPS[name]
     config.onClick = onClick
+    config.windowPage = name == 'global'
     return config
 end
