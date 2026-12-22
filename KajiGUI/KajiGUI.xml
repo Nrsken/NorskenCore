@@ -68,6 +68,7 @@
     <Script file="PremadeCards\DynamicGroupCard.lua" />
     <Script file="PremadeCards\GlowSettingsCard.lua" />
     <Script file="PremadeCards\LoadConditionsData.lua" />
+    <Script file="PremadeCards\PvpTalents.lua" />
     <Script file="PremadeCards\LoadConditionsCard.lua" />
 
 </Ui>

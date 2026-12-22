@@ -609,8 +609,8 @@
 
 ---@class KajiGUITalentTreeConfig
 ---@field specID? number
----@field section? 'main'|'hero'|'apex'
----@field entries table<number, boolean> must have or must not have, by entryID
+---@field section? 'main'|'apex'|'hero'|'pvp'
+---@field entries table<number, boolean> must have or must not have, by entryID or PvP talent ID
 ---@field onChange? fun()
 
 ---@class KajiGUITalentTree : KajiGUITalentTreeMixin

@@ -251,6 +251,7 @@ L['Glow Settings'] = true
 L['Grow Direction'] = true
 L['Healer'] = true
 L['Hero Talents'] = true
+L['PvP Talents'] = true
 L['High'] = true
 L['In Combat'] = true
 L['Info'] = true

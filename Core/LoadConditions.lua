@@ -32,6 +32,7 @@ local pairs = pairs
 local next = next
 local type = type
 
+local GetAllSelectedPvpTalentIDs = C_SpecializationInfo.GetAllSelectedPvpTalentIDs
 local IsEncounterInProgress = C_InstanceEncounter.IsEncounterInProgress
 local IsSpellKnownOrInSpellBook = C_SpellBook.IsSpellKnownOrInSpellBook
 local HasOverrideActionBar = C_ActionBar.HasOverrideActionBar
@@ -67,9 +68,11 @@ local OnEvent
 -- Events one condition needs register once a load table asks for them
 local watchedSets = {}
 
--- Taken talent entryIDs, rescanned once marked dirty
+-- Taken talent entryIDs and selected PvP talent IDs, each read again once marked dirty
 local takenTalents = {}
 local talentsDirty = true
+local selectedPvp = {}
+local pvpDirty = true
 
 -- Each state's last read, so an event that flips nothing fires nothing
 local STATE_READS = {} ---@type table<string, fun(): boolean?> filled from STATES
@@ -137,6 +140,14 @@ local function RebuildTalents()
                 end
             end
         end
+    end
+end
+
+local function RebuildPvp()
+    pvpDirty = false
+    wipe(selectedPvp)
+    for _, talentID in ipairs(GetAllSelectedPvpTalentIDs()) do
+        selectedPvp[talentID] = true
     end
 end
 
@@ -402,14 +413,27 @@ end
 local function CheckTalent(config, conditions)
     local specConfig = conditions.Spec
     local spec = specConfig and specConfig.Types and SingleSpec(specConfig.Types)
-    local entries = spec and config.Specs and config.Specs[spec]
-    if not entries or next(entries) == nil or spec ~= Core.MySpec.id then return true end
+    if not spec or spec ~= Core.MySpec.id then return true end
 
-    if talentsDirty then
-        RebuildTalents()
+    local entries = config.Specs and config.Specs[spec]
+    if entries and next(entries) ~= nil then
+        if talentsDirty then
+            RebuildTalents()
+        end
+        for entryID, wanted in pairs(entries) do
+            if (takenTalents[entryID] == true) ~= wanted then return false end
+        end
     end
-    for entryID, wanted in pairs(entries) do
-        if (takenTalents[entryID] == true) ~= wanted then return false end
+
+    -- Picked in one of the three slots, War Mode or not
+    local pvp = config.PvP and config.PvP[spec]
+    if pvp and next(pvp) ~= nil then
+        if pvpDirty then
+            RebuildPvp()
+        end
+        for talentID, wanted in pairs(pvp) do
+            if (selectedPvp[talentID] == true) ~= wanted then return false end
+        end
     end
     return true
 end
@@ -712,6 +736,16 @@ function LoadConditions:HasTalent(entryID)
     return takenTalents[entryID] == true
 end
 
+---Whether the player has this PvP talent in one of the three slots, War Mode or not
+---@param talentID number
+---@return boolean
+function LoadConditions:HasPvpTalent(talentID)
+    if pvpDirty then
+        RebuildPvp()
+    end
+    return selectedPvp[talentID] == true
+end
+
 ---An import can carry an operator nothing compares with, a count that isn't a number
 ---or a spell list from before lists
 ---@param load table
@@ -738,7 +772,7 @@ function LoadConditions:GetDefaults()
         Position = { Types = {} },
         Zone = {},
         Spec = { Types = {} },
-        Talent = { Specs = {} },
+        Talent = { Specs = {}, PvP = {} },
         Race = { Types = {} },
         Spells = {},
         Difficulty = { Types = {} },
@@ -844,7 +878,7 @@ function OnEvent(event, ...)
     -- The talent config can still be missing on login, so a loading screen rescans too
     local playerChanged = event == 'PLAYER_ENTERING_WORLD'
     if playerChanged then
-        talentsDirty = true
+        talentsDirty, pvpDirty = true, true
     end
     local mapID = GetBestMapForUnit('player')
     if ZONE_EVENTS[event] and mapID == lastMapID then return end
@@ -855,7 +889,13 @@ end
 
 -- Comes after Core's MySpec has the new spec, which the swap's own events can come before
 local function OnSpecUpdated()
-    talentsDirty = true
+    talentsDirty, pvpDirty = true, true
+    FireCallbacks(true)
+end
+
+-- PvP talents change apart from the spec and its talents, which LibSpecialization doesn't see
+local function OnPvpTalentsUpdated()
+    pvpDirty = true
     FireCallbacks(true)
 end
 
@@ -869,6 +909,7 @@ local function StartListening()
     events:RegisterEvent('ENCOUNTER_END', OnEvent)
     events:RegisterEvent('GROUP_ROSTER_UPDATE', OnEvent)
     events:RegisterEvent('PLAYER_ENTERING_WORLD', OnEvent)
+    events:RegisterEvent('PLAYER_PVP_TALENT_UPDATE', OnPvpTalentsUpdated)
     for event in pairs(ZONE_EVENTS) do
         events:RegisterEvent(event, OnEvent)
     end

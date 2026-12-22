@@ -10,16 +10,16 @@ local L = Core.L
 --[[
 # TalentTree
 
-One section of a spec's talents on Blizzard's node grid, main (class and spec trees), apex or hero.
-A click cycles must have, must not have and ignore. Every section of a spec shares one scale
+One section of a spec's talents on Blizzard's node grid, main (class and spec trees), apex, hero or
+PvP. A click cycles must have, must not have and ignore. Every section of a spec shares one scale
 
 ## Example
 
 local height = Kaji.TalentTreeHeight(specID, width, 'main')
 card:Row(height):Widget('TalentTree', nil, {
     specID = specID,
-    section = 'main', -- 'main', 'hero' or 'apex'
-    entries = picks, -- By entryID, true must have and false must not
+    section = 'main', -- 'main', 'apex', 'hero' or 'pvp'
+    entries = picks, -- By entryID, a PvP talent's ID for pvp, true must have and false must not
     onChange = Apply,
 })
 ]]
@@ -39,6 +39,7 @@ local pairs = pairs
 
 local GetHeroSpecs = C_ClassTalents.GetHeroTalentSpecsForClassSpec
 local InitializeViewLoadout = C_ClassTalents.InitializeViewLoadout
+local GetPvpTalentInfo = C_SpecializationInfo.GetPvpTalentInfo
 local GetDefinitionInfo = C_Traits.GetDefinitionInfo
 local GetSpellTexture = C_Spell.GetSpellTexture
 local GetSubTreeInfo = C_Traits.GetSubTreeInfo
@@ -63,9 +64,9 @@ local ICON_SHARE = 0.7
 -- Each of a choice node's two icons, as a share of a full icon while the pair fits
 local CHOICE_SHARE = 0.75
 local CHOICE_GAP = 2
--- Share of a cell, the apex talents are one node's entries drawn as a row of large icons
-local APEX_SHARE = 1.25
-local APEX_GAP = 8
+-- Apex and PvP talents are drawn as lines of large icons, a share of a cell
+local LARGE_ICON_SHARE = 1.25
+local LARGE_ICON_GAP = 8
 local TREE_GAP = 1.5 -- In cells, between trees side by side
 local RED = { 0.95, 0.25, 0.25, 1 }
 
@@ -82,7 +83,8 @@ end
 -- Tree data --
 
 local cache = {}
-local SECTIONS = { 'main', 'apex', 'hero' }
+local SECTIONS = { 'main', 'apex', 'hero', 'pvp' }
+local LARGE_SECTIONS = { apex = true, pvp = true }
 local entryType = TraitNodeEntryType
 local CAPSTONE = { [entryType.SpendCapstoneCircle or -1] = true, [entryType.SpendCapstoneSquare or -1] = true } -- Blizzard's apex nodes
 
@@ -216,6 +218,21 @@ function Kaji.GetTalentTreeData(specID)
             ordered[#ordered + 1] = tree
         end
     end
+
+    -- A spec added since the PvP data was generated has none
+    local pvpTalents = Kaji.PVP_TALENTS[specID]
+    if pvpTalents then
+        local pvp = { key = 'pvp', section = 'pvp', entries = {}, nodes = {} }
+        for _, talentID in ipairs(pvpTalents) do
+            local info = GetPvpTalentInfo(talentID)
+            if info then
+                pvp.entries[#pvp.entries + 1] = { entryID = talentID, spellID = info.spellID, icon = info.icon }
+            end
+        end
+        if #pvp.entries > 0 then
+            ordered[#ordered + 1] = pvp
+        end
+    end
     local data = { trees = ordered }
     cache[specID] = data
     return data
@@ -285,7 +302,16 @@ local function FitCell(data, width)
     return max(MIN_CELL, floor(min(CELL, width / widest)))
 end
 
----The sections a spec has in order, main then apex and hero when it has them
+---@param count number
+---@param width number
+---@param size number
+---@return number lines, number perLine
+local function IconLines(count, width, size)
+    local perLine = max(1, floor((width + LARGE_ICON_GAP) / (size + LARGE_ICON_GAP)))
+    return ceil(count / perLine), perLine
+end
+
+---The sections a spec has in order, main then apex, hero and PvP when it has them
 ---@param specID number
 ---@return string[]
 function Kaji.TalentTreeSections(specID)
@@ -310,10 +336,13 @@ function Kaji.TalentTreeHeight(specID, width, section)
         return 40
     end
     local cell = FitCell(data, width)
-    if section == 'apex' then
-        return Even(cell * APEX_SHARE)
+    local row = SectionRow(data, section)
+    if LARGE_SECTIONS[section] then
+        local size = Even(cell * LARGE_ICON_SHARE)
+        local lines = IconLines(#row[1].entries, width, size)
+        return lines * size + (lines - 1) * LARGE_ICON_GAP
     end
-    local _, height = RowSize(SectionRow(data, section))
+    local _, height = RowSize(row)
     return ceil(height * cell)
 end
 
@@ -493,22 +522,20 @@ local function LayoutRow(self, row, width, top, cell, icon, buttonIndex, lineInd
     return buttonIndex, lineIndex
 end
 
--- The apex entries in one centered row, each a large icon
+-- One tree's entries in centered lines of large icons
 ---@return number buttonsUsed
-local function LayoutApex(self, row, width, height, cell, buttonIndex)
-    local size = min(Even(cell * APEX_SHARE), Even(height))
-    local count = 0
-    for _, tree in ipairs(row) do
-        count = count + #tree.entries
-    end
-    local step = size + APEX_GAP
-    local x = pixel.ToPixelGrid((width - (count * step - APEX_GAP)) / 2 + size / 2)
-    for _, tree in ipairs(row) do
-        for _, entry in ipairs(tree.entries) do
-            buttonIndex = buttonIndex + 1
-            PlaceButton(self, AcquireButton(self, buttonIndex), entry, size, x, -size / 2)
-            x = x + step
-        end
+local function LayoutLarge(self, entries, width, height, cell, buttonIndex)
+    local size = Even(cell * LARGE_ICON_SHARE)
+    local lines, perLine = IconLines(#entries, width, size)
+    -- The row's height was set at build, so a wider window can't grow the icons past it
+    size = min(size, Even((height - (lines - 1) * LARGE_ICON_GAP) / lines))
+    local step = size + LARGE_ICON_GAP
+    for index, entry in ipairs(entries) do
+        local line = floor((index - 1) / perLine)
+        local inLine = min(perLine, #entries - line * perLine)
+        local left = pixel.ToPixelGrid((width - (inLine * step - LARGE_ICON_GAP)) / 2 + size / 2)
+        buttonIndex = buttonIndex + 1
+        PlaceButton(self, AcquireButton(self, buttonIndex), entry, size, left + (index - 1) % perLine * step, -(line * step + size / 2))
     end
     return buttonIndex
 end
@@ -519,8 +546,8 @@ function TalentTreeMixin:Layout()
 
     local buttonIndex, lineIndex = 0, 0
     local row = SectionRow(self._data, self._section)
-    if self._section == 'apex' then
-        buttonIndex = LayoutApex(self, row, width, height, FitCell(self._data, width), buttonIndex)
+    if LARGE_SECTIONS[self._section] then
+        buttonIndex = LayoutLarge(self, row[1].entries, width, height, FitCell(self._data, width), buttonIndex)
         for i = buttonIndex + 1, #self.buttons do
             self.buttons[i]:Hide()
         end

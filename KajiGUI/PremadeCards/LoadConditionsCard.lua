@@ -95,9 +95,16 @@ end
 ---@return string?
 local function TalentSummary(db)
     local spec = SingleSpec(db.Spec.Types)
+    if not spec then return nil end
+
+    -- Talent holds Specs and PvP, each by spec
     local count = 0
-    for _ in pairs(spec and db.Talent.Specs[spec] or {}) do
-        count = count + 1
+    for _, bySpec in pairs(db.Talent) do
+        if bySpec[spec] then
+            for _ in pairs(bySpec[spec]) do
+                count = count + 1
+            end
+        end
     end
     return count > 0 and format(L['%d picked'], count) or nil
 end
@@ -220,6 +227,7 @@ Kaji.premadeCards.LoadConditionsCard = {
         if config.specs then
             db.Spec = db.Spec or { Types = {} }
             db.Talent = db.Talent or { Specs = {} }
+            db.Talent.PvP = db.Talent.PvP or {}
         end
 
         -- The setting that changed, so a caller editing several things writes only that
@@ -466,16 +474,20 @@ Kaji.premadeCards.LoadConditionsCard = {
             end
 
             db.Talent.Specs[spec] = db.Talent.Specs[spec] or {}
+            db.Talent.PvP[spec] = db.Talent.PvP[spec] or {}
             local picks = db.Talent.Specs[spec]
+            local pvpPicks = db.Talent.PvP[spec]
             local width = ContentWidth()
-            local sectionTitles = { main = L['Class & Spec Talents'], apex = L['Apex Talents'], hero = L['Hero Talents'] }
+            local sectionTitles = {
+                main = L['Class & Spec Talents'], apex = L['Apex Talents'], hero = L['Hero Talents'], pvp = L['PvP Talents'],
+            }
             for _, section in ipairs(Kaji.TalentTreeSections(spec)) do
                 card:Separator(sectionTitles[section], { useLabel = true, centered = true, height = 20, spacing = 10, inSection = true })
                 card:Row(Kaji.TalentTreeHeight(spec, width, section)):Widget('TalentTree', nil, {
                     width = 1,
                     specID = spec,
                     section = section,
-                    entries = picks,
+                    entries = section == 'pvp' and pvpPicks or picks,
                     onChange = function()
                         fireChange()
                         Summarize()
@@ -488,9 +500,8 @@ Kaji.premadeCards.LoadConditionsCard = {
                 width = 1,
                 height = 24,
                 callback = function()
-                    for entryID in pairs(picks) do
-                        picks[entryID] = nil
-                    end
+                    wipe(picks)
+                    wipe(pvpPicks)
                     fireChange()
                     ScheduleRebuild()
                 end,
