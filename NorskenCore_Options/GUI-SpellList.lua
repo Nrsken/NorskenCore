@@ -23,6 +23,14 @@ local CROSS_WIDTH = 0.06
 local CROSS = Core.Media.GUITextures .. 'NorskenCustomCrossv3.png'
 local DELETE_COLOR = { 1, 0, 0 }
 
+-- A button a source can put on each spell row, left of the remove cross
+---@class NorskenCore.SpellListRowButton
+---@field image string
+---@field title string the tooltip's title
+---@field tooltip string
+---@field lit fun(id: number): boolean in the accent when true, muted otherwise
+---@field onClick fun(id: number, button: KajiGUIButton, paint: fun()) paint reads lit again
+
 local states = setmetatable({}, { __mode = 'k' })
 
 ---The picked group survives the rebuilds a list goes through.
@@ -211,9 +219,10 @@ end
 local function SpellRow(card, source, entry, striped, linkTo)
     local theme = card.page.gui.theme
     local row = card:Row(LIST_ROW_HEIGHT, 0):Stripe(striped)
+    local action = source.rowButton ---@type NorskenCore.SpellListRowButton?
 
     local icon = row:Icon({
-        width = 1 - CROSS_WIDTH,
+        width = 1 - CROSS_WIDTH - (action and CROSS_WIDTH or 0),
         size = ICON_SIZE,
         yOffset = -(LIST_ROW_HEIGHT - ICON_SIZE) / 2,
         texture = entry.icon,
@@ -239,6 +248,22 @@ local function SpellRow(card, source, entry, striped, linkTo)
             source.onChange()
         end,
     })
+    if action then
+        local button = row:Button('', {
+            width = CROSS_WIDTH,
+            height = LIST_ROW_HEIGHT,
+            bare = true,
+            image = action.image,
+            imageSize = 14,
+            tooltipTitle = action.title,
+            tooltip = action.tooltip,
+        })
+        local function Paint()
+            button:SetImageColor(action.lit(entry.id) and theme.accent or theme.textMuted)
+        end
+        Paint()
+        button:SetCallback(function() action.onClick(entry.id, button, Paint) end)
+    end
     row:Button('', {
         width = CROSS_WIDTH,
         height = LIST_ROW_HEIGHT,
