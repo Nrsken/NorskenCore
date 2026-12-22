@@ -256,6 +256,9 @@ function InstanceMixin:CreateItemTree(parent, opts)
 
         row.state = gui:CreateIconButton(row, MEDIA .. 'power.png', SMALL_BUTTON - 2)
 
+        row.mark = gui:CreateIconButton(row, MEDIA .. 'plus-sign.png', SMALL_BUTTON - 2)
+        row.mark:NCSetPoint('LEFT', row.state, 'RIGHT', 6, 0)
+
         row.eye = gui:CreateIconButton(row, MEDIA .. 'eye.png', SMALL_BUTTON + 2)
         gui:SetTooltip(row.eye, L['View'], L['Toggle the visibility of this display'])
         row.eye:SetScript('OnClick', function() tree.sd.onTogglePreview(row.data.key) end)
@@ -413,6 +416,14 @@ function InstanceMixin:CreateItemTree(parent, opts)
             row.state:SetRestColor(theme[STATE_COLORS[state]])
             gui:SetTooltip(row.state, data.stateTitle or L[STATE_TEXT[state][1]],
                 data.stateText or (not data.stateTitle and L[STATE_TEXT[state][2]]) or nil)
+        end
+
+        local mark = data.mark
+        row.mark:SetShown(mark ~= nil)
+        if mark then
+            row.mark.icon:SetTexture(mark.texture)
+            row.mark:SetRestColor(theme[mark.color])
+            gui:SetTooltip(row.mark, mark.tipTitle, mark.tipText)
         end
 
         row.eye:ClearAllPoints()

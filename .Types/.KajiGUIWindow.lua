@@ -62,6 +62,13 @@
 ---@field canMoveDown? boolean
 ---@field fixed? boolean a child with no reorder column, the ungroup arrow only shows with sd.onUngroup
 ---@field badge? { texture: string|number, tipTitle?: string, tipText?: string } where a group's fold button sits
+---@field mark? KajiGUIItemTreeMark right of the state dot
+
+---@class KajiGUIItemTreeMark
+---@field texture string|number
+---@field color string the theme key it's tinted with, so a theme change repaints it
+---@field tipTitle? string
+---@field tipText? string
 
 ---@class KajiGUIItemTreeSectionData
 ---@field key any
@@ -88,6 +95,7 @@
 ---@field expand KajiIconButton
 ---@field badge KajiIconButton
 ---@field state KajiIconButton
+---@field mark KajiIconButton
 ---@field eye KajiIconButton
 
 ---@class KajiGUITreeSection : Frame, BackdropTemplate
