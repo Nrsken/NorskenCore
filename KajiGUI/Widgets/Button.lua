@@ -17,6 +17,7 @@ A themed button with an optional icon, tooltip, latch and background art
 row:Button(L['Apply'], {
     callback = Apply,
     tooltip = L['Apply the changes'],
+    tooltipTitle = L['Apply'], -- Over the tooltip, the label when left out
     height = 24,
     image = iconPath,
     imageAtlas = 'common-icon-forwardarrow', -- In place of image
@@ -59,6 +60,12 @@ end
 ---@param newImage string|number
 function ButtonMixin:SetImage(newImage)
     self.icon:SetTexture(newImage)
+end
+
+---@param color number[] kept, so a live theme table follows the theme
+function ButtonMixin:SetImageColor(color)
+    self._imageColor = color
+    self:UpdateColors()
 end
 
 ---@param newImage? string|number nil clears the fill
@@ -313,7 +320,7 @@ function ButtonMixin:OnAcquire(parent, buttonText, config)
     if type(spec) == 'table' then
         spec = { text = spec.text }
     end
-    self.gui:SetTooltip(self, buttonText, spec)
+    self.gui:SetTooltip(self, config.tooltipTitle or buttonText, spec)
 
     self._kajiBackdrop = { bg = self._bgColor, bgAlpha = self._bgAlpha, border = 'widgetBorder', borderAlpha = self._bare and 0 or 1 }
 

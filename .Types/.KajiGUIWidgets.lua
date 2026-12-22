@@ -55,6 +55,7 @@
 
 ---@class KajiGUIButtonConfig : KajiGUIWidgetConfig
 ---@field tooltip? string
+---@field tooltipTitle? string accent title over the tooltip, the label when left out
 ---@field callback? fun()
 ---@field image? string|number
 ---@field imageAtlas? string atlas name for the icon, in place of `image`
