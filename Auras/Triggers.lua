@@ -254,19 +254,6 @@ function AuraTriggers:ToAuraFilter(trigger)
     })
 end
 
----Every trigger's link to a shipped list, in trigger order
----@param trigger NorskenCore.AuraTrigger?
----@return NorskenCore.AuraShippedList[] shipped
-function AuraTriggers:GetShippedLists(trigger)
-    local lists = {}
-    for _, branch in ipairs(trigger and trigger.branches or {}) do
-        if branch.shipped then
-            lists[#lists + 1] = branch.shipped
-        end
-    end
-    return lists
-end
-
 -- Invalidated goes to every consumer, as one page can reach several live displays
 -- (every unit frame sharing a unit config)
 local callbacks = LibStub('CallbackHandler-1.0'):New(AuraTriggers)
