@@ -4,6 +4,7 @@ local L = Core.L
 
 local UnitClassFromGUID = UnitClassFromGUID
 local UnitNameFromGUID = UnitNameFromGUID
+local canaccessvalue = canaccessvalue
 local issecretvalue = issecretvalue
 local CreateColor = CreateColor
 local format = string.format
@@ -66,7 +67,7 @@ function Core:ColorTextByClass(text, classToken)
 end
 
 ---A unit's name the way an aura button writes a caster's, the player's when no GUID
----@param guid string? the player or a group member, whose identity is never secret
+---@param guid string? its name reads secret while its identity is restricted
 ---@param useClassColors boolean?
 ---@param showRealmName boolean?
 ---@param gameColors boolean? a caster preview, colored as the game colors the live caster text
@@ -75,15 +76,16 @@ function Core:FormatUnit(guid, useClassColors, showRealmName, gameColors)
     guid = guid or Core.MyGUID
     -- Copied from CustomAuraButtonPrivateMixin:ApplyCasterName in Blizzard_CustomAuraButton.lua
     local name, realm = UnitNameFromGUID(guid)
-    ---@diagnostic disable-next-line: secret-comparison
-    if name == UNKNOWNOBJECT then
-        return ''
+    -- A secret name shows as it comes, without a realm that may be empty
+    if canaccessvalue(name) then
+        if name == UNKNOWNOBJECT then
+            return ''
+        end
+        if showRealmName and canaccessvalue(realm) and realm ~= '' then
+            name = name .. '-' .. realm
+        end
     end
 
-    ---@diagnostic disable-next-line: secret-comparison
-    if showRealmName and realm and realm ~= '' then
-        name = name .. '-' .. realm
-    end
     if not useClassColors then
         return name
     end

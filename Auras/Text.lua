@@ -2,6 +2,7 @@
 local Core = select(2, ...)
 local RaidMarkerTexture = Core.RaidMarkerTexture
 
+local canaccessvalue = canaccessvalue
 local strmatch = string.match
 local strupper = string.upper
 local strfind = string.find
@@ -98,7 +99,12 @@ local function UnitName()
     if not (expandUnitGUID or (expandReader and expandReader.previewing)) then
         return ''
     end
-    return Core:FormatUnit(expandUnitGUID, expandElement.CasterClassColor, expandElement.CasterRealm)
+    local name = Core:FormatUnit(expandUnitGUID, expandElement.CasterClassColor, expandElement.CasterRealm)
+    -- The texts are built with gsub, which can't take a secret, so that name writes nothing
+    if not canaccessvalue(name) then
+        return ''
+    end
+    return name
 end
 
 ---@param index string
