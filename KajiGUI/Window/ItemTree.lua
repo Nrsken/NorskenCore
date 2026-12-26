@@ -103,45 +103,28 @@ function InstanceMixin:CreateItemTree(parent, opts)
 
     -- Search --
 
+    -- The field tops the panel edge to edge, its border lying on the panel's
     local searchBox = gui:CreateSearchBox(panel, {
+        height = theme.fieldHeight,
+        fieldTop = 0,
         onChanged = function(text)
             tree.search = strlower(strtrim(text))
             tree:Render(true)
         end,
     })
+    -- The box keeps the field barInset in from its sides
+    searchBox:NCSetPoint('TOPLEFT', panel, 'TOPLEFT', -theme.barInset, 0)
 
-    -- Actions --
-
-    -- Icon buttons right of the search field
-    -- Each def's is made once and kept, as the pages sharing this column bring their own
-    local fieldHeight = gui:SearchBoxHeight() - theme.barInset * 2
-    -- Buttons by def, then the current page's in order
-    local buttons, shownButtons = {}, {}
-
-    -- As wide as the section bands, stepping aside for the full height scrollbar track
-    -- The search's own inset reaches past the band edges
-    ---@param scrollbarShown boolean
-    local function AnchorTop(scrollbarShown)
-        local right = -(theme.borderSize + (scrollbarShown and theme.scrollbarWidth or 0))
-        local step = fieldHeight + pad
-        for i, button in ipairs(shownButtons) do
-            button:ClearAllPoints()
-            button:NCSetPoint('TOPRIGHT', panel, 'TOPRIGHT', right - (#shownButtons - i) * step, -theme.borderSize - theme.barInset)
-        end
-        searchBox:ClearAllPoints()
-        searchBox:NCSetPoint('TOPLEFT', panel, 'TOPLEFT', theme.borderSize - theme.barInset, -theme.borderSize)
-        searchBox:NCSetPoint('TOPRIGHT', panel, 'TOPRIGHT', right + theme.barInset - #shownButtons * step, -theme.borderSize)
-    end
-    AnchorTop(false)
+    -- Icon buttons right of the search field by def, SetConfig places the page's own
+    local buttons = {}
 
     -- List --
 
-    -- Inside the panel's border, which the list would scroll over otherwise
-    -- These sections start flush under the search, so the sidebar's gap is made here
+    -- As wide as the panel, so a band's border lies on the panel's, rows are inset past it
     local scrollFrame = CreateFrame('ScrollFrame', nil, panel)
     scrollFrame:SetClipsChildren(true)
-    scrollFrame:NCSetPoint('TOPLEFT', searchBox, 'BOTTOMLEFT', theme.barInset, -pad)
-    scrollFrame:NCSetPoint('BOTTOMRIGHT', panel, 'BOTTOMRIGHT', -theme.borderSize, theme.borderSize)
+    scrollFrame:NCSetPoint('TOPLEFT', panel, 'TOPLEFT', 0, -(theme.fieldHeight + ROW_GAP))
+    scrollFrame:NCSetPoint('BOTTOMRIGHT', panel, 'BOTTOMRIGHT', 0, theme.borderSize)
 
     local scrollChild = CreateFrame('Frame', nil, scrollFrame)
     scrollChild:NCSetHeight(1)
@@ -150,20 +133,17 @@ function InstanceMixin:CreateItemTree(parent, opts)
     local scrollbar = gui:CreateScrollbar(scrollFrame, {
         width = theme.scrollbarWidth,
         thumbHeight = 40,
-        padding = { top = 0, bottom = 0, right = 0 },
+        -- From the search field's border down to the panel's
+        padding = { top = -(ROW_GAP + theme.borderSize), bottom = -theme.borderSize, right = 0 },
         scrollStep = 40,
+        anchorToScrollFrame = true,
     })
 
-    local scrollbarVisible = false
     local function UpdateScrollbar()
         local visible = scrollbar:UpdateVisibility(scrollChild:GetHeight(), scrollFrame:GetHeight())
-        if visible ~= scrollbarVisible then
-            scrollbarVisible = visible
-            AnchorTop(visible)
-        end
         local w = scrollFrame:GetWidth()
         if w and w > 0 then
-            scrollChild:NCSetWidth(w - (scrollbarVisible and theme.scrollbarWidth or 0))
+            scrollChild:NCSetWidth(w - (visible and theme.scrollbarWidth - theme.borderSize or 0))
         end
         scrollFrame:UpdateScrollChildRect()
     end
@@ -235,7 +215,6 @@ function InstanceMixin:CreateItemTree(parent, opts)
         row.icon:NCDisablePixelSnap()
         row.icon:NCSetSize(iconSize - 2, iconSize - 2)
         row.icon:NCSetPoint('CENTER', row.iconBorder, 'CENTER', 0, 0)
-        row.icon:SetTexCoord(theme.iconCrop, 1 - theme.iconCrop, theme.iconCrop, 1 - theme.iconCrop)
 
         -- A display's picture in the WA style, drawn over the icon square
         row.canvas = CreateFrame('Frame', nil, row)
@@ -322,7 +301,7 @@ function InstanceMixin:CreateItemTree(parent, opts)
         row.data = data
 
         local child = data.depth > 0
-        local left = child and data.depth * CHILD_INDENT or 1
+        local left = data.depth * CHILD_INDENT
 
         row.bg:ClearAllPoints()
         row.bg:NCSetPoint('TOPLEFT', row, 'TOPLEFT', left, 0)
@@ -359,7 +338,8 @@ function InstanceMixin:CreateItemTree(parent, opts)
             row.iconBorder:NCSetPoint('LEFT', row.bg, 'LEFT', ACCENT_BAR_WIDTH + 1, 0)
         end
 
-        row.icon:SetTexture(data.icon or Core.QuestionMarkTexture)
+        Core:SetIconArt(row.icon, data.icon or Core.QuestionMarkTexture)
+        row.icon:SetTexCoord(theme.iconCrop, 1 - theme.iconCrop, theme.iconCrop, 1 - theme.iconCrop)
         row.icon:SetDesaturated(not data.enabled)
         row.icon:SetAlpha(data.enabled and 1 or theme.disabledAlpha)
         -- Every page shares these pooled rows, so another page's canvas drawing goes first
@@ -470,10 +450,10 @@ function InstanceMixin:CreateItemTree(parent, opts)
 
         section.label = section:CreateFontString(nil, 'OVERLAY')
         section.label:SetJustifyH('LEFT')
-        section.label:NCSetPoint('LEFT', section, 'LEFT', 6, 0)
+        section.label:NCSetPoint('LEFT', section, 'LEFT', pad + theme.borderSize, 0)
 
         section.collapse = gui:CreateIconButton(section, MEDIA .. 'minus-sign.png', SMALL_BUTTON - 2)
-        section.collapse:NCSetPoint('RIGHT', section, 'RIGHT', -pad, 0)
+        section.collapse:NCSetPoint('RIGHT', section, 'RIGHT', -(pad + theme.borderSize), 0)
         section.collapse:SetScript('OnClick', function()
             tree:ToggleExpanded(section.data.key, section.data.collapsed == true)
         end)
@@ -564,9 +544,9 @@ function InstanceMixin:CreateItemTree(parent, opts)
                 local f = item.frame
                 f:SetParent(container)
                 f:ClearAllPoints()
-                local offset = Snap(origin) - Snap(y)
-                f:SetPoint('TOPLEFT', container, 'TOPLEFT', 0, offset)
-                f:SetPoint('TOPRIGHT', container, 'TOPRIGHT', 0, offset)
+                local inset, offset = Snap(item.inset), Snap(origin) - Snap(y)
+                f:SetPoint('TOPLEFT', container, 'TOPLEFT', inset, offset)
+                f:SetPoint('TOPRIGHT', container, 'TOPRIGHT', -inset, offset)
                 y = y + item.height + ROW_GAP
             end
         end
@@ -635,7 +615,7 @@ function InstanceMixin:CreateItemTree(parent, opts)
             order[#order + 1] = data.key
             local row = Acquire(rowPool, CreateRow)
             ConfigureRow(row, data)
-            layout[#layout + 1] = { frame = row, height = theme.iconRowHeight }
+            layout[#layout + 1] = { frame = row, height = theme.iconRowHeight, inset = theme.borderSize }
             local children = data.children
             if children and children[1] and (data.expanded or searching or self.anims[data.key]) then
                 layout[#layout + 1] = { open = not searching and data.key or nil, clip = Acquire(clipPool, CreateClip) }
@@ -651,7 +631,7 @@ function InstanceMixin:CreateItemTree(parent, opts)
             if section.text then
                 local header = Acquire(sectionPool, CreateSection)
                 ConfigureSection(header, section)
-                layout[#layout + 1] = { frame = header, height = theme.captionHeight }
+                layout[#layout + 1] = { frame = header, height = theme.captionHeight, inset = 0 }
             end
 
             local open = not section.collapsed or self.anims[section.key] ~= nil
@@ -865,13 +845,14 @@ function InstanceMixin:CreateItemTree(parent, opts)
         for _, button in pairs(buttons) do
             button:Hide()
         end
-        wipe(shownButtons)
-        for _, def in ipairs(sd.actions or {}) do
+        local actions = sd.actions or {}
+        local step = theme.fieldHeight + ROW_GAP
+        for i, def in ipairs(actions) do
             local button = buttons[def]
             if not button then
                 button = gui:CreateButton(panel, '', {
-                    width = fieldHeight,
-                    height = fieldHeight,
+                    width = theme.fieldHeight,
+                    height = theme.fieldHeight,
                     image = def.icon,
                     imageSize = ACTION_ICON,
                     imageColor = theme.accent,
@@ -881,10 +862,10 @@ function InstanceMixin:CreateItemTree(parent, opts)
                 })
                 buttons[def] = button
             end
+            button:NCSetPoint('TOPRIGHT', panel, 'TOPRIGHT', -(#actions - i) * step, 0)
             button:Show()
-            shownButtons[#shownButtons + 1] = button
         end
-        AnchorTop(scrollbarVisible)
+        searchBox:NCSetPoint('TOPRIGHT', panel, 'TOPRIGHT', theme.barInset - #actions * step, 0)
 
         -- The search restyles itself, the panel follows the theme on every page showing the column
         RestylePanel()
