@@ -5,6 +5,26 @@
 ---@field GUIFrame KajiGUIWindow? set by each addon
 ---@field MyGUID string the player's, never secret
 
+-- What NorskenCore_Icons lists and finds
+---@class NorskenCore.IconEntry
+---@field texture number|string
+---@field name string
+---@field search string? lowercase text a search matches
+
+-- Every spell icon with its names, saved for the build and language it was made on
+---@class NorskenCore.SpellIcons
+---@field build string
+---@field locale string
+---@field icons number[]
+---@field names string[] the first spell's name, shown in the tooltip
+---@field texts string[] every spell's lowercase name, which a search matches
+
+---@class NorskenCore.IconCache
+---@field spellBook NorskenCore.IconEntry[]
+---@field files string[]
+---@field fileIDs (number|string)[] each file's ID, its path when the game doesn't know it
+---@field spells NorskenCore.SpellIcons
+
 ---@class NorskenCore.ModuleBase
 ---@field SetEnabledState fun(self: NorskenCore.ModuleBase, state: boolean)
 ---@field db table

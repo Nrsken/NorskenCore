@@ -33,6 +33,7 @@ local LoadAddOn = C_AddOns.LoadAddOn
 local PROJECT_VERSION = '@project-version@'
 local DEV_VERSION = 'Development Version'
 local SHARED_OPTIONS = 'NorskenCore_Options'
+local SHARED_ICONS = 'NorskenCore_Icons'
 
 local LDBIcon = LibStub('LibDBIcon-1.0')
 
@@ -92,39 +93,48 @@ end
 
 -- Options --
 
--- Loads the addon's LoadOnDemand options the first time its window opens
----@param addon table
+---@param addon table whose chat print says why it failed
+---@param folder string
 ---@return boolean loaded
-local function LoadOptions(addon)
-    local options = addon.name .. '_Options'
-    if IsAddOnLoaded(options) then return true end
+local function LoadFolder(addon, folder)
+    if IsAddOnLoaded(folder) then return true end
 
-    local reason = select(5, GetAddOnInfo(options))
-    if reason == 'MISSING' then
-        addon:Print(format(L['%s is missing, reinstall %s.'], options, addon.name))
+    EnableAddOn(folder, Core.MyGUID)
+    local loaded, failure = LoadAddOn(folder)
+    if not loaded then
+        addon:Print(folder .. ': ' .. (_G['ADDON_' .. tostring(failure)] or tostring(failure)))
         return false
     end
+    return true
+end
 
-    EnableAddOn(SHARED_OPTIONS, Core.MyGUID)
-    EnableAddOn(options, Core.MyGUID)
+---Load one of the addon's own LoadOnDemand folders, saying why in chat when it can't
+---@param folder string
+---@return boolean loaded
+function Core:LoadPart(folder)
+    if IsAddOnLoaded(folder) then return true end
 
-    -- The TOC lists the shared parts as optional, which doesn't load a LoadOnDemand addon
-    for _, folder in ipairs({ SHARED_OPTIONS, options }) do
-        local loaded, failure = LoadAddOn(folder)
-        if not loaded then
-            addon:Print(folder .. ': ' .. (_G['ADDON_' .. tostring(failure)] or tostring(failure)))
-            return false
-        end
+    local reason = select(5, GetAddOnInfo(folder))
+    if reason == 'MISSING' then
+        self:Print(format(L['%s is missing, reinstall %s.'], folder, self.name))
+        return false
     end
+    if not LoadFolder(self, folder) then return false end
 
     -- Folders from different releases mixed together break in odd ways, so say so up front
     -- Raw TOC values, since Version reads Development Version on a dev checkout
-    local version = GetAddOnMetadata(options, 'Version')
-    local addonVersion = GetAddOnMetadata(addon.name, 'Version')
+    local version = GetAddOnMetadata(folder, 'Version')
+    local addonVersion = GetAddOnMetadata(self.name, 'Version')
     if version ~= addonVersion then
-        addon:Print(format(L['%s is version %s but %s is %s, update both.'], options, tostring(version), addon.name, tostring(addonVersion)))
+        self:Print(format(L['%s is version %s but %s is %s, update both.'], folder, tostring(version), self.name, tostring(addonVersion)))
     end
     return true
+end
+
+---Load the shared icon list and search, which adds IconSearch to the addon
+---@return boolean loaded
+function Core:LoadIconSearch()
+    return LoadFolder(self, SHARED_ICONS)
 end
 
 ---Open the settings window, on a page when given one
@@ -139,7 +149,8 @@ function Core:OpenOptions(pageId, context)
         end)
         return
     end
-    if not LoadOptions(self) then return end
+    -- The TOC lists the shared parts as optional, which doesn't load a LoadOnDemand addon
+    if not LoadFolder(self, SHARED_OPTIONS) or not self:LoadPart(self.name .. '_Options') then return end
 
     local window = self.PageWindows and self.PageWindows[pageId] or self.GUIFrame
     if not window:IsShown() then

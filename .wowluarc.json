@@ -31,7 +31,8 @@
         ],
         "write": [
             "NorskenCore",
-            "NorskenCoreDB"
+            "NorskenCoreDB",
+            "NorskenCoreIconsDB"
         ]
     },
     "hint": {

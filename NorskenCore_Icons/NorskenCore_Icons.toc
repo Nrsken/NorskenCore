@@ -1,0 +1,13 @@
+## Interface: 120107
+## Title: |cffDEDEDENorsken|r|cffb3b3b3Core Icons|r
+## Notes: The icon list and search the Norsken addons share. Saves the list, so it's built once per patch.
+## Category: |cffe51039Norsken|r |cffb3b3b3Addons|r
+## Group: NorskenCore
+## Version: @project-version@
+## Author: Norsken
+## IconTexture: Interface\AddOns\NorskenCore\Media\Logo\NorskenLogoBG.png
+## LoadOnDemand: 1
+## Dependencies: NorskenCore
+## SavedVariables: NorskenCoreIconsDB
+
+Icons.lua

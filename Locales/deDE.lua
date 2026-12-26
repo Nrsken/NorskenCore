@@ -408,3 +408,6 @@ L['Middle-Click to reset the options window position'] = "Mittelklick: Position 
 L['Right-Click to toggle anchors'] = "Rechtsklick: Anker umschalten"
 L['Development Version'] = "Entwicklungsversion"
 L['Space'] = "Leertaste"
+L['Item'] = "Gegenstand"
+L['Spell'] = "Zauber"
+L['File ID %d'] = "Datei-ID %d"
