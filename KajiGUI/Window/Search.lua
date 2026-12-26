@@ -39,7 +39,7 @@ local CLEAR_INSET = 6
 -- Every fluent row method with a label first
 local WIDGET_METHODS = {
     'Checkbox', 'SlimCheckbox', 'Radio', 'Slider', 'Dropdown', 'Button', 'ColorPicker', 'EditBox', 'MultiLineEditBox',
-    'Text', 'ListRow', 'AnchorPicker',
+    'Text', 'ListRow', 'SettingRow', 'AnchorPicker',
 }
 
 -- Each label keeps the tab and item it was built under, so its result opens straight there
@@ -64,6 +64,12 @@ local function MakeCard(gui, labels, ctx)
     -- Real fields, as the __index below answers the rest and builders read the theme here
     local card = { gui = gui, page = { gui = gui } }
     card.Row = function() return MakeRow(labels, ctx) end
+    card.SettingRows = function(self, _, settings)
+        for _, setting in ipairs(settings) do
+            self:Row():SettingRow(setting.label)
+        end
+        return self
+    end
     card.Separator = function(self) return self end
     card.Rebuild = function(self, fn)
         if type(fn) == 'function' then
@@ -107,13 +113,20 @@ local function MakePage(gui, labels, ctx)
     return page
 end
 
--- A sidebar's items, a table or a function giving one, as ContentArea's SetConfig reads them
+-- A sidebar's items without its captions, which open no page
 local function ResolveItems(sd)
     local items = sd and sd.items
     if type(items) == 'function' then
         items = select(2, Core:SafeCall(items))
     end
-    return items or {}
+
+    local entries = {}
+    for _, item in ipairs(items or {}) do
+        if item.type ~= 'label' then
+            entries[#entries + 1] = item
+        end
+    end
+    return entries
 end
 
 -- A sidebar-outer page's tabs come from the selected item

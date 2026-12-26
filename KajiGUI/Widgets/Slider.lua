@@ -39,8 +39,8 @@ local tonumber = tonumber
 local tostring = tostring
 local floor = math.floor
 local GetTime = GetTime
-local abs = math.abs
 local ipairs = ipairs
+local abs = math.abs
 local max = math.max
 local min = math.min
 local rad = math.rad
@@ -54,6 +54,8 @@ local WIDGET_TYPE = 'Slider'
 local FILL_GLOW_HEIGHT = 4 -- Above and below the fill
 local THUMB_WIDTH, THUMB_HEIGHT = 19, 12
 local STEPPER_SIZE = 20
+local TRACK_HEIGHT = 8
+local TRACK_OFFSET = -22 -- Under the label
 local THROTTLE_DELAY = 0.1
 
 local held -- The slider whose thumb is down
@@ -257,7 +259,16 @@ function SliderMixin:OnAcquire(parent, labelText, config)
     -- and its face above its backing, as two frames on one level draw in no set order
     self.thumbFrameBG:SetFrameLevel(self.fillBar:GetFrameLevel() + 1)
     self.thumbFrame:SetFrameLevel(self.fillBar:GetFrameLevel() + 2)
-    self:NCSetHeight(36)
+    local height, offset = 36, TRACK_OFFSET
+    if config.bare then
+        height = self.gui.theme.fieldHeight
+        offset = -(height - TRACK_HEIGHT) / 2
+    end
+    self:NCSetHeight(height)
+    self.sliderBG:NCSetPoint('TOPLEFT', self, 'TOPLEFT', 68, offset)
+    self.sliderBG:NCSetPoint('TOPRIGHT', self, 'TOPRIGHT', -18, offset)
+    self.slider:NCSetPoint('TOPLEFT', self, 'TOPLEFT', 77, offset)
+    self.slider:NCSetPoint('TOPRIGHT', self, 'TOPRIGHT', -27, offset)
 
     self.label:SetText(labelText or '')
     self._step = step
@@ -331,17 +342,13 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
     row.label = label
 
     local sliderBG = CreateFrame('Frame', nil, row, 'BackdropTemplate')
-    sliderBG:NCSetHeight(8)
-    sliderBG:NCSetPoint('TOPLEFT', row, 'TOPLEFT', 68, -22)
-    sliderBG:NCSetPoint('TOPRIGHT', row, 'TOPRIGHT', -18, -22)
+    sliderBG:NCSetHeight(TRACK_HEIGHT)
     gui:SetBackdrop(sliderBG, { bg = 'bgDark', bgAlpha = 0.9, border = 'widgetBorder', borderAlpha = 1 })
     sliderBG:EnableMouse(false)
     row.sliderBG = sliderBG
 
     local slider = CreateFrame('Slider', nil, row, 'BackdropTemplate')
-    slider:NCSetHeight(8)
-    slider:NCSetPoint('TOPLEFT', row, 'TOPLEFT', 77, -22)
-    slider:NCSetPoint('TOPRIGHT', row, 'TOPRIGHT', -27, -22)
+    slider:NCSetHeight(TRACK_HEIGHT)
     slider:SetOrientation('HORIZONTAL')
     slider:SetObeyStepOnDrag(true)
     slider:SetHitRectInsets(-9, -9, -5, -5)

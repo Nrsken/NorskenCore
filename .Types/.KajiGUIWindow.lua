@@ -35,7 +35,16 @@
 ---@field onTakeWindow? fun(takes: boolean, left?: KajiGUIPageView) on every ShowPage, the view left when one starts taking it
 ---@field onBack? fun() what a column's Back row runs
 
+---@class KajiGUIFooterBarMixin : Frame
+---@field gui KajiGUIInstance
+---@field line Texture
+---@field text FontString
+---@field lastButton? KajiGUIButton
+
+---@alias KajiGUIFooterBar KajiGUIFooterBarMixin
+
 ---@class KajiGUIContentHost
+---@field _pageFooter? KajiGUIFooterBar the open page's own, taken away with it
 ---@field frame Frame
 ---@field scrollFrame ScrollFrame
 ---@field scrollChild Frame

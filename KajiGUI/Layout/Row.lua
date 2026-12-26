@@ -220,6 +220,7 @@ function RowMixin:OnRelease()
     self._rowHeight = 24
     self._indent = 0
     self._even = nil
+    self._flush = nil
     self._layoutHeight = nil
     self._layoutSpacing = nil
     self._layoutOffsetY = nil

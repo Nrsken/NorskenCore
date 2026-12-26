@@ -43,6 +43,7 @@ local UITextureSliceMode = Enum.UITextureSliceMode
 local WIDGET_TYPE = 'Checkbox'
 local TOGGLE_WIDTH = 48
 local TOGGLE_HEIGHT = 24
+local TOGGLE_OFFSET = -14 -- Under the label
 local KNOB_SIZE = 22
 local KNOB_CROSS = 22
 local KNOB_PADDING = 1
@@ -148,7 +149,7 @@ function CheckboxMixin:SetEnabled(enabled)
     self.glow:SetShown(enabled and self._state)
     self.toggle:SetAlpha(enabled and 1 or self.gui.theme.disabledAlpha)
     self.label:SetAlpha(enabled and 1 or self.gui.theme.disabledAlpha)
-    self.button:EnableMouse(enabled)
+    self.button:EnableMouse(enabled and not self._bare)
 end
 
 ---@return boolean
@@ -163,7 +164,61 @@ function CheckboxMixin:SetValue(value)
     self:AnimateToState(value, true)
 end
 
+---What a click does, a row holding a bare one calls it from its own
+function CheckboxMixin:Toggle()
+    if self.animGroup:IsPlaying() then return end
+
+    Kaji.ClearMixed(self)
+    local newState = not self._state
+    self:AnimateToState(newState, false)
+
+    if self._callback then
+        -- The callback lands after the slide finishes, by which time a page change
+        -- could have recycled this widget, the guard keeps it off the new owner
+        local alive = Kaji.Generation(self)
+        After(ANIMATION_DURATION, function()
+            if not alive() then return end
+            Core:SafeCall(self._callback, newState, function(revert)
+                if revert then
+                    self:AnimateToState(not newState, false)
+                end
+            end)
+        end)
+    end
+
+    if self._msgPopup then
+        -- At the top of the window holding the checkbox, mid screen outside one
+        local theme = self.gui.theme
+        local window = Kaji.WindowOf(self)
+        local suffix = newState and Core:ColorText(L['Enabled'], theme.success) or Core:ColorText(L['Disabled'], theme.error)
+        self.gui:FlashMessage((self._msgText or '') .. ': ' .. suffix, {
+            parent = window and window.frame or UIParent,
+            duration = 2,
+            size = 14,
+            y = window and -12 or 400,
+            anchorFrom = window and 'TOP' or 'CENTER',
+            anchorTo = window and 'TOP' or 'CENTER',
+        })
+    end
+end
+
 -- Colors --
+
+---@param hovered boolean
+function CheckboxMixin:SetHovered(hovered)
+    local theme = self.gui.theme
+    -- A mixed knob keeps its color, lightened
+    local accent = self._mixed and theme.mixed or theme.accent
+    local lit = self._state or self._mixed
+    local r, g, b, a = accent[1], accent[2], accent[3], lit and 1 or 0.4
+    if hovered then
+        r, g, b = self.gui:HoverColor(accent, Kaji.ACCENT_HOVER)
+        a = lit and 1 or 0.6
+    end
+    self.knobTexture:SetColorTexture(r, g, b, a)
+    self._syncKnob(r, g, b, a)
+    self._animateEdge(hovered)
+end
 
 function CheckboxMixin:UpdateColors()
     local theme = self.gui.theme
@@ -186,7 +241,10 @@ end
 function CheckboxMixin:OnAcquire(parent, labelText, config)
     self:SetParent(parent)
     self:ClearAllPoints()
-    self:NCSetHeight(36)
+    self._bare = config.bare or false
+    self:NCSetHeight(config.bare and TOGGLE_HEIGHT or 36)
+    self.toggle:ClearAllPoints()
+    self.toggle:NCSetPoint('TOPLEFT', self, 'TOPLEFT', 0, config.bare and 0 or TOGGLE_OFFSET)
 
     self.label:SetText(labelText or '')
     self._callback = config.callback
@@ -215,7 +273,7 @@ function CheckboxMixin:OnAcquire(parent, labelText, config)
         self.knob:NCSetPoint('LEFT', self.toggle, 'LEFT', MIXED_POSITION, 0)
     end
 
-    self.button:EnableMouse(true)
+    self.button:EnableMouse(not self._bare)
     self.toggle:SetAlpha(1)
     self.label:SetAlpha(1)
     self:SetAlpha(1)
@@ -250,7 +308,6 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
 
     local toggle = CreateFrame('Frame', nil, row, 'BackdropTemplate')
     toggle:NCSetSize(TOGGLE_WIDTH, TOGGLE_HEIGHT)
-    toggle:NCSetPoint('TOPLEFT', row, 'TOPLEFT', 0, -14)
     gui:SetBackdrop(toggle, { bg = 'bgMedium', bgAlpha = 0.9, border = 'widgetBorder', borderAlpha = 1 })
     row.toggle = toggle
 
@@ -338,62 +395,15 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
         row:UpdateIcons()
     end)
 
-    button:SetScript('OnClick', function()
-        if animGroup:IsPlaying() then return end
-
-        Kaji.ClearMixed(row)
-        local newState = not row._state
-        row:AnimateToState(newState, false)
-
-        if row._callback then
-            -- The callback lands after the slide finishes, by which time a page change
-            -- could have recycled this widget, the guard keeps it off the new owner
-            local alive = Kaji.Generation(row)
-            After(ANIMATION_DURATION, function()
-                if not alive() then return end
-                Core:SafeCall(row._callback, newState, function(revert)
-                    if revert then
-                        row:AnimateToState(not newState, false)
-                    end
-                end)
-            end)
-        end
-
-        if row._msgPopup then
-            -- At the top of the window holding the checkbox, mid screen outside one
-            local window = Kaji.WindowOf(row)
-            local suffix = newState and Core:ColorText(L['Enabled'], theme.success) or Core:ColorText(L['Disabled'], theme.error)
-            row.gui:FlashMessage((row._msgText or '') .. ': ' .. suffix, {
-                parent = window and window.frame or UIParent,
-                duration = 2,
-                size = 14,
-                y = window and -12 or 400,
-                anchorFrom = window and 'TOP' or 'CENTER',
-                anchorTo = window and 'TOP' or 'CENTER',
-            })
-        end
-    end)
-
+    button:SetScript('OnClick', function() row:Toggle() end)
     -- One handler per event for the knob highlight and the tooltip both, rather than
     -- gui:SetTooltip wrapping these scripts
     button:SetScript('OnEnter', function()
-        local theme = row.gui.theme
-        -- A mixed knob keeps its color, lightened
-        local accent = row._mixed and theme.mixed or theme.accent
-        local baseA = (row._state or row._mixed) and 1 or 0.6
-        local hr, hg, hb = gui:HoverColor(accent, Kaji.ACCENT_HOVER)
-        knobTexture:SetColorTexture(hr, hg, hb, baseA)
-        row._syncKnob(hr, hg, hb, baseA)
-        row._animateEdge(true)
+        row:SetHovered(true)
         Kaji.ShowTooltip(row)
     end)
     button:SetScript('OnLeave', function()
-        local theme = row.gui.theme
-        local accent = row._mixed and theme.mixed or theme.accent
-        local a = (row._state or row._mixed) and 1 or 0.4
-        knobTexture:SetColorTexture(accent[1], accent[2], accent[3], a)
-        row._syncKnob(accent[1], accent[2], accent[3], a)
-        row._animateEdge(false)
+        row:SetHovered(false)
         Kaji.HideTooltip()
     end)
 

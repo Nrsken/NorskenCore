@@ -219,11 +219,20 @@ end
 function CardMixin:Relayout()
     local pad = self.gui.theme.paddingSmall
     local y = self._leadPad or 0
+    local first, last = self.rows[1], self.rows[#self.rows]
+    -- A flush row takes over the card's own padding, so it fills the space between two lines
+    if first and first._flush then
+        y = y - pad
+    end
 
     for _, row in ipairs(self.rows) do
         local offset = y + (row._layoutOffsetY or 0)
         PlaceRow(row, self.content, row._layoutIndent or 0, offset, 0)
         y = y + (row._layoutHeight or 24) + (row._layoutSpacing or pad)
+    end
+
+    if last and last._flush then
+        y = y - pad
     end
 
     self.currentY = y

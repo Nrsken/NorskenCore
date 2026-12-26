@@ -91,6 +91,7 @@ local type = type
 local After = C_Timer.After
 
 local WIDGET_TYPE = 'Dropdown'
+local FIELD_OFFSET = -14 -- Under the label
 local HEADER_INDENT = 10
 local MAX_DROPDOWN_HEIGHT = 400
 local SCROLLBAR_WIDTH = 12 -- The shared scrollbar's default
@@ -332,8 +333,6 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
 
     local dropdownButton = CreateFrame('Button', nil, row, 'BackdropTemplate')
     dropdownButton:NCSetHeight(theme.fieldHeight)
-    dropdownButton:NCSetPoint('TOPLEFT', row, 'TOPLEFT', 0, -14)
-    dropdownButton:NCSetPoint('TOPRIGHT', row, 'TOPRIGHT', 0, -14)
     -- Its fill is the row's bg table, which an override writes into
     gui:SetBackdrop(dropdownButton, { bg = row._bgColor, bgAlpha = 0.9, border = 'widgetBorder' })
     dropdownButton:NCDisablePixelSnap()
@@ -1046,7 +1045,11 @@ function DropdownMixin:OnAcquire(parent, labelText, config)
 
     self:SetParent(parent)
     self:ClearAllPoints()
-    self:NCSetHeight(34)
+    local field = self:GetField()
+    local offset = config.bare and 0 or FIELD_OFFSET
+    self:NCSetHeight(config.bare and theme.fieldHeight or 34)
+    field:NCSetPoint('TOPLEFT', self, 'TOPLEFT', 0, offset)
+    field:NCSetPoint('TOPRIGHT', self, 'TOPRIGHT', 0, offset)
 
     self._mediaType = mediaType
     self._isFontPreview = mediaType == 'font'

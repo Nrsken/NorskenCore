@@ -38,6 +38,7 @@ return page:Finish()
 ]]
 
 local setmetatable = setmetatable
+local floor = math.floor
 local wipe = table.wipe
 local ipairs = ipairs
 local unpack = unpack
@@ -76,6 +77,13 @@ end
 ---@return KajiGUICheckbox widget
 function FluentRow:Checkbox(label, config)
     return self:_Add(self.card.page.gui:CreateCheckbox(self.real, label, config), config)
+end
+
+---@param label string
+---@param config? KajiGUISettingRowConfig
+---@return KajiGUISettingRow widget
+function FluentRow:SettingRow(label, config)
+    return self:_Add(self.card.page.gui:CreateSettingRow(self.real, label, config), config)
 end
 
 ---@param label? string
@@ -222,6 +230,46 @@ function FluentCard:Row(height, spacing, indent)
     local row = self.page.gui:CreateRow(self.real.content, height, indent)
     self.real:AddRow(row, height, spacing)
     return setmetatable({ real = row, card = self }, FluentRowMeta)
+end
+
+---A setting row for each switch, slider or dropdown, a line between them and any right above
+---@param db table<string, any> where they are kept
+---@param settings KajiGUISetting[]
+---@param onChange? fun()
+---@return self
+function FluentCard:SettingRows(db, settings, onChange)
+    local host = self.real._body or self.real
+    local above = host.rows[#host.rows]
+    if above and above._flush then
+        above:SetDivider(true)
+    end
+
+    for i, setting in ipairs(settings) do
+        local row = self:Row(self.page.gui.theme.rowHeight, 0)
+        row.real._flush = true
+        if i < #settings then
+            row:Divider()
+        end
+        row:SettingRow(setting.label, {
+            width = 1,
+            tooltip = setting.tooltip,
+            value = db[setting.key],
+            default = setting.default,
+            slider = setting.slider,
+            options = setting.options,
+            media = setting.media,
+            conditions = setting.conditions,
+            callback = function(value)
+                db[setting.key] = value
+                if onChange then
+                    onChange()
+                end
+                self.page:Refresh()
+            end,
+        })
+    end
+    host:Relayout()
+    return self
 end
 
 ---@param title string
@@ -476,6 +524,14 @@ function Page:SetEnabled(fn)
     return self
 end
 
+---A row of actions under the scroll region that goes with the page, see gui:CreateFooterBar
+---@param bar KajiGUIFooterBar
+---@return self
+function Page:SetFooter(bar)
+    self.footer = bar
+    return self
+end
+
 ---@return boolean
 function Page:IsEnabled()
     if self.enabledFn then
@@ -529,13 +585,41 @@ function Page:PremadeCard(name, config, group)
     return card:Rebuild(function(fluent) def.build(fluent, config, gui) end)
 end
 
+---One widget over the whole page in place of cards, which scrolls its own content
+---@param widgetType string
+---@param config? table
+---@return Frame widget
+function Page:Fill(widgetType, config)
+    self.filler = self.gui:BuildWidget(widgetType, self.parent, nil, config)
+    return self.filler
+end
+
+---Fits the widget filling the page to its scroll frame, once built and on each resize
+function Page:FitHeight()
+    local filler = self.filler
+    if not filler then return end
+
+    -- Rounded down, as a part of a pixel too much would bring up the page's scrollbar
+    local height = floor(self.parent:GetParent():GetHeight())
+    self.parent:NCSetHeight(height)
+    filler:ClearAllPoints()
+    filler:NCSetPoint('TOPLEFT', self.parent, 'TOPLEFT', 0, 0)
+    filler:NCSetPoint('RIGHT', self.parent, 'RIGHT', 0, 0)
+    filler:NCSetHeight(height)
+    -- Told directly, as a widget placed at its last size raises no OnSizeChanged
+    if filler.OnLayout then
+        filler:OnLayout(filler:GetWidth())
+    end
+end
+
 ---Lays the page out and refreshes it the first time, returning its height
 ---@return number height
 function Page:Finish()
     self.built = true
-    local height = self.stack:DoLayout()
+    self.stack:DoLayout()
+    self:FitHeight()
     self:Refresh()
-    return height
+    return self.parent:GetHeight()
 end
 
 ---Creates a page bound to a scroll child
