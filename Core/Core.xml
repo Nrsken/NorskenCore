@@ -14,6 +14,7 @@
     <Script file='Settings.lua' />
     <Script file='Enums.lua' />
     <Script file='Constants.lua' />
+    <Script file='Journal.lua' />
     <Script file='Restricted.lua' />
     <Script file='..\Frames\Hide.lua' />
     <Script file='..\Frames\Backdrop.lua' />

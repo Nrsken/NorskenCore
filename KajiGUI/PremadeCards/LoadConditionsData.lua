@@ -9,14 +9,10 @@ What the load conditions card lists from the game: playable races, difficulties,
 zones and every class with its specs
 ]]
 
-local EJ_GetInstanceByIndex = EJ_GetInstanceByIndex
 local EJ_GetInstanceInfo = EJ_GetInstanceInfo
-local EJ_GetCurrentTier = EJ_GetCurrentTier
 local EJ_SelectInstance = EJ_SelectInstance
 local GetDifficultyInfo = GetDifficultyInfo
 local GetInstanceInfo = GetInstanceInfo
-local EJ_GetNumTiers = EJ_GetNumTiers
-local EJ_SelectTier = EJ_SelectTier
 local format = string.format
 local tostring = tostring
 local sort = table.sort
@@ -135,31 +131,21 @@ local function GetSeasonZones()
     end
     local sections, complete = {}, true
 
-    -- Selecting a tier is shared journal state, so the one the player had open is put back after
-    local previousTier = EJ_GetCurrentTier()
-    EJ_SelectTier(EJ_GetNumTiers())
     for _, isRaid in ipairs({ false, true }) do
         local section = { title = isRaid and L['Current Season Raids'] or L['Current Season Dungeons'], zones = {} }
-        local index = 1
-        local instanceID = EJ_GetInstanceByIndex(index, isRaid)
-        while instanceID do
+        Core:ForEachSeasonInstance(isRaid, function(instanceID)
             -- A dungeon reports map 0 until it is the selected instance, raids answer either way
             EJ_SelectInstance(instanceID)
             local name, _, _, _, _, _, mapID = EJ_GetInstanceInfo(instanceID)
             if name and mapID and mapID ~= 0 then
                 section.zones[#section.zones + 1] = { name = name, id = ZoneEntry(mapID) }
             end
-            index = index + 1
-            instanceID = EJ_GetInstanceByIndex(index, isRaid)
-        end
+        end)
         if #section.zones > 0 then
             sections[#sections + 1] = section
         else
             complete = false
         end
-    end
-    if previousTier then
-        EJ_SelectTier(previousTier)
     end
 
     if complete then
