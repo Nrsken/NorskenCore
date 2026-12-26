@@ -172,6 +172,7 @@ function InstanceMixin:CreatePageHeader(parent, opts)
     local index ---@type number?
     local actionDefs = {}
     local switchDef ---@type table?
+    local noteText ---@type string?
     local tabDefs, selectedTab = {}, nil
     local addDef ---@type table?
     local dimmed = false
@@ -429,6 +430,28 @@ function InstanceMixin:CreatePageHeader(parent, opts)
         return INSET + switch.toggle:GetWidth() + theme.paddingMedium + switchLabel:GetStringWidth()
     end
 
+    -- Note --
+
+    local note = panel:CreateFontString(nil, 'OVERLAY')
+    note:SetJustifyH('LEFT')
+    note:SetWordWrap(false)
+    gui:ApplyFont(note, 'normal')
+
+    ---@param rowTop number the second line's top, down from the panel's
+    ---@return number right where the note ends, 0 without one
+    local function LayoutNote(rowTop)
+        note:SetShown(noteText ~= nil)
+        if not noteText then
+            return 0
+        end
+
+        note:SetText(noteText)
+        note:SetTextColor(theme.textSecondary[1], theme.textSecondary[2], theme.textSecondary[3], 1)
+        note:ClearAllPoints()
+        note:NCSetPoint('LEFT', panel, 'TOPLEFT', INSET, -rowTop - TAB_HEIGHT / 2)
+        return INSET + note:GetStringWidth()
+    end
+
     -- Setters --
 
     ---@param text string
@@ -460,6 +483,11 @@ function InstanceMixin:CreatePageHeader(parent, opts)
     ---@param def? KajiGUIHeaderSwitch
     function header:SetSwitch(def)
         switchDef = def
+    end
+
+    ---@param text? string A line in the switch's place, for a header without one
+    function header:SetNote(text)
+        noteText = text
     end
 
     ---@param defs { value: any, text: string }[]
@@ -518,8 +546,8 @@ function InstanceMixin:CreatePageHeader(parent, opts)
         row:ClearAllPoints()
         row:NCSetPoint('BOTTOMRIGHT', panel, 'TOPRIGHT', -INSET, -trackBottom)
 
-        -- The slash clears whichever is longer, the title or the switch's label
-        local labelRight = LayoutSwitch(rowTop)
+        -- The slash clears whichever is longer, the title or the line under it
+        local labelRight = max(LayoutSwitch(rowTop), LayoutNote(rowTop))
         local titleWidth = title:GetStringWidth()
         local top = pixel.ToPixelGrid(max(INSET + titleWidth, labelRight) + theme.paddingLarge)
         -- 45° as the portrait headers' cut, one pixel across per pixel down
