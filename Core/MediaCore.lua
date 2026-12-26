@@ -6,6 +6,7 @@ local LSM = Core.Libs.LSM
 local hooksecurefunc = hooksecurefunc
 local PlaySoundFile = PlaySoundFile
 local CreateFrame = CreateFrame
+local tonumber = tonumber
 local UIParent = UIParent
 local pcall = pcall
 local next = next
@@ -35,6 +36,8 @@ Core.Media = {
     Sounds = {},
     Solid = SOLID,
     GUITextures = 'Interface\\AddOns\\NorskenCore\\Media\\GUITextures\\',
+    -- White shapes for texture displays, tinted by whoever draws them
+    Shapes = 'Interface\\AddOns\\NorskenCore\\Media\\Shapes\\',
     Buttons = 'Interface\\AddOns\\NorskenCore\\Media\\Buttons\\',
     -- The white Norsken mark, tinted by whoever draws it
     Logo = 'Interface\\AddOns\\NorskenCore\\Media\\Logo\\NorskenLogo.png',
@@ -292,6 +295,47 @@ function Core:CreateSpark(bar)
     return spark
 end
 
+---Whether the game has this path or atlas name, a file ID can't be told
+---@param art string
+---@return boolean
+function Core:IsArt(art)
+    return tonumber(art) ~= nil or GetAtlasInfo(art) ~= nil or IsKnownFile(art)
+end
+
+---Put a file or atlas on a texture, whole and mirrored if asked
+---@param texture Texture
+---@param art string a file ID, path or atlas name
+---@param mirror boolean?
+---@return AtlasInfo? atlas its info when it is one
+function Core:SetArt(texture, art, mirror)
+    local atlas = GetAtlasInfo(art)
+    if atlas then
+        texture:SetAtlas(art)
+    else
+        texture:SetTexture(tonumber(art) or art)
+    end
+    -- After the art, as an atlas drawn here before leaves its crop
+    texture:SetTexCoord(mirror and 1 or 0, mirror and 0 or 1, 0, 1)
+    return atlas
+end
+
+---Put an icon or an atlas on a texture, cropped again by the caller when it says so
+---An atlas sets a crop of its own and leaves it behind for the next icon
+---@param texture Texture
+---@param icon (number|string)? a string is an atlas name or a path
+---@return boolean recrop
+function Core:SetIconArt(texture, icon)
+    local atlas = type(icon) == 'string' and GetAtlasInfo(icon) and icon or nil
+    local recrop = atlas ~= nil or texture._atlas ~= nil
+    texture._atlas = atlas
+    if atlas then
+        texture:SetAtlas(atlas)
+    else
+        texture:SetTexture(icon)
+    end
+    return recrop
+end
+
 ---Draw a named spark white, sized from its art to ride a bar of barHeight
 ---@param texture Texture
 ---@param name string? LSM spark name, literal path or atlas name, Solid without one
@@ -300,14 +344,7 @@ end
 ---@param width number? the solid spark's, the only one without proportions of its own
 function Core:DrawSpark(texture, name, barHeight, scale, width)
     local value, artWidth = ResolveSpark(name or 'Solid')
-    local atlas = GetAtlasInfo(value)
-    if atlas then
-        texture:SetAtlas(value)
-    else
-        texture:SetTexture(value)
-        -- An atlas drawn here before leaves its crop, which would cut the file
-        texture:SetTexCoord(0, 1, 0, 1)
-    end
+    local atlas = self:SetArt(texture, value)
 
     -- Desaturated so SetVertexColor can tint a colored atlas too
     texture:SetDesaturated(true)

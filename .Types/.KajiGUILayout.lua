@@ -53,6 +53,7 @@
 ---@field _indent number left inset before the first widget
 ---@field _divider? Texture the bottom rule SetDivider shows
 ---@field _card? KajiGUICard set when the row is added to a card
+---@field _flush? boolean first or last in its card, it reaches the card's edge
 
 ---@class KajiGUIRowConfig
 ---@field height? number
@@ -97,6 +98,16 @@
 ---@field widgets Frame[] manager-registered widgets, cleared on rebuild
 ---@field buildFn? fun(card: KajiGUIFluentCard)
 
+---@class KajiGUISetting
+---@field key string where in the settings table its value is kept
+---@field label string
+---@field tooltip? string what it does
+---@field default? boolean|number a tooltip line naming it, for a CVar
+---@field slider? KajiGUISettingRange a slider in place of the switch
+---@field options? table a dropdown in place of the switch, as Dropdown's options
+---@field media? "font"|"statusbar"|"spark"|"sound"|"border"|"background" a searchable dropdown of LSM media
+---@field conditions? string[] extra condition groups on top of the card's group
+
 ---@class KajiGUISectionConfig : KajiGUISectionHeaderConfig
 ---@field key? any
 
@@ -118,6 +129,8 @@
 ---@field stack KajiGUICardStack
 ---@field enabledFn? fun(): boolean
 ---@field cards KajiGUIFluentCard[]
+---@field filler? table the one widget of a page without cards
+---@field footer? KajiGUIFooterBar
 ---@field built boolean
 
 ---@class KajiGUIPageOptions

@@ -20,6 +20,7 @@ local ipairs = ipairs
 local select = select
 local unpack = unpack
 local max = math.max
+local rad = math.rad
 local pairs = pairs
 local type = type
 
@@ -285,6 +286,28 @@ function Core:ApplyTexCoords(texture, style)
     texture:NCSetZoom(zoom, ratio)
 end
 
+---Get an icon texture ready for its style, a texture display's own art or an icon's crop
+---@param texture Texture
+---@param style NorskenCore.IconStyle
+function Core:StyleArt(texture, style)
+    if style.Texture then
+        texture._art = true
+        self:SetArt(texture, style.Texture, style.Mirror)
+        texture:SetBlendMode(style.BlendMode)
+        texture:SetRotation(rad(style.Rotation))
+        return
+    end
+
+    -- A reused frame may have shown a texture display before
+    if texture._art then
+        texture._art = nil
+        texture:SetTexture(nil)
+        texture:SetBlendMode('BLEND')
+        texture:SetRotation(0)
+    end
+    self:ApplyTexCoords(texture, style)
+end
+
 ---The cooldown frame's own number, styled as a text
 ---@param cooldown Cooldown
 ---@param style NorskenCore.IconStyle
@@ -454,7 +477,11 @@ function Core:ApplyAuraLook(refs, look)
     local showIcon, group = look.showIcon, look.group
 
     local icon = refs.icon
-    Core:ApplyTexCoords(icon, style)
+    -- Taken off the button first, so the game can't write the aura's icon over the art
+    if style.Texture then
+        button:ClearIcon()
+    end
+    Core:StyleArt(icon, style)
     icon:SetVertexColor(unpack(look.color))
     icon:SetDesaturated(look.desaturate == true)
     -- The button overrides a held icon's alpha, so a hidden icon is taken off it
@@ -463,8 +490,15 @@ function Core:ApplyAuraLook(refs, look)
         button:ClearIcon()
     elseif look.iconTexture then
         button:ClearIcon()
-        icon:SetTexture(look.iconTexture)
-    else
+        if Core:SetIconArt(icon, look.iconTexture) then
+            Core:ApplyTexCoords(icon, style)
+        end
+    elseif not style.Texture then
+        -- The game writes only the file, so an atlas drawn here before goes first
+        if icon._atlas then
+            Core:SetIconArt(icon, nil)
+            Core:ApplyTexCoords(icon, style)
+        end
         button:SetIcon(icon)
     end
 

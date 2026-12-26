@@ -133,7 +133,7 @@ function ListDragMixin:Begin(state, row, ghost)
     local frame, icon, label = self._ghost, self._ghostIcon, self._ghostLabel
     Kaji.RefreshBackdrop(frame)
     frame:NCSetSize(row:GetWidth(), row:GetHeight())
-    icon:SetTexture(ghost.icon)
+    Core:SetIconArt(icon, ghost.icon)
     icon:SetTexCoord(theme.iconCrop, 1 - theme.iconCrop, theme.iconCrop, 1 - theme.iconCrop)
     icon:SetVertexColor(1, 1, 1, 1)
     if ghost.look then

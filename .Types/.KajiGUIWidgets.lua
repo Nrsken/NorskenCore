@@ -101,6 +101,7 @@
 ---@field _syncKnob fun(r: number, g: number, b: number, a?: number)
 ---@field _msgPopup? boolean
 ---@field _msgText? string
+---@field _bare boolean
 
 ---@class KajiGUICheckbox : KajiGUICheckboxMixin
 
@@ -114,6 +115,7 @@
 ---@field notice? KajiGUINotice a marker after the label, see gui:SetNotice
 ---@field link? KajiGUILink an arrow after the label opening where this is set, see gui:SetLink
 ---@field mixed? KajiGUIMixedEntry[] the things it edits disagree: neither on nor off, see Kaji.SetMixed
+---@field bare? boolean the switch alone, without a label or its own mouse, for a row that has both
 
 -- ColorPicker --
 
@@ -213,6 +215,7 @@
 ---@field notice? KajiGUINotice a marker after the label, see gui:SetNotice
 ---@field mixed? KajiGUIMixedEntry[] the things it edits disagree: nothing picked, see Kaji.SetMixed
 ---@field itemActions? fun(value: any): KajiGUIDropdownItemAction[]? icon buttons drawn on each option, left to right
+---@field bare? boolean the field alone, without a label, for a row that has one
 
 ---@class KajiGUIDropdownItemAction
 ---@field icon string|number
@@ -504,6 +507,32 @@
 ---@field link? KajiGUILink an arrow after the label opening where this is set, see gui:SetLink
 ---@field mixed? KajiGUIMixedEntry[] the things it edits disagree: blank, resting at 0, see Kaji.SetMixed
 ---@field showMixedValue? boolean a mixed box shows its resting 0 instead of a blank (offsets)
+---@field bare? boolean the slider alone, without a label, for a row that has one
+
+-- SettingRow --
+
+---@class KajiGUISettingRowMixin : Button
+---@field gui KajiGUIInstance
+---@field label FontString
+---@field control KajiGUICheckbox|KajiGUISlider|KajiGUIDropdown the bare widget on the right, held from acquire to release
+---@field checkbox? KajiGUICheckbox the control when it's a switch, which the row clicks and hovers
+---@field selection table gui:CreateRowSelection's state
+
+---@class KajiGUISettingRow : KajiGUISettingRowMixin
+
+---@class KajiGUISettingRowConfig : KajiGUIWidgetConfig
+---@field tooltip? string what the setting does
+---@field value? any a switch's boolean, a slider's number or a dropdown's pick
+---@field default? boolean|number a tooltip line naming it, for a CVar
+---@field slider? KajiGUISettingRange a slider in place of the switch
+---@field options? table a dropdown in place of the switch, as Dropdown's options
+---@field media? "font"|"statusbar"|"spark"|"sound"|"border"|"background" a searchable dropdown of LSM media
+---@field callback? fun(value: any, revert?: fun(shouldRevert: boolean))
+
+---@class KajiGUISettingRange
+---@field min number
+---@field max number
+---@field step number
 
 -- SlimCheckbox --
 

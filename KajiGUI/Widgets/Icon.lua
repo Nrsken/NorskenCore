@@ -102,9 +102,11 @@ function IconMixin:UpdateQuality(itemID)
     end
 end
 
----@param tex string|number
+---@param tex string|number a file or an atlas name
 function IconMixin:SetTexture(tex)
-    self.icon:SetTexture(tex)
+    if Core:SetIconArt(self.icon, tex) then
+        self.icon:NCSetZoom()
+    end
 end
 
 ---Replaces the caption's text, for a caption set up through the text config
@@ -116,7 +118,7 @@ end
 ---@param id number
 function IconMixin:SetItemID(id)
     self._itemID = id
-    self.icon:SetTexture(GetItemIconByID(id) or QUESTION_MARK)
+    self:SetTexture(GetItemIconByID(id) or QUESTION_MARK)
     self:UpdateQuality(id)
 end
 
@@ -418,9 +420,9 @@ function IconMixin:OnAcquire(parent, _, config)
 
     self._itemID = itemID
     if itemID then
-        self.icon:SetTexture(GetItemIconByID(itemID) or QUESTION_MARK)
+        self:SetTexture(GetItemIconByID(itemID) or QUESTION_MARK)
     else
-        self.icon:SetTexture(config.texture or QUESTION_MARK)
+        self:SetTexture(config.texture or QUESTION_MARK)
     end
     self:DrawCanvas(config.draw, size)
     self:UpdateQuality(itemID)
@@ -453,7 +455,7 @@ function IconMixin:OnRelease()
     self._textPosition = nil
     self._textColor = nil
     self.explicitHeight = nil
-    self.icon:SetTexture(QUESTION_MARK)
+    self:SetTexture(QUESTION_MARK)
     self.qualityTexture:Hide()
     self.label:SetText('')
     self.label:Hide()

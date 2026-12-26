@@ -378,6 +378,10 @@
 ---@field DispelIconSize number
 ---@field DispelIconPosition NorskenCore.Position? nil is the top right corner
 ---@field TimerText NorskenCore.TimerText
+---@field Texture string? texture displays, a file ID, path or atlas name drawn in place of an icon
+---@field BlendMode BlendMode? texture displays
+---@field Mirror boolean? texture displays
+---@field Rotation number? texture displays, degrees
 
 ---@class NorskenCore.FontShadow
 ---@field Enabled boolean
