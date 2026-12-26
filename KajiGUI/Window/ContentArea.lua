@@ -25,10 +25,69 @@ local strfind = string.find
 local ipairs = ipairs
 local max = math.max
 local min = math.min
+local Mixin = Mixin
 
 local After = C_Timer.After
 
--- Pages --
+-- Footer bar --
+
+local FOOTER_BUTTON_WIDTH = 100
+local FOOTER_BUTTON_HEIGHT = 28
+
+---@class KajiGUIFooterBarMixin
+local FooterBarMixin = {}
+
+---Adds a button at the right end, each one left of the last
+---@param label? string
+---@param config? KajiGUIButtonConfig
+---@return KajiGUIButton
+function FooterBarMixin:AddButton(label, config)
+    local theme = self.gui.theme
+    config = config or {}
+    config.width, config.height = FOOTER_BUTTON_WIDTH, FOOTER_BUTTON_HEIGHT
+    local button = self.gui:CreateButton(self, label, config)
+    if self.lastButton then
+        button:NCSetPoint('RIGHT', self.lastButton, 'LEFT', -theme.paddingMedium, 0)
+    else
+        button:NCSetPoint('RIGHT', self, 'RIGHT', -theme.paddingLarge, 0)
+    end
+    self.lastButton = button
+    self.text:NCSetPoint('RIGHT', button, 'LEFT', -theme.paddingLarge, 0)
+    return button
+end
+
+function FooterBarMixin:Restyle()
+    local theme = self.gui.theme
+    local border, muted = theme.border, theme.textMuted
+    self.line:SetColorTexture(border[1], border[2], border[3], border[4])
+    self.text:SetTextColor(muted[1], muted[2], muted[3], 1)
+end
+
+---A text at the left, cut off at the buttons, for host:SetFooter or page:SetFooter
+---@param parent Frame the host's frame
+---@return KajiGUIFooterBar
+function InstanceMixin:CreateFooterBar(parent)
+    local theme = self.theme
+    local bar = Mixin(CreateFrame('Frame', nil, parent), FooterBarMixin)
+    bar.gui = self
+
+    bar.line = bar:CreateTexture(nil, 'BORDER')
+    bar.line:NCSetHeight(theme.borderSize)
+    bar.line:NCSetPoint('TOPLEFT', bar, 'TOPLEFT', 0, 0)
+    bar.line:NCSetPoint('TOPRIGHT', bar, 'TOPRIGHT', 0, 0)
+
+    bar.text = bar:CreateFontString(nil, 'OVERLAY')
+    bar.text:NCSetPoint('LEFT', bar, 'LEFT', theme.paddingLarge, 0)
+    bar.text:SetJustifyH('LEFT')
+    bar.text:SetWordWrap(false)
+    self:ApplyFont(bar.text, 'normal')
+
+    bar:Restyle()
+    self.RegisterCallback(bar, 'ThemeChanged', function() bar:Restyle() end)
+    return bar
+end
+
+-- Page registry --
 
 ---Registers a page descriptor, the content host builds it on ShowPage(id)
 ---@param id string
@@ -161,7 +220,6 @@ function InstanceMixin:CreateContentHost(parent, opts)
         ApplyScrollChildWidth()
     end
 
-    scrollFrame:HookScript('OnSizeChanged', UpdateScrollbar)
     scrollFrame:HookScript('OnShow', function() UpdateScrollbar() end)
     ApplyScrollChildWidth()
 
@@ -175,6 +233,25 @@ function InstanceMixin:CreateContentHost(parent, opts)
         _tabMemory = {}, -- Last selected tab id per page id
         _itemMemory = {}, -- Last selected sidebar item key per page/tab
     }
+
+    scrollFrame:HookScript('OnSizeChanged', function()
+        if host.page then
+            -- The width first, so a widget filling the page lays out once
+            ApplyScrollChildWidth()
+            host.page:FitHeight()
+        end
+        UpdateScrollbar()
+    end)
+
+    -- The page's own footer goes with it, before the next page builds
+    local function ClearPage()
+        gui:ClearScrollChild(scrollChild)
+        host.page = nil
+        if host._pageFooter then
+            host:SetFooter(nil)
+            host._pageFooter = nil
+        end
+    end
 
     local ApplyTabsForItem -- Defined once the strip helpers exist
 
@@ -264,6 +341,11 @@ function InstanceMixin:CreateContentHost(parent, opts)
             onLayout = function() UpdateScrollbar() end,
         })
         Core:SafeCall(descriptor.build, page, tabId, itemKey, item)
+        -- Before the layout, as a widget filling the page fits what the footer leaves
+        if page.footer then
+            host:SetFooter(page.footer, theme.rowHeight)
+            host._pageFooter = page.footer
+        end
         page:Finish()
         host.page = page
         UpdateScrollbar()
@@ -314,8 +396,7 @@ function InstanceMixin:CreateContentHost(parent, opts)
         if not descriptor then return end
         host._itemMemory[ItemMemoryKey()] = key
         host._currentItem, host._currentItemData = key, item
-        gui:ClearScrollChild(scrollChild)
-        host.page = nil
+        ClearPage()
         -- An outer sidebar's item may offer other tabs and picking one rebuilds the page
         -- So ApplyTabsForItem owns the build there
         if IsSidebarOuter(descriptor) then
@@ -446,8 +527,7 @@ function InstanceMixin:CreateContentHost(parent, opts)
                 if not descriptor then return end
                 host._currentTab = tabId
                 host._tabMemory[TabMemoryKey()] = tabId
-                gui:ClearScrollChild(scrollChild)
-                host.page = nil
+                ClearPage()
                 -- An outer sidebar stays as it is, only the content below changes
                 if IsSidebarOuter(descriptor) then
                     BuildPage(descriptor, tabId, host._currentItem, host._currentItemData)
@@ -581,8 +661,7 @@ function InstanceMixin:CreateContentHost(parent, opts)
             opts.onTakeWindow(takes, left)
         end
 
-        gui:ClearScrollChild(scrollChild)
-        host.page = nil
+        ClearPage()
         host.currentId = id
         host._descriptor = descriptor
         host._pendingTarget = target
