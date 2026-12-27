@@ -87,9 +87,10 @@ local function Muted(theme, text)
     return Core:ColorText(tostring(text), theme.textMuted)
 end
 
+---The spell a typed ID or name means
 ---@param text string?
----@return table? info
-local function Lookup(text)
+---@return SpellInfo? info
+function SpellList:Lookup(text)
     text = strtrim(text or '')
     if text == '' then return nil end
     -- Names only resolve for spells in the player's own spellbook, IDs always do.
@@ -109,7 +110,7 @@ function SpellList:BuildAdd(card, source)
     local found, text, addButton = nil, '', nil
 
     local function Refresh()
-        found = Lookup(text)
+        found = SpellList:Lookup(text)
 
         local label
         if not found then
@@ -196,7 +197,7 @@ local function EditRow(card, source, entry, striped, listed)
             if state.editing ~= entry.id then return end
             state.editing = nil
 
-            local found = Lookup(text)
+            local found = SpellList:Lookup(text)
             if found and not listed[found.spellID] then
                 if source.replace then
                     source.replace(entry.id, found.spellID)
