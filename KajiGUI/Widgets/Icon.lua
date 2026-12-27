@@ -40,6 +40,7 @@ row:Icon({
     mixed = { { name = 'Display 1', value = true }, { name = 'Display 2', value = false } },
     hover = false, -- Full color and an accent border under the mouse
     onClick = function(button) end,
+    onDrag = function() end, -- A left drag off it, to put something on the cursor
     button = false, -- Framed as a button
     row = false, -- A full-width button row
     tile = false, -- An upright tile, icon on top and the label under it
@@ -385,13 +386,18 @@ function IconMixin:OnAcquire(parent, _, config)
     self.gui:SetTooltip(self, config.tooltipTitle, config.tooltip)
     Kaji.SetMixed(self, config.mixed, DescribeValue)
     self._onClick = config.onClick
+    self._onDrag = config.onDrag
+    if config.onDrag then
+        self:RegisterForDrag('LeftButton')
+        self.iconFrame:RegisterForDrag('LeftButton')
+    end
     self._button = config.button == true or self._row or self._tile
     self.chromeFill:SetShown(self._button)
     for _, edge in ipairs(self.chromeEdges) do
         edge:SetShown(self._button)
     end
     self.gui:SetFrameGlow(self._glow, 0)
-    local interactive = config.tooltip ~= nil or config.onClick ~= nil
+    local interactive = config.tooltip ~= nil or config.onClick ~= nil or config.onDrag ~= nil
     -- A button is one target, as the icon taking the hover from its frame would flicker it
     self.iconFrame:EnableMouse(interactive and not self._button)
 
@@ -439,6 +445,11 @@ function IconMixin:OnRelease()
     self._previewWidth = nil
     self._locked = nil
     self._onClick = nil
+    if self._onDrag then
+        self:RegisterForDrag()
+        self.iconFrame:RegisterForDrag()
+        self._onDrag = nil
+    end
     self._disabled = nil
     self._dimmed = false
     self._dimmedAlpha = nil
@@ -601,6 +612,14 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
     end
     iconFrame:SetScript('OnMouseUp', Click)
     container:SetScript('OnMouseUp', Click)
+
+    local function Drag()
+        if container._onDrag and not container._disabled then
+            Core:SafeCall(container._onDrag)
+        end
+    end
+    iconFrame:SetScript('OnDragStart', Drag)
+    container:SetScript('OnDragStart', Drag)
 
     return Mixin(container, IconMixin)
 end)

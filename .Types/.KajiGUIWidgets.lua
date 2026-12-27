@@ -284,6 +284,7 @@
 ---@field _animateHover fun(r: number, g: number, b: number, progress: number)
 ---@field _syncHover fun(r: number, g: number, b: number, progress: number)
 ---@field _onClick? fun(button: string)
+---@field _onDrag? fun()
 ---@field _button boolean framed as a button
 ---@field chromeFill Texture the button frame's fill
 ---@field chromeEdges Texture[] its border, top/bottom/left/right
@@ -317,6 +318,7 @@
 ---@field mixed? KajiGUIMixedEntry[] a toggle that differs between the things edited together
 ---@field hover? boolean full color and an accent border under the mouse, for a click without a frame
 ---@field onClick? fun(button: string) a click anywhere on the widget
+---@field onDrag? fun() a left drag off the widget, to put something on the cursor
 ---@field button? boolean framed as a button, fill, accent border and glow on hover
 ---@field row? boolean a full-width button row, icon and text centered
 ---@field tile? boolean an upright tile, the icon on top and the label under it
