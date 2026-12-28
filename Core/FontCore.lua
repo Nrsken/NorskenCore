@@ -6,6 +6,7 @@ local L = Core.L
 
 local CreateFontFamily = CreateFontFamily
 local CreateFrame = CreateFrame
+local strmatch = string.match
 local format = string.format
 local strchar = string.char
 local ipairs = ipairs
@@ -399,6 +400,46 @@ local function SetFontJustify(self, source, parent, offsetX, offsetY, skip, boun
     self:SetJustifyV(GetTextJustifyVFromAnchor(anchor))
 
     return true
+end
+
+---The side a string anchored to one side can be cut short on
+---@param from string the string's own point
+---@param to string the frame point it hangs from
+---@return string? side nil for a centered string or one hanging off the far side
+function Core:GetFarSide(from, to)
+    local side = strmatch(from, 'LEFT$') or strmatch(from, 'RIGHT$')
+    if not side then return nil end
+
+    local far = side == 'LEFT' and 'RIGHT' or 'LEFT'
+    return not strmatch(to, far .. '$') and far or nil
+end
+
+---@param point string
+---@return string row 'TOP', 'BOTTOM' or '' for the middle
+local function PointRow(point)
+    return strmatch(point, '^TOP') or strmatch(point, '^BOTTOM') or ''
+end
+
+---A string's second edge, which cuts a long text short without measuring it
+---Safe for a secret text, see SetFontJustify's bound
+---@param from string the string's own point
+---@param to string the frame point it hangs from
+---@param target table the frame or the string it stops at
+---@param toFrame boolean target is the frame, whose far side it stops at
+---@param gap number
+---@param offsetY number
+---@return table? bound nil when it has no far side
+function Core:GetBoundEdge(from, to, target, toFrame, gap, offsetY)
+    local far = Core:GetFarSide(from, to)
+    if not far then return nil end
+
+    return {
+        relTo = target,
+        point = PointRow(from) .. far,
+        relPoint = toFrame and PointRow(to) .. far or from,
+        offsetX = far == 'RIGHT' and -gap or gap,
+        offsetY = offsetY,
+    }
 end
 
 -- Refresh --

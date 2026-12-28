@@ -518,7 +518,7 @@ function Core:ApplyAuraLook(refs, look)
 
     -- Each text draws from its own frame, at its place in the list
     local textParent = look.textParent
-    local taken, ordinal = {}, 0
+    local taken, ordinal, strings = {}, 0, {}
     for _, element in ipairs(subRegions) do
         if element.type == 'text' then
             ordinal = ordinal + 1
@@ -592,9 +592,11 @@ function Core:ApplyAuraLook(refs, look)
                     fs:SetText((gsub(raw, LITERAL_PERCENT, '%%')))
                     fs:Show()
                 end
+                strings[ordinal] = entry.strings[role]
             end
         end
     end
+    Core:BindTexts(subRegions, textParent, strings)
     -- Text frames past the current list stay hidden
     for i = ordinal + 1, #refs.textHosts do
         for _, fs in pairs(refs.textHosts[i].strings) do

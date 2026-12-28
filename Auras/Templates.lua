@@ -9,6 +9,8 @@ What an icon style and its sub elements start from, and a saved look seeded and 
 local setmetatable = setmetatable
 local tremove = table.remove
 local CopyTable = CopyTable
+local tonumber = tonumber
+local ipairs = ipairs
 local select = select
 local abs = math.abs
 local pairs = pairs
@@ -85,6 +87,7 @@ Core.SUBREGION_TEMPLATES = {
         WidthMode = 'auto',
         FixedWidth = 64,
         WordWrap = true,
+        BoundTo = 'none', -- 'frame' or another text's place in the list as a string
         Position = {
             AnchorFrom = 'AUTO',
             AnchorTo = 'CENTER',
@@ -266,6 +269,15 @@ function Core:ConformSubRegions(subRegions)
             Core:ConformTable(element, template)
         else
             tremove(subRegions, i)
+        end
+    end
+    for _, element in ipairs(subRegions) do
+        local boundTo = element.BoundTo
+        if element.type == 'text' and boundTo ~= 'none' and boundTo ~= 'frame' then
+            local target = subRegions[tonumber(boundTo)]
+            if not target or target == element or target.type ~= 'text' then
+                element.BoundTo = 'frame'
+            end
         end
     end
 end

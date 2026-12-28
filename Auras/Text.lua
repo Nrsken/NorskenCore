@@ -7,7 +7,11 @@ local strmatch = string.match
 local strupper = string.upper
 local strfind = string.find
 local tonumber = tonumber
+local tostring = tostring
 local gsub = string.gsub
+local ipairs = ipairs
+local abs = math.abs
+local pairs = pairs
 local PI = math.pi
 
 local BindingProperty = Enum.DurationTextBindingProperty
@@ -199,6 +203,14 @@ function Core:DurationTextFormat(raw, element, global)
     return (gsub(format, LITERAL_PERCENT, '%%')), components
 end
 
+---@param element NorskenCore.SubElement
+---@return string from the text's own point
+---@return string to the frame point it hangs from
+local function TextPoints(element)
+    local position = element.Position
+    return position.AnchorFrom ~= 'AUTO' and position.AnchorFrom or position.AnchorTo, position.AnchorTo
+end
+
 ---The text's own point on the frame's point, then alignment, rotation and width
 ---@param fs FontString
 ---@param element NorskenCore.SubElement
@@ -206,8 +218,8 @@ end
 ---@param pin string? the frame point a text display's text takes instead
 function Core:PlaceText(fs, element, parent, pin)
     local position = element.Position
-    local to = pin or position.AnchorTo
-    local from = pin or position.AnchorFrom ~= 'AUTO' and position.AnchorFrom or to
+    local from, to = TextPoints(element)
+    from, to = pin or from, pin or to
     fs:SetFontJustify(from, parent, nil, nil, true, { {
         point = from,
         relTo = parent,
@@ -225,6 +237,75 @@ function Core:PlaceText(fs, element, parent, pin)
     fs:SetWidth(fixed and element.FixedWidth or 0)
     fs:SetWordWrap(wrap)
     fs:SetNonSpaceWrap(wrap)
+end
+
+---Whether a text has a far side Bound To can cut it short on
+---@param element NorskenCore.SubElement
+---@return boolean
+function Core:CanBindText(element)
+    return element.Rotation == 'NONE' and Core:GetFarSide(TextPoints(element)) ~= nil
+end
+
+---The text a text's Bound To stops it at
+---@param subRegions NorskenCore.SubElement[]
+---@param index number
+---@return number? target its place in the list, nil for the frame's edge or texts bound in a circle
+function Core:GetBoundText(subRegions, index)
+    local target = tonumber(subRegions[index].BoundTo)
+    local at = target
+    -- The game errors on anchors that lead back to themselves
+    for _ = 1, #subRegions do
+        if not at then break end
+        if at == index then return nil end
+        at = Core:CanBindText(subRegions[at]) and tonumber(subRegions[at].BoundTo) or nil
+    end
+
+    return target
+end
+
+---Cut each bound text short, once all are placed as one can be bound to a later one
+---@param subRegions NorskenCore.SubElement[]
+---@param parent Frame
+---@param strings table<number, FontString> the shown ones, by text ordinal
+---@param others table<number, FontString>? stand in for a text strings doesn't have
+function Core:BindTexts(subRegions, parent, strings, others)
+    local ordinals, ordinal = {}, 0
+    for index, element in ipairs(subRegions) do
+        if element.type == 'text' then
+            ordinal = ordinal + 1
+            ordinals[index] = ordinal
+        end
+    end
+
+    for index, own in pairs(ordinals) do
+        local fs, element = strings[own], subRegions[index]
+        if fs and element.BoundTo ~= 'none' and Core:CanBindText(element) then
+            local to = Core:GetBoundText(subRegions, index)
+            local target = to and (strings[ordinals[to]] or others and others[ordinals[to]])
+            local position = element.Position
+            -- Level with its own height, so the target's can't pull it up or down
+            local offsetY = position.YOffset - (target and subRegions[to].Position.YOffset or 0)
+            local from, hangsFrom = TextPoints(element)
+            local edge = Core:GetBoundEdge(from, hangsFrom, target or parent, not target, abs(position.XOffset), offsetY)
+            ---@cast edge -?
+            fs:NCSetPoint(edge.point, edge.relTo, edge.relPoint, edge.offsetX, edge.offsetY)
+            fs:SetWidth(0)
+            fs:SetWordWrap(false)
+            fs:SetNonSpaceWrap(false)
+        end
+    end
+end
+
+---Follow texts that moved in the list, one bound to a removed text takes the frame's edge
+---@param subRegions NorskenCore.SubElement[]
+---@param map fun(index: number): number?
+function Core:RemapBoundTexts(subRegions, map)
+    for _, element in ipairs(subRegions) do
+        local target = tonumber(element.BoundTo)
+        if target then
+            element.BoundTo = tostring(map(target) or 'frame')
+        end
+    end
 end
 
 ---The formatter and color curve the shared Duration Text settings give a time left

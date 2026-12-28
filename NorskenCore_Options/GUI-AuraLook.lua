@@ -22,6 +22,7 @@ local tremove = table.remove
 local CopyTable = CopyTable
 local strfind = string.find
 local tonumber = tonumber
+local tostring = tostring
 local floor = math.floor
 local ipairs = ipairs
 local pairs = pairs
@@ -781,9 +782,44 @@ function AuraLook.TextPanel(key, triggers, codes, groupTrigger)
     }
 end
 
+-- Nothing, the frame's edge or another text in the same list
+---@param siblings table[]?
+---@param slot number the text's own place in it
+---@return KajiGUIDropdownOption[]
+local function BoundOptions(siblings, slot)
+    local options = {
+        { value = 'none',  text = L['None'] },
+        { value = 'frame', text = L['Frame Edge'] },
+    }
+    local count = 0
+    for index, element in ipairs(siblings or {}) do
+        if element.type == 'text' then
+            count = count + 1
+            if index ~= slot then
+                options[#options + 1] = { value = tostring(index), text = format('%s %d', L['Text'], count), tooltip = element.Text }
+            end
+        end
+    end
+    return options
+end
+
+---@param element table
+---@param siblings table[]?
+---@param slot number
+---@return table?
+local function BoundNotice(element, siblings, slot)
+    if not Core:CanBindText(element) then
+        return { level = 'info', text = L['Needs a text inside the frame, anchored to its left or right and not rotated.'] }
+    end
+    if siblings and tonumber(element.BoundTo) and not Core:GetBoundText(siblings, slot) then
+        return { level = 'warning', text = L['These texts are bound to each other, so they stop at the frame edge.'] }
+    end
+end
+
 ---@class AuraLookTextContext
 ---@field displays table[] the displays this text is on; the first one's triggers are what %N.p tokens point into
 ---@field slot number where the text sits in each one's SubRegions
+---@field siblings table[]? the list this text is in, whose other texts it can be bound to
 ---@field pipName string? a split power bar's "Rune", whose texts can repeat on each one
 ---@field main boolean? a text display's own text: always shown, pinned at its alignment, no rotation
 ---@field dropped string? the aura button slot an earlier text already took: time, count, caster or name
@@ -802,11 +838,18 @@ function AuraLook.TextRows(card, page, element, set, mixed, key, ctx)
     local displays, main, pipName = ctx.displays, ctx.main, ctx.pipName
     local shown, shadow = key .. ':shown', key .. ':shadow'
     local customTime, decimals, fixedWidth = key .. ':time', key .. ':decimals', key .. ':fixed'
+    local canBind, unbound = key .. ':canBind', key .. ':unbound'
     page:SetCondition(shown, function() return element.Enabled == true or mixed({ 'Enabled' }) end)
     page:SetCondition(shadow, function() return element.FontShadow.Enabled == true or mixed({ 'FontShadow', 'Enabled' }) end)
     page:SetCondition(customTime, function() return element.TimeFormat == 'custom' or mixed({ 'TimeFormat' }) end)
     page:SetCondition(decimals, function()
         return (element.TimeFormat == 'custom' or mixed({ 'TimeFormat' })) and (element.PrecisionBelow > 0 or mixed({ 'PrecisionBelow' }))
+    end)
+    page:SetCondition(canBind, function()
+        return Core:CanBindText(element) or mixed({ 'Rotation' }) or mixed({ 'Position', 'AnchorFrom' }) or mixed({ 'Position', 'AnchorTo' })
+    end)
+    page:SetCondition(unbound, function()
+        return element.BoundTo == 'none' or not Core:CanBindText(element) or mixed({ 'BoundTo' })
     end)
     page:SetCondition(fixedWidth, function() return element.WidthMode == 'fixed' or mixed({ 'WidthMode' }) end)
 
@@ -1103,7 +1146,10 @@ function AuraLook.TextRows(card, page, element, set, mixed, key, ctx)
                 options = TEXT_ROTATIONS,
                 value = element.Rotation,
                 mixed = mixed({ 'Rotation' }),
-                callback = function(value) set({ 'Rotation' }, value, Apply.Text) end,
+                callback = function(value)
+                    set({ 'Rotation' }, value, Apply.Text)
+                    card:Rebuild() -- Bound To can't cut a rotated text short
+                end,
             })
         end
         alignRow:Dropdown(L['Alignment'], {
@@ -1119,7 +1165,7 @@ function AuraLook.TextRows(card, page, element, set, mixed, key, ctx)
         local widthRow = card:Row(ROW_HEIGHT)
         widthRow:Dropdown(L['Width'], {
             width = 0.5,
-            conditions = { shown },
+            conditions = { shown, unbound },
             options = WIDTH_MODES,
             value = element.WidthMode,
             mixed = mixed({ 'WidthMode' }),
@@ -1130,7 +1176,7 @@ function AuraLook.TextRows(card, page, element, set, mixed, key, ctx)
         })
         widthRow:Slider(L['Fixed Width'], {
             width = 0.5,
-            conditions = { shown, fixedWidth },
+            conditions = { shown, unbound, fixedWidth },
             min = 8,
             max = 256,
             step = 1,
@@ -1140,7 +1186,7 @@ function AuraLook.TextRows(card, page, element, set, mixed, key, ctx)
         })
         card:Row(ROW_HEIGHT):Checkbox(L['Word Wrap'], {
             width = 0.5,
-            conditions = { shown, fixedWidth },
+            conditions = { shown, unbound, fixedWidth },
             tooltip = L['Off cuts a text longer than the width short instead of wrapping it.'],
             value = element.WordWrap,
             mixed = mixed({ 'WordWrap' }),
@@ -1177,7 +1223,10 @@ function AuraLook.TextRows(card, page, element, set, mixed, key, ctx)
             options = TEXT_SELF_POINTS,
             value = position.AnchorFrom,
             mixed = mixed({ 'Position', 'AnchorFrom' }),
-            callback = function(point) setPosition({ 'Position', 'AnchorFrom' }, point) end,
+            callback = function(point)
+                setPosition({ 'Position', 'AnchorFrom' }, point)
+                card:Rebuild()
+            end,
         })
         pointRow:Dropdown(L["To Frame's"], {
             width = 0.5,
@@ -1185,7 +1234,10 @@ function AuraLook.TextRows(card, page, element, set, mixed, key, ctx)
             options = ANCHOR_POINTS,
             value = position.AnchorTo,
             mixed = mixed({ 'Position', 'AnchorTo' }),
-            callback = function(point) setPosition({ 'Position', 'AnchorTo' }, point) end,
+            callback = function(point)
+                setPosition({ 'Position', 'AnchorTo' }, point)
+                card:Rebuild()
+            end,
         })
 
         local offsetRow = card:Row(ROW_HEIGHT)
@@ -1208,6 +1260,21 @@ function AuraLook.TextRows(card, page, element, set, mixed, key, ctx)
             value = position.YOffset,
             mixed = mixed({ 'Position', 'YOffset' }),
             callback = function(value) setPosition({ 'Position', 'YOffset' }, value) end,
+        })
+
+        local siblings = ctx.siblings
+        card:Row(ROW_HEIGHT):Dropdown(L['Bound To'], {
+            width = 0.5,
+            conditions = { shown, canBind },
+            tooltip = L['Cuts a long text short there, with the X Offset as the gap.'],
+            notice = BoundNotice(element, siblings, ctx.slot),
+            options = BoundOptions(siblings, ctx.slot),
+            value = element.BoundTo,
+            mixed = mixed({ 'BoundTo' }),
+            callback = function(value)
+                set({ 'BoundTo' }, value, Apply.Text)
+                card:Rebuild()
+            end,
         })
     end
 end
@@ -1491,6 +1558,7 @@ function AuraLook.SubElements(card, page, displays, apply, opts)
         card:Rebuild()
     end
     local function Remap(display, remap, index, by)
+        Core:RemapBoundTexts(display.SubRegions, remap)
         if opts.remap then
             opts.remap(display, remap, index, by)
         end
@@ -1570,6 +1638,7 @@ function AuraLook.SubElements(card, page, displays, apply, opts)
                 AuraLook.TextRows(card, page, element, set, mixed, key, {
                     displays = displays,
                     slot = index,
+                    siblings = elements,
                     pipName = opts.pipName,
                     dropped = slot,
                     isValue = opts.isValue,

@@ -416,6 +416,7 @@
 ---@field WidthMode string? text
 ---@field FixedWidth number? text
 ---@field WordWrap boolean? text
+---@field BoundTo string? text, 'none', 'frame' or another text's place in the list
 ---@field Position NorskenCore.Position? text
 ---@field Size number? border
 ---@field Offset number? border
