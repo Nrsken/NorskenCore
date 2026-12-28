@@ -7,12 +7,16 @@
 ---@field Anchors NorskenCore.Anchors this addon's handle on the shared anchor system
 ---@field PreviewManager NorskenCore.PreviewManager
 ---@field launcherDB table? the minimap button's saved table, once RegisterLauncher ran
+---@field compartmentEntry table? the addon's entry in the game's AddOn compartment
 local Core = select(2, ...)
 local L = Core.L
 
+local AddonCompartmentFrame = AddonCompartmentFrame
 local InCombatLockdown = InCombatLockdown
 local setmetatable = setmetatable
 local SlashCmdList = SlashCmdList
+local GameTooltip = GameTooltip
+local tDeleteItem = tDeleteItem
 local strlower = string.lower
 local format = string.format
 local tostring = tostring
@@ -235,13 +239,13 @@ end
 
 -- Launcher --
 
----Minimap button and broker launcher with the Norsken mark in the accent color
+---Minimap button, broker launcher and AddOn compartment entry
 ---Called again with a new table, as on a profile switch, the button moves onto it
----@param db table where the button keeps its position and hidden state
+---@param db table where the button keeps its position and both their hidden state
 function Core:RegisterLauncher(db)
     if self.launcherDB then
         self.launcherDB = db
-        LDBIcon:Refresh(self.name, db)
+        self:UpdateLauncher()
         return
     end
 
@@ -249,6 +253,17 @@ function Core:RegisterLauncher(db)
 
     local addon = self
     local accent = self.Theme.accent
+    ---@param button string
+    local function OnClick(button)
+        if button == 'LeftButton' then
+            addon:ToggleOptions()
+        elseif button == 'RightButton' and not addon.Anchors.boxOnly then
+            addon.Anchors:Toggle()
+        elseif button == 'MiddleButton' then
+            addon:ResetGUIState()
+        end
+    end
+
     ---@type LibDataBroker.QuickLauncher
     local data = {
         type = 'launcher',
@@ -257,15 +272,7 @@ function Core:RegisterLauncher(db)
         iconR = accent[1],
         iconG = accent[2],
         iconB = accent[3],
-        OnClick = function(_, button)
-            if button == 'LeftButton' then
-                addon:ToggleOptions()
-            elseif button == 'RightButton' and not addon.Anchors.boxOnly then
-                addon.Anchors:Toggle()
-            elseif button == 'MiddleButton' then
-                addon:ResetGUIState()
-            end
-        end,
+        OnClick = function(_, button) OnClick(button) end,
         OnTooltipShow = function(tooltip)
             local r, g, b = unpack(addon.Theme.textSecondary)
             tooltip:AddLine(addon:GetTitle())
@@ -284,15 +291,30 @@ function Core:RegisterLauncher(db)
     self.GUI.RegisterCallback(launcher, 'ThemeChanged', function(_, theme)
         launcher.iconR, launcher.iconG, launcher.iconB = theme.accent[1], theme.accent[2], theme.accent[3]
     end)
+
+    -- Not the TOC's AddonCompartmentFunc, the game never takes that one back out
+    self.compartmentEntry = {
+        text = GetAddOnMetadata(self.name, 'Title'),
+        icon = GetAddOnMetadata(self.name, 'IconTexture'),
+        func = function(_, input) OnClick(input.buttonName) end,
+        funcOnEnter = function(entry)
+            GameTooltip:SetOwner(entry, 'ANCHOR_LEFT')
+            data.OnTooltipShow(GameTooltip)
+            GameTooltip:Show()
+        end,
+        funcOnLeave = function() GameTooltip:Hide() end,
+    }
+    self:UpdateLauncher()
 end
 
----@param hidden boolean
-function Core:SetLauncherHidden(hidden)
-    -- LibDBIcon's Show and Hide only touch the button, the saved flag is ours to set
-    self.launcherDB.hide = hidden
-    if hidden then
-        LDBIcon:Hide(self.name)
-    else
-        LDBIcon:Show(self.name)
+---Shows or hides the minimap button and the compartment entry as their saved table says
+function Core:UpdateLauncher()
+    LDBIcon:Refresh(self.name, self.launcherDB)
+
+    local entries = AddonCompartmentFrame.registeredAddons
+    tDeleteItem(entries, self.compartmentEntry)
+    if not self.launcherDB.hideCompartment then
+        entries[#entries + 1] = self.compartmentEntry
     end
+    AddonCompartmentFrame:UpdateDisplay()
 end
