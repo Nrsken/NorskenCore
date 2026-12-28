@@ -176,9 +176,10 @@
 
 -- Scrollbar --
 
----@class KajiGUIScrollbarMixin : Slider, BackdropTemplate
----@field thumb Texture
----@field thumbBorder Frame & BackdropTemplate
+---@class KajiGUIScrollbarMixin : Slider
+---@field thumb Texture unseen, the slim line drawn follows it
+---@field up KajiIconButton
+---@field down KajiIconButton
 ---@field onValueChanged? fun(self: Slider, value: number)
 ---@field _scrollFrame ScrollFrame
 

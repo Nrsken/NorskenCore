@@ -26,6 +26,7 @@ row:MultiLineEditBox(L['Script'], {
 
 local CreateFrame = CreateFrame
 local tostring = tostring
+local ipairs = ipairs
 local Mixin = Mixin
 
 local After = C_Timer.After
@@ -153,7 +154,6 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
     row.scrollFrame = scrollFrame
 
     local scrollbar = gui:CreateScrollbar(scrollFrame, {
-        width = 8,
         thumbHeight = 24,
         padding = { top = 3, bottom = 3, right = 3 },
         scrollStep = 20,
@@ -267,8 +267,10 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
 
     -- HookScript accumulates, so this stays in the constructor as hooking it per acquire
     -- would add a layer on every reuse
-    scrollbar:HookScript('OnEnter', OnEnter)
-    scrollbar:HookScript('OnLeave', OnLeave)
+    for _, part in ipairs({ scrollbar, scrollbar.up, scrollbar.down }) do
+        part:HookScript('OnEnter', OnEnter)
+        part:HookScript('OnLeave', OnLeave)
+    end
 
     return row
 end)

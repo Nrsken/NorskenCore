@@ -100,7 +100,6 @@ function InstanceMixin:CreateMiniSidebar(parent, opts)
     local scrollbar = gui:CreateScrollbar(scrollFrame, {
         width = theme.scrollbarWidth,
         thumbHeight = 40,
-        -- Flush with the panel's edge, so the track's own border lies on the panel's
         padding = { top = 0, bottom = 0, right = 0 },
         scrollStep = 40,
     })

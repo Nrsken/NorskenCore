@@ -5,29 +5,46 @@ local Kaji = Core.Kaji
 ---@class KajiGUIInstanceMixin
 local InstanceMixin = Kaji.InstanceMixin
 local pixel = Core.Pixel
+local ARROW_TEXTURE = Core.Media.GUITextures .. 'collapse-bold.png'
 
 --[[
 # Scrollbar
 
-A themed vertical scrollbar bound to a ScrollFrame, scrolling on the pixel grid and by mouse wheel
+A themed vertical scrollbar bound to a ScrollFrame, scrolling on the pixel grid, by mouse wheel and
+by the arrow at each end
 
 ## Example
 
-local scrollbar = gui:CreateScrollbar(scrollFrame, { width = 8 })
+local scrollbar = gui:CreateScrollbar(scrollFrame, { width = theme.scrollbarWidth })
 scrollbar:UpdateVisibility(scrollChild:GetHeight(), scrollFrame:GetHeight())
 ]]
 
 local CreateFrame = CreateFrame
+local ipairs = ipairs
 local abs = math.abs
 local max = math.max
 local min = math.min
 local Mixin = Mixin
+local PI = math.pi
 
-local THUMB_REST_ALPHA = 0.6 -- The slider thumb's gray
+local THUMB_INSET = 2
+local ARROW_ICON_SCALE = 0.85 -- Of the scrollbar's width
+local THUMB_REST_ALPHA = 0.6
 local THUMB_HOVER_ALPHA = 0.5 -- Accent, full while dragged
+local ARROW_HOLD_DELAY = 0.35
+local ARROW_HOLD_INTERVAL = 0.06
+local SNAP_TOLERANCE = 0.001
 
 ---@class KajiGUIScrollbarMixin
 local ScrollbarMixin = {}
+
+---An arrow dims at the end it leads to
+function ScrollbarMixin:UpdateArrows()
+    local value = self:GetValue()
+    local low, high = self:GetMinMaxValues()
+    self.up:SetEnabled(value - low > SNAP_TOLERANCE)
+    self.down:SetEnabled(high - value > SNAP_TOLERANCE)
+end
 
 ---Shows the scrollbar when the content outgrows the frame, returns whether it shows
 ---@param contentHeight number
@@ -47,7 +64,56 @@ function ScrollbarMixin:UpdateVisibility(contentHeight, frameHeight)
         self:SetMinMaxValues(0, 0)
         self._scrollFrame:SetVerticalScroll(0)
     end
+    self:UpdateArrows()
     return needsScrollbar
+end
+
+-- An arrow past one end of the track, scrolling on while it's held
+---@param gui KajiGUIInstance
+---@param scrollbar KajiGUIScrollbarMixin
+---@param width number
+---@param up boolean
+---@param Scroll fun(delta: number)
+---@return KajiIconButton
+local function CreateArrow(gui, scrollbar, width, up, Scroll)
+    local arrow = gui:CreateIconButton(scrollbar, ARROW_TEXTURE, width)
+    if up then
+        arrow:NCSetPoint('BOTTOMLEFT', scrollbar, 'TOPLEFT', 0, 0)
+    else
+        arrow:NCSetPoint('TOPLEFT', scrollbar, 'BOTTOMLEFT', 0, 0)
+    end
+    arrow.icon:ClearAllPoints()
+    arrow.icon:NCSetSize(width * ARROW_ICON_SCALE, width * ARROW_ICON_SCALE)
+    arrow.icon:NCSetPoint('CENTER', arrow, 'CENTER', 0, 0)
+    arrow.icon:SetRotation(up and PI or 0)
+
+    -- The button's own OnUpdate fades its hover
+    local timer = CreateFrame('Frame', nil, arrow)
+    local delta = up and 1 or -1
+    local wait = 0
+    local function Release() timer:SetScript('OnUpdate', nil) end
+    local function Hold(_, elapsed)
+        -- Dimmed at the end, a button that's off never hears the mouse let go
+        if not arrow:IsEnabled() then
+            Release()
+            return
+        end
+        wait = wait - elapsed
+        if wait <= 0 then
+            wait = ARROW_HOLD_INTERVAL
+            Scroll(delta)
+        end
+    end
+    arrow:SetScript('OnMouseDown', function(_, button)
+        if button ~= 'LeftButton' then return end
+
+        wait = ARROW_HOLD_DELAY
+        Scroll(delta)
+        timer:SetScript('OnUpdate', Hold)
+    end)
+    arrow:SetScript('OnMouseUp', Release)
+    timer:SetScript('OnHide', Release)
+    return arrow
 end
 
 ---Creates a scrollbar for a ScrollFrame
@@ -68,11 +134,11 @@ function InstanceMixin:CreateScrollbar(scrollFrame, options)
 
     -- Its fields and the mixin go on below
     ---@type KajiGUIScrollbarMixin
-    local scrollbar = CreateFrame('Slider', nil, parent, 'BackdropTemplate')
-    scrollbar:NCSetPoint('TOPRIGHT', anchorFrame, 'TOPRIGHT', -padding.right, -padding.top)
-    scrollbar:NCSetPoint('BOTTOMRIGHT', anchorFrame, 'BOTTOMRIGHT', -padding.right, padding.bottom)
+    local scrollbar = CreateFrame('Slider', nil, parent)
+    -- The track runs between the arrows
+    scrollbar:NCSetPoint('TOPRIGHT', anchorFrame, 'TOPRIGHT', -padding.right, -padding.top - width)
+    scrollbar:NCSetPoint('BOTTOMRIGHT', anchorFrame, 'BOTTOMRIGHT', -padding.right, padding.bottom + width)
     scrollbar:NCSetWidth(width)
-    gui:SetBackdrop(scrollbar, { bg = 'bgDark', border = 'border' })
     scrollbar:SetOrientation('VERTICAL')
 
     scrollbar:SetValueStep(pixel.GetMult())
@@ -80,37 +146,35 @@ function InstanceMixin:CreateScrollbar(scrollFrame, options)
     scrollbar:SetValue(0)
     scrollbar:Hide()
 
+    -- Grabbed anywhere across the bar, a little less of it is drawn
     scrollbar:SetThumbTexture(Core.WhiteTexture)
     local thumb = scrollbar:GetThumbTexture()
     thumb:SetSize(width, thumbHeight)
+    thumb:SetAlpha(0)
     scrollbar.thumb = thumb
-
-    local thumbBorder = CreateFrame('Frame', nil, scrollbar, 'BackdropTemplate')
-    thumbBorder:NCSetPoint('TOPLEFT', thumb, 0, 0)
-    thumbBorder:NCSetPoint('BOTTOMRIGHT', thumb, 0, 0)
-    gui:SetBackdrop(thumbBorder, { border = 'border' })
-    scrollbar.thumbBorder = thumbBorder
-
     scrollbar._scrollFrame = scrollFrame
 
-    thumb:HookScript('OnShow', function() thumbBorder:Show() end)
-    thumb:HookScript('OnHide', function() thumbBorder:Hide() end)
+    local line = scrollbar:CreateTexture(nil, 'OVERLAY')
+    line:NCSetWidth(width - THUMB_INSET * 2)
+    line:NCSetPoint('TOP', thumb, 'TOP', 0, 0)
+    line:NCSetPoint('BOTTOM', thumb, 'BOTTOM', 0, 0)
+    line:NCDisablePixelSnap()
 
-    -- Gray at rest like the slider thumb, a dim accent on hover, the full accent while dragged
+    -- Gray at rest, a dim accent on hover, the full accent while dragged
     local dragging = false
     -- The state last drawn, so the hover poll only repaints on a change
     local painted
     local function PaintThumb(force)
-        local state = dragging and 'drag' or (thumbBorder:IsMouseOver() and 'hover' or 'rest')
+        local state = dragging and 'drag' or (thumb:IsMouseOver() and 'hover' or 'rest')
         if state == painted and force ~= true then return end
 
         painted = state
         if state == 'rest' then
-            local c = theme.textSecondary
-            thumb:SetColorTexture(c[1], c[2], c[3], THUMB_REST_ALPHA)
+            local c = theme.textMuted
+            line:SetColorTexture(c[1], c[2], c[3], THUMB_REST_ALPHA)
         else
             local c = theme.accent
-            thumb:SetColorTexture(c[1], c[2], c[3], state == 'drag' and 1 or THUMB_HOVER_ALPHA)
+            line:SetColorTexture(c[1], c[2], c[3], state == 'drag' and 1 or THUMB_HOVER_ALPHA)
         end
     end
 
@@ -132,14 +196,8 @@ function InstanceMixin:CreateScrollbar(scrollFrame, options)
         PaintThumb()
     end)
 
-    -- Colors, now and on every theme change
-    local function Restyle()
-        Kaji.RefreshBackdrop(scrollbar)
-        Kaji.RefreshBackdrop(thumbBorder)
-        PaintThumb(true)
-    end
-    Restyle()
-    gui.RegisterCallback(scrollbar, 'ThemeChanged', Restyle)
+    PaintThumb(true)
+    gui.RegisterCallback(scrollbar, 'ThemeChanged', function() PaintThumb(true) end)
 
     local isSnapping = false
     scrollbar:SetScript('OnValueChanged', function(bar, value)
@@ -147,26 +205,34 @@ function InstanceMixin:CreateScrollbar(scrollFrame, options)
         if bar.onValueChanged then
             bar.onValueChanged(bar, value)
         end
+        bar:UpdateArrows()
 
         if isSnapping then return end
         local snappedValue = pixel.ToPixelGrid(value)
-        if abs(value - snappedValue) > 0.001 then
+        if abs(value - snappedValue) > SNAP_TOLERANCE then
             isSnapping = true
             bar:SetValue(snappedValue)
             isSnapping = false
         end
     end)
 
-    local function OnMouseWheel(_, delta)
-        local currentVal = scrollbar:GetValue()
-        local minVal, maxVal = scrollbar:GetMinMaxValues()
-        scrollbar:SetValue(max(minVal, min(maxVal,currentVal - delta * scrollStep)))
+    ---@param delta number steps up, negative for down
+    local function Scroll(delta)
+        local low, high = scrollbar:GetMinMaxValues()
+        scrollbar:SetValue(max(low, min(high, scrollbar:GetValue() - delta * scrollStep)))
     end
+    local function OnMouseWheel(_, delta) Scroll(delta) end
     scrollFrame:EnableMouseWheel(true)
     scrollFrame:SetScript('OnMouseWheel', OnMouseWheel)
     scrollbar:EnableMouseWheel(true)
     scrollbar:SetScript('OnMouseWheel', OnMouseWheel)
 
     Mixin(scrollbar, ScrollbarMixin)
+    scrollbar.up = CreateArrow(gui, scrollbar, width, true, Scroll)
+    scrollbar.down = CreateArrow(gui, scrollbar, width, false, Scroll)
+    for _, arrow in ipairs({ scrollbar.up, scrollbar.down }) do
+        arrow:EnableMouseWheel(true)
+        arrow:SetScript('OnMouseWheel', OnMouseWheel)
+    end
     return scrollbar
 end

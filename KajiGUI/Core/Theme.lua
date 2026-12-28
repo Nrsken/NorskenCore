@@ -89,7 +89,7 @@ local DEFAULT_THEME = {
     paddingLarge            = 16,
     iconCrop                = 0.08, -- Off each edge of a list icon
     toggleLabelGap          = 8, -- A slim checkbox's or radio's box to its label
-    scrollbarWidth          = 10, -- Every window scrollbar, main sidebar, content and item list
+    scrollbarWidth          = 14, -- Every window scrollbar, main sidebar, content and item list
     -- Row heights
     rowHeight               = 40,
     rowHeightLast           = 44,
