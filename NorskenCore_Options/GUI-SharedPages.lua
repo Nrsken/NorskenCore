@@ -37,16 +37,20 @@ end
 -- Home page --
 
 local WELCOME_HEIGHT = 60
-local SUPPORT_HEIGHT = 34
 local QUICK_ACTION_HEIGHT = 32
 
----A home page's greeting: the player in their class colour, the addon's version and the launcher's Hide Minimap Icon.
+---@class NorskenCore.HomeAction
+---@field label string
+---@field tooltip? string
+---@field callback fun()
+
+---A home page's greeting, with the addon's version and its quick actions
 ---@param page table
 ---@param addon table
 ---@param title string
 ---@param lines string[]? shown under the version
----@return table card for the addon's own rows, QuickActions closes it
-function Shared:WelcomeCard(page, addon, title, lines)
+---@param action NorskenCore.HomeAction? beside Reload UI, Toggle Anchors for an addon with anchors
+function Shared:WelcomeCard(page, addon, title, lines, action)
     local text = { L['Version: '] .. addon.GUI:AccentText(addon:GetVersionText()) }
     for _, line in ipairs(lines or {}) do
         text[#text + 1] = line
@@ -61,50 +65,80 @@ function Shared:WelcomeCard(page, addon, title, lines)
         bgMode = 'hide',
     })
     card:Separator()
-    card:Row(ROW_HEIGHT):Checkbox(L['Hide Minimap Icon'], {
-        width = 1,
-        value = addon.launcherDB.hide,
-        msgPopup = true,
-        msgText = L['Hide Minimap Icon'],
-        callback = function(checked)
-            addon:SetLauncherHidden(checked)
-        end,
-    })
-    return card
-end
 
----Toggle Anchors (when it has them) and Reload UI, the welcome card's last row.
----@param card table
----@param addon table
-function Shared:QuickActions(card, addon)
-    card:Separator()
+    if not action and not addon.Anchors.boxOnly then
+        action = { label = L['Toggle Anchors'], callback = function() addon.Anchors:Toggle() end }
+    end
     local row = card:Row(QUICK_ACTION_HEIGHT)
-    local hasAnchors = not addon.Anchors.boxOnly
-    if hasAnchors then
-        row:Button(L['Toggle Anchors'], {
+    if action then
+        row:Button(action.label, {
             width = 0.5,
             height = QUICK_ACTION_HEIGHT,
-            callback = function() addon.Anchors:Toggle() end,
+            tooltip = action.tooltip,
+            callback = action.callback,
         })
     end
-    row:Button(L['Reload UI'], { width = hasAnchors and 0.5 or 1, height = QUICK_ACTION_HEIGHT, callback = ReloadUI })
+    row:Button(L['Reload UI'], { width = action and 0.5 or 1, height = QUICK_ACTION_HEIGHT, callback = ReloadUI })
+end
+
+---The language, minimap icon and compartment rows every addon's settings card starts with
+---@param card table
+---@param addon table
+function Shared:AddonSettings(card, addon)
+    Shared:LanguageSetting(card, addon)
+    card:SettingRows(addon.launcherDB, {
+        { key = 'hide', label = L['Hide Minimap Icon'] },
+        {
+            key = 'hideCompartment',
+            label = L['Hide AddOn Compartment Entry'],
+            tooltip = L["The game's AddOn list at the minimap."],
+        },
+    }, function() addon:UpdateLauncher() end)
 end
 
 -- Support links --
 
 local SUPPORT_LOGOS = 'Interface\\AddOns\\NorskenCore\\Media\\SupportLogos\\'
 local SUPPORT_ICON = 21 -- the prompt's icon, as big as the footer's
+-- Each addon has its own repo, its name ends the link and leads the title
+local GITHUB_LINK = { text = 'GitHub', title = L['View %s on %s'], icon = 'github2W', size = 19, width = 19, color = 'ffffffff', link = 'https://github.com/Nrsken/', repo = true }
 -- each site's brand colour tints its footer icon and glow, the prompt's icon and the name in the prompt's title;
 -- sized to look alike as the header's are: the full circle and solid shapes smaller, the thin cup larger, width the drawn shape's
 local SUPPORT_LINKS = {
     { text = 'Twitch',  title = L['Support My %s'],    icon = 'twitchv2W',  size = 20, width = 18, color = 'ff9146ff', link = 'www.twitch.tv/norskenwow' },
     { text = 'Discord', title = L['Join My %s'],       icon = 'discordv2W', size = 21, width = 21, color = 'ff5865f2', link = 'https://discord.com/invite/23bS8pHfuX' },
-    -- each addon has its own repo, its name ends the link and leads the title
-    { text = 'GitHub',  title = L['View %s on %s'],    icon = 'github2W',   size = 19, width = 19, color = 'ffffffff', link = 'https://github.com/Nrsken/',               repo = true },
+    GITHUB_LINK,
     { text = 'Ko-fi',   title = L['Support Me on %s'], icon = 'kofiW',      size = 22, width = 22, color = 'ffff6433', link = 'https://ko-fi.com/norskenwow' },
     -- PayPal's lighter blue, its navy doesn't show on the dark footer
     { text = 'PayPal',  title = L['Support Me on %s'], icon = 'paypalW',    size = 19, width = 15, color = 'ff009cde', link = 'https://streamelements.com/norskenwow/tip' },
 }
+
+---@param addon table
+---@param site table
+---@param siteName string the site's name, colored or plain
+---@return string
+local function GetSupportTitle(addon, site, siteName)
+    if site.repo then
+        return format(site.title, addon.name, siteName)
+    end
+    return format(site.title, siteName)
+end
+
+-- The game can't open a link, so a prompt shows it to copy
+---@param addon table
+---@param site table
+local function PromptSupportLink(addon, site)
+    local color = CreateColorFromHexString(site.color)
+    local r, g, b = color:GetRGB()
+    local logo = SUPPORT_LOGOS .. site.icon
+    addon.GUI:Prompt({
+        title = GetSupportTitle(addon, site, color:WrapTextInColorCode(site.text)),
+        text = site.repo and site.link .. addon.name or site.link,
+        editBox = true,
+        editBoxLabel = L['CTRL-C to copy'],
+        texture = { path = logo .. '.png', glow = logo .. '_glow.png', width = SUPPORT_ICON, height = SUPPORT_ICON, color = { r = r, g = g, b = b } },
+    })
+end
 
 ---The window's footer: the Twitch, Discord, GitHub, Ko-fi and PayPal buttons, each opening its link to copy, then the addon's
 ---version and slash command.
@@ -112,49 +146,57 @@ local SUPPORT_LINKS = {
 ---@param addon table the addon whose window it is, its prompt shows the link
 function Shared:AddSupportFooter(window, addon)
     for _, site in ipairs(SUPPORT_LINKS) do
-        local color = CreateColorFromHexString(site.color)
-        local rgb = { color:GetRGB() }
-        local icon, glow = SUPPORT_LOGOS .. site.icon .. '.png', SUPPORT_LOGOS .. site.icon .. '_glow.png'
-        local repo = site.repo and addon.name
-        local link = repo and site.link .. repo or site.link
-        local function Title(siteName)
-            if repo then
-                return format(site.title, repo, siteName)
-            end
-            return format(site.title, siteName)
-        end
         window:AddFooterSocial({
-            icon = icon,
-            glow = glow,
+            icon = SUPPORT_LOGOS .. site.icon .. '.png',
+            glow = SUPPORT_LOGOS .. site.icon .. '_glow.png',
             size = site.size,
             width = site.width,
-            color = rgb,
+            color = { CreateColorFromHexString(site.color):GetRGB() },
             tooltip = site.text,
-            tooltipText = Title(site.text), -- the prompt's title, uncoloured
-            onClick = function()
-                addon.GUI:Prompt({
-                    title = Title(color:WrapTextInColorCode(site.text)),
-                    text = link,
-                    editBox = true,
-                    editBoxLabel = L['CTRL-C to copy'],
-                    texture = { path = icon, glow = glow, width = SUPPORT_ICON, height = SUPPORT_ICON, color = { r = rgb[1], g = rgb[2], b = rgb[3] } },
-                })
-            end,
+            tooltipText = GetSupportTitle(addon, site, site.text),
+            onClick = function() PromptSupportLink(addon, site) end,
         })
     end
     window:SetFooterText(addon.slashCommand .. ' . ' .. addon.slashCommand .. ' reset')
 end
 
----Where to report a bug, the last card on a home page.
+-- Drawn whole, as the icon's own texture is cropped by the icon zoom
+---@param canvas Frame
+---@return boolean
+local function DrawGitHubMark(canvas)
+    local mark = canvas._githubMark
+    if not mark then
+        mark = canvas:CreateTexture(nil, 'ARTWORK')
+        mark:NCSetInside(canvas, 0, 0)
+        mark:NCDisablePixelSnap()
+        mark:SetTexture(SUPPORT_LOGOS .. GITHUB_LINK.icon .. '.png')
+        canvas._githubMark = mark
+    end
+    mark:Show()
+    return true
+end
+
+---A home page's last card, where to report bugs and leave ideas
 ---@param page table
 ---@param addon table
 function Shared:SupportCard(page, addon)
-    local discord, github = addon.GUI:AccentText(L['Discord']), addon.GUI:AccentText(L['GitHub'])
-    page:Card(L['Support']):Row(SUPPORT_HEIGHT):Text(addon.GUI:AccentText(L['Found a bug or have a suggestion?']), {
-        width = 1,
-        text = addon.GUI:AccentText('• ') .. L['Join the '] .. discord .. L[' or open an issue on '] .. github .. '.',
-        height = SUPPORT_HEIGHT,
-        bgMode = 'hide',
+    local row = page:Card(L['Help & Support']):Row(QUICK_ACTION_HEIGHT)
+    row:Icon({
+        width = 'fill',
+        size = QUICK_ACTION_HEIGHT,
+        showBorder = false,
+        draw = DrawGitHubMark,
+        text = {
+            text = L['Found a bug or have an idea?'],
+            description = L['Bug reports and ideas both go on GitHub.'],
+            color = addon.Theme.textPrimary,
+            spacing = 10,
+        },
+    })
+    row:Button(L['View on GitHub'], {
+        fixedWidth = 150,
+        height = QUICK_ACTION_HEIGHT,
+        callback = function() PromptSupportLink(addon, GITHUB_LINK) end,
     })
 end
 
@@ -863,16 +905,28 @@ local HEADER_TOOLTIPS = {
     grid = L['Toggle Grid'],
     theme = L['Open Theme Settings'],
     preview = L['Preview Every Display'],
+    settings = L['Settings'],
+    help = L['Help'],
 }
 
 ---A window header button both addons have, for AddHeaderButton.
----@param name 'close'|'home'|'global'|'anchors'|'grid'|'theme'|'preview'
+---@param name 'close'|'home'|'global'|'anchors'|'grid'|'theme'|'preview'|'settings'|'help'
 ---@param onClick fun(button: any) the header button, SetActive marks a toggle on
 ---@return table
 function Shared:HeaderButton(name, onClick)
     local config = Kaji.HeaderIcon(name)
     config.tooltip = HEADER_TOOLTIPS[name]
     config.onClick = onClick
-    config.windowPage = name == 'global'
+    config.windowPage = name == 'global' or name == 'settings'
     return config
+end
+
+---The buttons every window starts with, a home button only for an addon with a home page
+---@param window KajiGUIWindow
+---@param openHome? fun()
+function Shared:AddWindowButtons(window, openHome)
+    window:AddHeaderButton(self:HeaderButton('close', function() window:Hide() end))
+    if openHome then
+        window:AddHeaderButton(self:HeaderButton('home', openHome))
+    end
 end

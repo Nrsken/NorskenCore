@@ -1,17 +1,14 @@
 ---@class NorskenCore
 local Core = _G.NorskenCore
+local ROW_HEIGHT_LAST = Core.Kaji.ROW_HEIGHT_LAST
 local Shared = Core.GUISharedPages
 local L = Core.L
-local ROW_HEIGHT_LAST = Core.Kaji.ROW_HEIGHT_LAST
 
 local format = string.format
 
----@param page table
----@param addon table the addon whose window this is, it asks for the reload
-function Shared:BuildLanguage(page, addon)
-    local db = Core:GetSharedSettings()
-
-    -- languages keep their own names so a reader can always find theirs
+---@return table options for a dropdown, Auto first
+local function LanguageOptions()
+    -- Languages keep their own names so a reader can always find theirs
     local byKey, options = {}, {}
     for _, language in ipairs(Core.LANGUAGES) do
         byKey[language.key] = language
@@ -21,16 +18,41 @@ function Shared:BuildLanguage(page, addon)
     for _, language in ipairs(Core.LANGUAGES) do
         options[#options + 1] = { key = language.key, text = language.text, font = language.font }
     end
+    return options
+end
 
+---@param addon table
+local function AskReload(addon)
+    addon.GUI:ReloadPrompt(L['The new language shows after a reload.'])
+end
+
+---The language as a row of an addon's settings card
+---@param card table
+---@param addon table the addon whose window this is, it asks for the reload
+function Shared:LanguageSetting(card, addon)
+    card:SettingRows(Core:GetSharedSettings(), {
+        {
+            key = 'Language',
+            label = L['Language'],
+            tooltip = L['Auto follows the game client. Used on every character.'],
+            options = LanguageOptions(),
+        },
+    }, function() AskReload(addon) end)
+end
+
+---@param page table
+---@param addon table the addon whose window this is, it asks for the reload
+function Shared:BuildLanguage(page, addon)
+    local db = Core:GetSharedSettings()
     local card = page:Card(L['Language'])
     card:Row(ROW_HEIGHT_LAST, 0):Dropdown(L['Language'], {
         width = 0.5,
-        options = options,
+        options = LanguageOptions(),
         value = db.Language,
         tooltip = L['Auto follows the game client. Used on every character.'],
         callback = function(key)
             db.Language = key
-            addon.GUI:ReloadPrompt(L['The new language shows after a reload.'])
+            AskReload(addon)
         end,
     })
 
