@@ -4,6 +4,7 @@
 ---@field L table<string, string> the strings in the picked language
 ---@field GUIFrame KajiGUIWindow? set by each addon
 ---@field MyGUID string the player's, never secret
+---@field OPTIONS_IN_COMBAT boolean? set by an addon whose window opens in combat
 
 -- What NorskenCore_Icons lists and finds
 ---@class NorskenCore.IconEntry

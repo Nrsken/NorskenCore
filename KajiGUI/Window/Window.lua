@@ -19,11 +19,15 @@ local window = gui:CreateGUIWindow({ name = 'MyAddonGUI', defaultPage = 'general
 gui:RegisterPage('general', { build = BuildGeneral })
 ]]
 
+local UISpecialFrames = UISpecialFrames
 local CreateFrame = CreateFrame
 local GameTooltip = GameTooltip
+local tinsert = table.insert
 local UIParent = UIParent
+local floor = math.floor
 local wipe = table.wipe
 local ipairs = ipairs
+local abs = math.abs
 local max = math.max
 local rad = math.rad
 local Mixin = Mixin
@@ -33,6 +37,7 @@ local After = C_Timer.After
 
 local UITextureSliceMode = Enum.UITextureSliceMode
 
+local HEADER_ICON_FIT = 38 -- The header height HEADER_ICONS is sized for
 local HEADER_SLOT = 24 -- A header button's height and its icon's default size
 local HEADER_GAP = 8   -- Between the drawn shapes of neighboring header buttons
 local SOCIAL_ICON = 21 -- A footer button's height and its icon's default size
@@ -41,15 +46,16 @@ local SOCIAL_LIFT = 2  -- How far a hovered footer icon rises
 -- Sized to look alike, solid shapes a little smaller and thin or round ones larger
 -- Width is the drawn shape's and xOffset centers the anchor's art
 local HEADER_ICONS = {
-    close = { icon = 'NorskenCustomCrossv3', size = 22, width = 16, rotation = 45 },
+    close = { icon = 'NorskenCustomCrossv3', size = 22, minSize = 18, width = 16, rotation = 45 },
     home = { icon = 'HomeButtonv2', size = 16 },
-    global = { icon = 'cogwheel', size = 19, width = 18 },
+    global = { icon = 'cogwheel', size = 19, minSize = 16, width = 18 },
     anchors = { icon = 'anchor', size = 20, width = 18, xOffset = 1 },
     grid = { icon = 'layout-grid', size = 18 },
     theme = { icon = 'fill', size = 17 },
     preview = { icon = 'eye', size = 23, width = 20 },
     help = { icon = 'circle-question-mark', size = 18 },
 }
+HEADER_ICONS.settings = HEADER_ICONS.global
 
 -- Every addon's windows, so what clears the screen (anchors, the frame chooser) hides all
 Kaji.windows = {}
@@ -77,6 +83,14 @@ local function SnapEdges(frame)
     frame:NCSetSize(frame:GetSize())
     frame:ClearAllPoints()
     frame:NCSetPoint('TOPLEFT', UIParent, 'BOTTOMLEFT', left, top)
+end
+
+-- What it's sliding to while a column opens or closes
+---@param window KajiGUIWindowMixin
+---@return number
+local function GetRestingWidth(window)
+    local slide = window._columnSlide
+    return slide and slide.restingWidth or window.frame:GetWidth()
 end
 
 -- Right of the sidebar, the full width while a page takes the window
@@ -147,17 +161,22 @@ local function BuildHeader(window, logoCfg)
             layer._paintGlow = gui:AddIconGlow(container, t, layer.size, layer.size, layer.glow)
         end
 
-        -- The addon's name over its version, centered on the header
         title = header:CreateFontString(nil, 'OVERLAY')
-        title:NCSetPoint('BOTTOMLEFT', header, 'LEFT', 50, -3)
-        gui:ApplyFont(title, 'large')
-        title:SetJustifyH("LEFT")
-
+        title:SetJustifyH('LEFT')
         version = header:CreateFontString(nil, 'OVERLAY')
-        version:NCSetPoint('TOPLEFT', header, 'LEFT', 50, -3)
+        version:SetJustifyH('LEFT')
         gui:ApplyFont(version, 'small')
-        version:SetText(logoCfg.version)
-        version:SetJustifyH("LEFT")
+        version:SetText(logoCfg.version or '')
+        if logoCfg.oneLine then
+            gui:ApplyFont(title, 'medium')
+            title:NCSetPoint('LEFT', header, 'LEFT', 32, 0)
+            version:NCSetPoint('LEFT', title, 'RIGHT', theme.paddingMedium, 0)
+        else
+            -- The addon's name over its version, centered on the header
+            gui:ApplyFont(title, 'large')
+            title:NCSetPoint('BOTTOMLEFT', header, 'LEFT', 50, -3)
+            version:NCSetPoint('TOPLEFT', header, 'LEFT', 50, -3)
+        end
     end
 
     local function Restyle()
@@ -228,6 +247,7 @@ local function BuildFooter(window)
     handle:SetScript('OnMouseDown', function(_, button)
         if button == 'LeftButton' then
             htex:SetVertexColor(theme.accent[1], theme.accent[2], theme.accent[3], 1)
+            window:SettleColumn()
             parent:StartSizing('BOTTOMRIGHT')
         end
     end)
@@ -268,7 +288,7 @@ end
 -- Public window methods --
 
 ---The look of a header button windows and dialogs share, for CreateHeaderButton
----@param name 'close'|'home'|'global'|'anchors'|'grid'|'theme'|'preview'|'help'
+---@param name 'close'|'home'|'global'|'anchors'|'grid'|'theme'|'preview'|'help'|'settings'
 ---@return KajiHeaderButtonConfig config a new table, the caller adds onClick and tooltip
 function Kaji.HeaderIcon(name)
     local def = HEADER_ICONS[name]
@@ -276,6 +296,7 @@ function Kaji.HeaderIcon(name)
         icon = MEDIA .. def.icon .. '.png',
         glow = MEDIA .. def.icon .. '_glow.png',
         size = def.size,
+        minSize = def.minSize,
         width = def.width,
         xOffset = def.xOffset,
         rotation = def.rotation,
@@ -336,6 +357,15 @@ function WindowMixin:AddHeaderButton(config)
             end
         end
     end
+    -- A slimmer header takes smaller icons
+    local size = config.size or HEADER_SLOT
+    local scale = self.gui.theme.windowHeaderHeight / HEADER_ICON_FIT
+    if config.minSize then
+        scale = max(scale, config.minSize / size)
+    end
+    config.size = floor(size * scale + 0.5)
+    config.width = config.width and floor(config.width * scale + 0.5)
+    config.xOffset = config.xOffset and config.xOffset * scale
     local btn = self.gui:CreateHeaderButton(self.header, config, self._headerCursor)
     self._headerCursor = self._headerCursor - btn:GetWidth() - HEADER_GAP
     if config.windowPage then
@@ -524,7 +554,7 @@ function WindowMixin:Show()
     if self._showing then return end
     self._showing = true
 
-    if Core:InCombat() then
+    if Core:InCombat() and not self._staysInCombat then
         if self._onCombatDefer then
             Core:SafeCall(self._onCombatDefer)
         end
@@ -634,7 +664,7 @@ function WindowMixin:SavePosition()
             relativePoint = relPoint,
             xOffset = x,
             yOffset = y,
-            width = frame:GetWidth(),
+            width = GetRestingWidth(self),
             height = frame:GetHeight(),
         },
         currentPage = self._currentId,
@@ -673,11 +703,69 @@ end
 ---Snaps the window back to its first anchor and size and saves that
 ---The frame isn't clamped to the screen, so this is the way back for one dragged off it
 function WindowMixin:ResetPosition()
+    self:SettleColumn()
     self.frame:ClearAllPoints()
     self.frame:NCSetPoint('CENTER', UIParent, 'CENTER', 0, 50)
     self.frame:NCSetSize(self._defW, self._defH)
     -- The saved position is now the default one, so a later Show has nothing left to restore
     self._restored = true
+    self:SavePosition()
+end
+
+-- Column --
+
+---The window's width without its column, the same all through a slide
+---@return number
+function WindowMixin:GetMainWidth()
+    return GetRestingWidth(self) - self._columnWidth
+end
+
+---Ends a slide right away, for whatever sizes or hides the window meanwhile
+function WindowMixin:SettleColumn()
+    local slide = self._columnSlide
+    if not slide then return end
+
+    self._columnSlide = nil
+    self.frame:SetScript('OnUpdate', nil)
+    self.frame:NCSetWidth(slide.restingWidth)
+    slide.onStep(self._columnWidth, true)
+end
+
+---@param elapsed number
+function WindowMixin:StepColumn(elapsed)
+    local slide = self._columnSlide
+    if Kaji.StepFolds(slide.folds, elapsed) then
+        self:SettleColumn()
+        return
+    end
+    local shown = slide.openWidth * slide.folds.column.p
+    self.frame:NCSetWidth(self:GetMainWidth() + shown)
+    slide.onStep(shown, false)
+end
+
+---Makes room at the right for a column inside the window or takes it back, a negative width
+---@param width number
+---@param onStep? fun(shown: number, done: boolean) slides there, without it the saved size has it
+function WindowMixin:AddColumnWidth(width, onStep)
+    local frame = self.frame
+    local resting = GetRestingWidth(self) + (onStep and width or 0)
+    self._minW, self._defW = self._minW + width, self._defW + width
+    self._columnWidth = self._columnWidth + width
+    frame:SetResizeBounds(self._minW, self._minH)
+    resting = max(resting, self._minW)
+
+    -- Held by its top left, so only the right edge moves
+    SnapEdges(frame)
+    if onStep then
+        -- One turned round goes on from where it is
+        local folds = self._columnSlide and self._columnSlide.folds or {}
+        self.gui:StartFold(folds, 'column', width > 0 and 1 or 0)
+        self._columnSlide = { folds = folds, openWidth = abs(width), restingWidth = resting, onStep = onStep }
+        self:StepColumn(0)
+        frame:SetScript('OnUpdate', function(_, elapsed) self:StepColumn(elapsed) end)
+    else
+        frame:NCSetWidth(resting)
+    end
     self:SavePosition()
 end
 
@@ -716,11 +804,11 @@ end
 
 local events = Core:EmbedEvents({})
 
--- Every window hides for the fight and the open ones come back after
+-- Every window but one that stays hides for the fight and the open ones come back after
 ---@param inCombat boolean
 local function OnCombatChanged(_, inCombat)
     for _, window in ipairs(Kaji.windows) do
-        if inCombat then
+        if inCombat and not window._staysInCombat then
             -- One put away counts as open, else it would come back mid fight without ever having closed
             if window:IsShown() or window._suspended then
                 window:Hide()
@@ -779,13 +867,15 @@ function InstanceMixin:CreateGUIWindow(opts)
     window._onShow = opts.onShow
     window._onClose = opts.onClose
     window._onCombatDefer = opts.onCombatDefer
+    window._staysInCombat = opts.staysInCombat
     window._currentId = opts.defaultPage
     window._defaultPage = opts.defaultPage
     window._resizable = opts.resizable ~= false
     window._minW, window._minH = minW, minH
     window._defW, window._defH = w, h
-    window._headerCursor = 0                   -- Running right edge for header buttons
-    window._footerCursor = theme.paddingMedium -- Running left edge for footer socials
+    window._columnWidth = 0
+    window._headerCursor = -(opts.headerInset or 0) -- Running right edge for header buttons
+    window._footerCursor = theme.paddingMedium      -- Running left edge for footer socials
 
     gui.RegisterCallback(frame, 'ThemeChanged', function() Kaji.RefreshBackdrop(frame) end)
 
@@ -802,18 +892,24 @@ function InstanceMixin:CreateGUIWindow(opts)
 
     BuildFooter(window)
 
-    -- Escape closes, every other key goes through
-    frame:EnableKeyboard(true)
-    frame:SetScript('OnKeyDown', function(f, key)
-        if key == 'ESCAPE' then
-            f:SetPropagateKeyboardInput(false)
-            window:Hide()
-        else
-            f:SetPropagateKeyboardInput(true)
-        end
-    end)
+    if opts.staysInCombat then
+        -- Reading keys is protected in combat, so the game's own Escape closes it
+        tinsert(UISpecialFrames, opts.name)
+    else
+        -- Escape closes, every other key goes through
+        frame:EnableKeyboard(true)
+        frame:SetScript('OnKeyDown', function(f, key)
+            if key == 'ESCAPE' then
+                f:SetPropagateKeyboardInput(false)
+                window:Hide()
+            else
+                f:SetPropagateKeyboardInput(true)
+            end
+        end)
+    end
 
     frame:SetScript('OnHide', function()
+        window:SettleColumn()
         window:SavePosition()
         if window._suspended then return end
 

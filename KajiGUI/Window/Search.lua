@@ -321,7 +321,7 @@ function InstanceMixin:CreateSearchBox(parent, opts)
     local gui = self
     local theme = self.theme
     local onChanged = opts.onChanged
-    local placeholder = L['Search...']
+    local placeholder = opts.placeholder or L['Search...']
 
     -- No ground of its own, the field sits on the panel it tops
     -- Its fields go on below

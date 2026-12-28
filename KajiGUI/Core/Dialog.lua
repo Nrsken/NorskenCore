@@ -20,6 +20,7 @@ addon.GUI:ReloadPrompt(L['The new language shows after a reload.'])
 addon.GUI:CopyDialog(L['Export'], exportString)
 ]]
 
+local InCombatLockdown = InCombatLockdown
 local IsControlKeyDown = IsControlKeyDown
 local UIFrameFadeOut = UIFrameFadeOut
 local IsMetaKeyDown = IsMetaKeyDown
@@ -157,7 +158,14 @@ local function MeasureTextHeight(gui, text, width, fontStyle)
 end
 
 local function SetupEscapeHandler(gui, dialog, onCancel)
+    -- Reading keys is protected in combat, its buttons still close it
+    if InCombatLockdown() then return end
+
+    -- Every key passes from the start, as one still open when a fight begins can't change that
+    dialog:SetPropagateKeyboardInput(true)
     dialog:SetScript('OnKeyDown', function(self, key)
+        if InCombatLockdown() then return end
+
         if key == 'ESCAPE' then
             self:SetPropagateKeyboardInput(false)
             if onCancel then

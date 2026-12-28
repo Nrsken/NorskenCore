@@ -142,7 +142,7 @@ end
 ---@param context KajiGUIPageTarget?
 function Core:OpenOptions(pageId, context)
     -- Loading builds the whole window, which waits until combat is over
-    if InCombatLockdown() then
+    if InCombatLockdown() and not self.OPTIONS_IN_COMBAT then
         self:Print(L['Options will open after combat ends.'])
         self:RunWhenSafe(function()
             self:OpenOptions(pageId, context)

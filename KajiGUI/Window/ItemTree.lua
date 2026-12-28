@@ -67,7 +67,7 @@ sidebar = { create = gui.CreateItemTree, items = function() return { sections = 
 ]]
 
 ---@param parent Frame
----@param opts { onSelect: fun(key: string?, item: table?) }
+---@param opts { onSelect: fun(key: any, item: table?) }
 ---@return table tree
 function InstanceMixin:CreateItemTree(parent, opts)
     local gui = self
@@ -115,6 +115,15 @@ function InstanceMixin:CreateItemTree(parent, opts)
     -- The box keeps the field barInset in from its sides
     searchBox:NCSetPoint('TOPLEFT', panel, 'TOPLEFT', -theme.barInset, 0)
 
+    -- A short list has no use for a search and gets a heading in its place
+    local heading = CreateFrame('Frame', nil, panel, 'BackdropTemplate')
+    heading:NCSetHeight(theme.fieldHeight)
+    heading:NCSetPoint('TOPLEFT', panel, 'TOPLEFT', 0, 0)
+    gui:SetBackdrop(heading, { bg = 'bgMedium', border = 'widgetBorder', edgeSize = 'borderSize' })
+    heading.label = heading:CreateFontString(nil, 'OVERLAY')
+    heading.label:NCSetPoint('LEFT', heading, 'LEFT', theme.fieldInsetX, 0)
+    gui:ApplyFont(heading.label, 'medium')
+
     -- Icon buttons right of the search field by def, SetConfig places the page's own
     local buttons = {}
 
@@ -139,12 +148,15 @@ function InstanceMixin:CreateItemTree(parent, opts)
         anchorToScrollFrame = true,
     })
 
+    tree.scrollbar = scrollbar
+
     local function UpdateScrollbar()
-        local visible = scrollbar:UpdateVisibility(scrollChild:GetHeight(), scrollFrame:GetHeight())
-        local w = scrollFrame:GetWidth()
-        if w and w > 0 then
-            scrollChild:NCSetWidth(w - (visible and theme.scrollbarWidth - theme.borderSize or 0))
-        end
+        local w, h = scrollFrame:GetSize()
+        -- Not laid out yet, where any row would seem too much and flash the scrollbar
+        if w <= 0 or h <= 0 then return end
+
+        local visible = scrollbar:UpdateVisibility(scrollChild:GetHeight(), h)
+        scrollChild:NCSetWidth(w - (visible and theme.scrollbarWidth - theme.borderSize or 0))
         scrollFrame:UpdateScrollChildRect()
     end
     scrollFrame:HookScript('OnSizeChanged', UpdateScrollbar)
@@ -238,6 +250,9 @@ function InstanceMixin:CreateItemTree(parent, opts)
         row.mark = gui:CreateIconButton(row, MEDIA .. 'plus-sign.png', SMALL_BUTTON - 2)
         row.mark:NCSetPoint('LEFT', row.state, 'RIGHT', 6, 0)
 
+        row.note = row:CreateFontString(nil, 'OVERLAY')
+        gui:ApplyFont(row.note, 'small')
+
         row.eye = gui:CreateIconButton(row, MEDIA .. 'eye.png', SMALL_BUTTON + 2)
         gui:SetTooltip(row.eye, L['View'], L['Toggle the visibility of this display'])
         row.eye:SetScript('OnClick', function() tree.sd.onTogglePreview(row.data.key) end)
@@ -269,7 +284,7 @@ function InstanceMixin:CreateItemTree(parent, opts)
                 return
             end
             -- Shift and ctrl multi select, from a display already selected
-            local anchor = tree.rowKeys[tree.selected] and tree.selected
+            local anchor = not tree.sd.single and tree.rowKeys[tree.selected] and tree.selected
             if anchor and IsShiftKeyDown() then
                 tree:PickRange(anchor, key)
                 return
@@ -350,7 +365,7 @@ function InstanceMixin:CreateItemTree(parent, opts)
         row.icon:SetShown(not drawn)
 
         -- The title sits over the state line or alone in the middle when the row has none
-        local stateLine = data.isGroup or data.badge ~= nil or data.loadState ~= nil
+        local stateLine = data.isGroup or data.badge ~= nil or data.loadState ~= nil or data.note ~= nil
         gui:ApplyFont(row.title, 'normal')
         row.title:SetText(data.text or '')
         row.title:ClearAllPoints()
@@ -405,6 +420,10 @@ function InstanceMixin:CreateItemTree(parent, opts)
             row.mark:SetRestColor(theme[mark.color])
             gui:SetTooltip(row.mark, mark.tipTitle, mark.tipText)
         end
+
+        row.note:SetText(data.note or '')
+        row.note:NCSetPoint('LEFT', row.state, data.loadState and 'RIGHT' or 'LEFT', data.loadState and 6 or 0, 0)
+        row.note:SetTextColor(muted[1], muted[2], muted[3], 1)
 
         row.eye:ClearAllPoints()
         row.eye:SetShown(data.preview ~= nil)
@@ -822,6 +841,12 @@ function InstanceMixin:CreateItemTree(parent, opts)
         })
     end
 
+    local function PaintHeading()
+        local accent = theme.accent
+        Kaji.RefreshBackdrop(heading)
+        heading.label:SetTextColor(accent[1], accent[2], accent[3], 1)
+    end
+
     -- Column contract --
 
     ---@param sd table
@@ -866,6 +891,11 @@ function InstanceMixin:CreateItemTree(parent, opts)
             button:Show()
         end
         searchBox:NCSetPoint('TOPRIGHT', panel, 'TOPRIGHT', theme.barInset - #actions * step, 0)
+        searchBox:SetShown(sd.heading == nil)
+        heading:SetShown(sd.heading ~= nil)
+        heading:NCSetPoint('TOPRIGHT', panel, 'TOPRIGHT', -#actions * step, 0)
+        heading.label:SetText(sd.heading or '')
+        PaintHeading()
 
         -- The search restyles itself, the panel follows the theme on every page showing the column
         RestylePanel()
@@ -1009,6 +1039,7 @@ function InstanceMixin:CreateItemTree(parent, opts)
 
     gui.RegisterCallback(tree, 'ThemeChanged', function()
         RestylePanel()
+        PaintHeading()
         -- Drawn again from the last content, so every row takes the new colors
         tree:Render(true)
     end)

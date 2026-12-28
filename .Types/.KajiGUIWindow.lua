@@ -80,6 +80,9 @@
 ---@field fixed? boolean a child with no reorder column, the ungroup arrow only shows with sd.onUngroup
 ---@field badge? { texture: string|number, tipTitle?: string, tipText?: string } where a group's fold button sits
 ---@field mark? KajiGUIItemTreeMark right of the state dot
+---@field note? string a short text right of the state dot or in its place, for a row without a mark
+---@field draw? fun(canvas: Frame, size: number): boolean? draws the picture itself, true shows it over the icon
+---@field tooltip? fun(tooltip: GameTooltip)
 
 ---@class KajiGUIItemTreeMark
 ---@field texture string|number
@@ -113,6 +116,7 @@
 ---@field badge KajiIconButton
 ---@field state KajiIconButton
 ---@field mark KajiIconButton
+---@field note FontString
 ---@field eye KajiIconButton
 
 ---@class KajiGUITreeSection : Frame, BackdropTemplate
@@ -193,6 +197,7 @@
 -- Search --
 
 ---@class KajiGUISearchBoxOptions
+---@field placeholder? string Search... by default
 ---@field onChanged? fun(text: string) as the user types
 ---@field onEnter? fun(text: string) after Enter takes the focus away
 ---@field onEscape? fun() after Escape clears it
@@ -252,6 +257,12 @@
 
 -- Window --
 
+---@class KajiGUIColumnSlide
+---@field folds table<string, KajiFold>
+---@field openWidth number the column's
+---@field restingWidth number the window's once it's done
+---@field onStep fun(shown: number, done: boolean)
+
 ---@class KajiGUIWindowMixin
 ---@field gui KajiGUIInstance
 ---@field frame Frame & BackdropTemplate
@@ -262,9 +273,14 @@
 ---@field contentContainer Frame
 ---@field _state? table
 ---@field _defW number
+---@field _minW number
+---@field _minH number
 ---@field _defH number
+---@field _columnWidth number
+---@field _columnSlide? KajiGUIColumnSlide a column opening or closing
 ---@field sidebar? table
 ---@field _defaultPage? string
+---@field _staysInCombat? boolean
 ---@field _taken? boolean a page taking the window shows
 ---@field _returnView? KajiGUIPageView
 ---@field _windowPageButton? KajiHeaderButton
@@ -273,6 +289,7 @@
 ---@field icon string
 ---@field glow? string
 ---@field size? number
+---@field minSize? number the smallest a slim header draws it
 ---@field width? number the drawn shape's
 ---@field xOffset? number centers off-center art
 ---@field yOffset? number
@@ -303,18 +320,21 @@
 ---@field layers table[] { texture, size, anchor, color, alpha, glow? } each
 ---@field title string the start of the addon's name, centered over the version
 ---@field titleAccent string the rest of it, in the accent
----@field version string
+---@field version? string
+---@field oneLine? boolean the version beside the name, for a slim header
 
 ---@class KajiGUIWindowOptions
 ---@field name? string global frame name
 ---@field size? number[] { width, height }
 ---@field minSize? number[] { minWidth, minHeight }
 ---@field resizable? boolean false keeps the window at its size, with no handle
+---@field headerInset? number moves the header buttons in from the right edge
 ---@field logo? KajiGUIWindowLogo
 ---@field state? table { load: fun(): table?, save: fun(data: table) } addon-owned persistence
 ---@field defaultPage? string page id shown on first open
 ---@field onShow? fun()
 ---@field onClose? fun()
 ---@field onCombatDefer? fun() called when Show is blocked by combat
+---@field staysInCombat? boolean opens and stays open in combat, needs a name
 
 ---@class KajiGUIWindow : KajiGUIWindowMixin
