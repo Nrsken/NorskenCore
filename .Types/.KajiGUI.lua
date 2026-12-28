@@ -60,6 +60,8 @@
 ---@field onClick? fun()
 ---@field submenu? KajiGUIContextMenuEntry[] opens beside the entry on hover, its onClick is ignored
 ---@field disabled? boolean
+---@field selected? boolean the current choice, in the accent
+---@field note? string|number a muted text at the right end, not on one with a submenu
 ---@field divider? boolean a line in place of an entry
 
 -- Flyout --

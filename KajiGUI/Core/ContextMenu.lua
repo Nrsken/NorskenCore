@@ -16,6 +16,7 @@ addon.GUI:ShowContextMenu({
     { text = L['Rename'], onClick = function() Rename(key) end },
     { text = L['Copy'], submenu = { { text = L['Everything'], onClick = function() Copy(key) end } } },
     { divider = true },
+    { text = L['All'], selected = true, note = 12 }, -- The current choice and a muted text at the right end
 })
 ]]
 
@@ -57,8 +58,13 @@ local function NewPanel(gui, parent)
         local l, h = Kaji.RowSelectionProgress(item.button)
         local ac = theme.accent
         local r, g, b = gui:HoverColor(theme.textSecondary, h)
+        if item.selected then
+            l = 1
+        end
         r, g, b = r + (ac[1] - r) * l, g + (ac[2] - g) * l, b + (ac[3] - b) * l
         local alpha = item.disabled and theme.disabledAlpha or 1
+        local muted = theme.textMuted
+        item.note:SetTextColor(muted[1], muted[2], muted[3], alpha)
         item.text:SetTextColor(r, g, b, alpha)
         item.arrow:SetVertexColor(r, g, b, alpha)
     end
@@ -104,6 +110,9 @@ local function NewPanel(gui, parent)
             item.button = gui:CreatePopupRow(frame, function() PaintLabel(item) end)
             item.button:SetFrameLevel(frame:GetFrameLevel() + 1)
             item.text = item.button.text
+
+            item.note = item.button:CreateFontString(nil, 'OVERLAY')
+            item.note:NCSetPoint('RIGHT', item.button, 'RIGHT', -theme.popupTextInset, 0)
 
             item.arrow = item.button:CreateTexture(nil, 'ARTWORK')
             item.arrow:NCSetSize(ARROW_SIZE, ARROW_SIZE)
@@ -154,15 +163,23 @@ local function NewPanel(gui, parent)
             else
                 gui:ApplyFont(item.text, 'normal')
                 item.text:SetText(entry.text or '')
+                gui:ApplyFont(item.note, 'normal')
+                item.note:SetText(entry.note or '')
                 item.button:SetEnabled(not entry.disabled)
 
                 -- Restyle repaints the label below and SetTextColor's alpha overrides SetAlpha on a
                 -- FontString, so the dim has to ride the color rather than sit beside it
                 item.disabled = entry.disabled == true
+                item.selected = entry.selected == true
                 item.submenu = entry.submenu
                 item.arrow:SetShown(entry.submenu ~= nil)
                 local inset = theme.popupTextInset
-                local rightInset = inset + (entry.submenu and ARROW_SIZE + inset or 0)
+                local rightInset = inset
+                if entry.submenu then
+                    rightInset = rightInset + ARROW_SIZE + inset
+                elseif entry.note then
+                    rightInset = rightInset + item.note:GetStringWidth() + inset
+                end
                 item.text:NCSetPoint('RIGHT', item.button, 'RIGHT', -rightInset, 0)
 
                 local onClick = entry.onClick
@@ -171,9 +188,13 @@ local function NewPanel(gui, parent)
                         panel:OpenChild(item)
                         return
                     end
-                    gui:CloseContextMenu()
+                    -- While the clicked button still shows, a ReloadUI after it hid was blocked
                     if onClick then
                         Core:SafeCall(onClick)
+                    end
+                    -- A menu onClick opened isn't armed yet and stays
+                    if gui._contextMenu.armed then
+                        gui:CloseContextMenu()
                     end
                 end)
 
@@ -181,7 +202,8 @@ local function NewPanel(gui, parent)
                 item.button:NCSetPoint('TOPLEFT', frame, 'TOPLEFT', 1, -y)
                 item.button:NCSetPoint('TOPRIGHT', frame, 'TOPRIGHT', -1, -y)
 
-                width = max(width, item.text:GetStringWidth() + inset + rightInset)
+                -- Unbounded, as the row's last width may cut the text short
+                width = max(width, item.text:GetUnboundedStringWidth() + inset + rightInset)
                 y = y + theme.popupRowHeight
             end
         end
