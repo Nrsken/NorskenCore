@@ -51,7 +51,7 @@
 ---@field _GAP number
 ---@field _BUTTON_HEIGHT number
 ---@field _ARROWS NorskenCore.AnchorArrow[]
----@field _NewStrip fun(gui: table, detach?: boolean): NorskenCore.AnchorsWindow
+---@field _NewStrip fun(gui: table, detach?: boolean, parent?: Frame): NorskenCore.AnchorsWindow
 ---@field _MovedSinceOpen fun(key: string): boolean
 ---@field _RevertKey fun(key: string)
 ---@field _HidePanel fun()
@@ -91,6 +91,9 @@
 ---@field locked (string|boolean)?
 ---@field fixedX string?
 ---@field groups table<string, boolean>?
+
+---@class NorskenCore.KeysCard : NorskenCore.AnchorsWindow
+---@field keys KajiGUIKeyList
 
 ---@class NorskenCore.AnchorsWindow : Frame
 ---@field fader fun(alpha: number)

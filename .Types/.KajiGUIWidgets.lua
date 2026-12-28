@@ -536,6 +536,32 @@
 ---@field max number
 ---@field step number
 
+-- KeyList --
+
+---@class KajiGUIKeyListMixin : Frame
+---@field gui KajiGUIInstance
+---@field rows KajiGUIKeyListRow[]
+---@field labels FontString[] kept between uses, one per row
+---@field _onLayout? fun(width: number, height: number)
+
+---@class KajiGUIKeyList : KajiGUIKeyListMixin
+
+---@class KajiGUIKeyListRow
+---@field label FontString
+---@field keycaps KajiGUIButton[] none on a caption
+---@field keysWidth number
+---@field isCaption? boolean
+---@field when? fun(): boolean
+
+---@class KajiGUIKeyListEntry
+---@field keys (string|number)[] what the keycaps read, a number is an arrow turned that many degrees
+---@field text string
+---@field when? fun(): boolean dimmed while it returns false
+
+---@class KajiGUIKeyListConfig : KajiGUIWidgetConfig
+---@field rows (string|KajiGUIKeyListEntry)[] a string is a caption over the rows after it
+---@field onLayout? fun(width: number, height: number) with its size, each time it's laid out
+
 -- SlimCheckbox --
 
 ---@class KajiGUISlimCheckboxMixin : Frame

@@ -4,6 +4,7 @@ local Core = select(2, ...)
 local Kaji = Core.Kaji
 ---@class KajiGUIInstanceMixin
 local InstanceMixin = Kaji.InstanceMixin
+local CenterOffset = Core.Pixel.CenterOffset
 local Animations = Core.Animations
 local L = Core.L
 
@@ -29,7 +30,7 @@ row:Button(L['Apply'], {
     accentColor = theme.accent,
     selected = false,
     selectionStyle = 'fill', -- 'fill', 'text' or 'both'
-    bare = false, -- No fill or edge, the image alone
+    bare = false, -- No fill or edge, the image and label alone
     neutral = false, -- The label rests plain and takes the accent on hover, for Cancel
     fontSize = 'normal', -- 'small', 'normal', 'medium', 'large' or a number
 })
@@ -45,6 +46,7 @@ local type = type
 
 local WIDGET_TYPE = 'Button'
 local ICON_TEXT_GAP = 6
+local FIT_INSET = 8
 
 ---@class KajiGUIButtonMixin
 local ButtonMixin = {}
@@ -230,19 +232,34 @@ function ButtonMixin:LayoutContent()
     if not secret and width <= 0 then return end
 
     self.icon:ClearAllPoints()
+    self.text:ClearAllPoints()
 
     -- Anchors nudges use this button and secrets can taint it, so a secret width
     -- centers the icon instead of measuring from the left
     if secret then
         self.icon:NCSetPoint('CENTER', self, 'CENTER', (self._iconSize - self._iconSpan) / 2, self._iconYOffset)
+        if hasText then
+            self.text:NCSetPoint('LEFT', self.icon, 'RIGHT', ICON_TEXT_GAP, 0)
+        end
     else
-        self.icon:NCSetPoint('LEFT', self, 'LEFT', (width - self._iconSpan) / 2, self._iconYOffset)
+        -- From the corner, as centered on an odd leftover pixel it would sit on half of one
+        local left = CenterOffset(width, self._iconSpan)
+        local top = CenterOffset(self:GetHeight(), self._iconSize)
+        self.icon:NCSetPoint('TOPLEFT', self, 'TOPLEFT', left, self._iconYOffset - top)
+        if hasText then
+            self.text:NCSetPoint('LEFT', self, 'LEFT', left + self._iconSize + ICON_TEXT_GAP, self._iconYOffset)
+        end
     end
+end
 
-    self.text:ClearAllPoints()
-    if hasText then
-        self.text:NCSetPoint('LEFT', self.icon, 'RIGHT', ICON_TEXT_GAP, 0)
+---As wide as its label and icon ask for, for one outside a row
+function ButtonMixin:FitToLabel()
+    local width = self.text:GetStringWidth() + FIT_INSET * 2
+    if self._hasIcon then
+        width = width + self._iconSize + ICON_TEXT_GAP
     end
+    self:NCSetWidth(width)
+    self:LayoutContent()
 end
 
 -- Colors --
@@ -334,11 +351,7 @@ function ButtonMixin:OnAcquire(parent, buttonText, config)
             self.icon:SetTexture(image)
         end
 
-        -- Rotation blurs on the pixel grid unless snapping is released first
-        local rotation = config.imageRotation or 0
-        self.icon:SetTexelSnappingBias(rotation ~= 0 and 0 or 1)
-        self.icon:SetSnapToPixelGrid(rotation == 0)
-        self.icon:SetRotation(rotation)
+        self.icon:SetRotation(config.imageRotation or 0)
     end
 
     self.text:SetText(text)
@@ -394,10 +407,12 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
     -- BackdropTemplate draws on BORDER, so the border survives an opaque fill
     local bgImage = button:CreateTexture(nil, 'BACKGROUND', nil, 1)
     bgImage:SetAllPoints(button)
+    bgImage:NCDisablePixelSnap()
     bgImage:Hide()
     button.bgImage = bgImage
 
     local icon = button:CreateTexture(nil, 'ARTWORK')
+    icon:NCDisablePixelSnap()
     icon:Hide()
     button.icon = icon
 
@@ -430,7 +445,10 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
     button:SetScript('OnEnter', function(self)
         if self._bare then
             local accent = self._accentColor
+            -- A label resting in the accent lights up instead
+            local lit = self._neutral and accent or self.gui.theme.textPrimary
             self.icon:SetVertexColor(accent[1], accent[2], accent[3], 1)
+            self.text:SetTextColor(lit[1], lit[2], lit[3], 1)
             Kaji.ShowTooltip(self)
             return
         end
@@ -444,6 +462,7 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
         if self._bare then
             local color = self._imageColor or { 1, 1, 1, 1 }
             self.icon:SetVertexColor(color[1], color[2], color[3], color[4] or 1)
+            self:ApplyLabelColor()
             Kaji.HideTooltip()
             return
         end

@@ -17,13 +17,12 @@ The session panel and its keys card, and what the popup shares with it
 ]]
 
 local CreateFrame = CreateFrame
+local tAppendAll = tAppendAll
 local UIParent = UIParent
-local ceil = math.ceil
 local ipairs = ipairs
 local rawget = rawget
 local rawset = rawset
 local max = math.max
-local rad = math.rad
 local pairs = pairs
 local type = type
 
@@ -41,7 +40,6 @@ local PANEL_LEVEL = 110
 local STRIP_LEVEL = 120
 local GRIP_DOT = 3
 local GRIP_COLUMNS, GRIP_ROWS, GRIP_ALPHA = 2, 4, 0.7
-local KEY_HEIGHT, KEY_PAD, KEY_GAP = 16, 4, 2
 
 -- The keys card closes with the session
 local helpOpen = false
@@ -71,19 +69,21 @@ local ARROWS = {
     { rotation = 90,  dx = 1,  dy = 0,  name = 'Nudge Right', pair = 'row',    point = 'RIGHT' },
 }
 
--- The keys card, a string heads a section and a number in keys is one of ARROWS
-local KEY_ROWS = {
-    'Selected Box',
-    { keys = { 1, 2, 3, 4 },    text = 'Nudge one pixel' },
-    { keys = { 'Ctrl' },        text = 'With the arrows, ten pixels' },
-    { keys = { 'Alt' },         text = 'With the arrows, one grid cell' },
-    { keys = { 'Wheel' },       text = 'Nudge up and down, Shift sideways' },
-    { keys = { 'RMB' },         text = 'Open its settings' },
-    { keys = { 'Ctrl', 'RMB' }, text = 'Reset it to default' },
-    'Anywhere',
-    { keys = { 'Shift' }, text = 'Hold to fade the boxes' },
-    { keys = { 'Esc' },   text = 'Leave anchors' },
-}
+---What nudges a selected box, for a list of keys
+---@param when? fun(): boolean dims the arrows while false
+---@return KajiGUIKeyListEntry[]
+function Anchors:NudgeKeys(when)
+    local arrows = {}
+    for index, arrow in ipairs(ARROWS) do
+        arrows[index] = arrow.rotation
+    end
+    return {
+        { keys = arrows, text = L['Nudge one pixel'], when = when },
+        { keys = { L['Ctrl'] }, text = L['With the arrows, ten pixels'], when = when },
+        { keys = { L['Alt'] }, text = L['With the arrows, one grid cell'], when = when },
+        { keys = { L['Wheel'] }, text = L['Nudge up and down, Shift sideways'] },
+    }
+end
 
 ---@param key string
 ---@return table? target where its position lives
@@ -159,10 +159,11 @@ end
 -- A frame in the dialogs' look, their border, glow and shadow
 ---@param gui KajiGUIInstance
 ---@param detach boolean? hanging off a box, it lets go once faded out
+---@param parent Frame? UIParent without one
 ---@return NorskenCore.AnchorsWindow
-local function NewStrip(gui, detach)
+local function NewStrip(gui, detach, parent)
     ---@type NorskenCore.AnchorsWindow
-    local frame = CreateFrame('Frame', nil, UIParent, 'BackdropTemplate')
+    local frame = CreateFrame('Frame', nil, parent or UIParent, 'BackdropTemplate')
     frame:SetFrameStrata('FULLSCREEN_DIALOG')
     frame:SetFrameLevel(STRIP_LEVEL)
     frame:EnableMouse(true)
@@ -181,6 +182,27 @@ local function NewStrip(gui, detach)
     end)
     frame.fader = CreateFader(frame, nil, detach and frame.ClearAllPoints or nil)
     return frame
+end
+
+---A help button's card of keys, hidden until its fader shows it and placed by its caller
+---@param gui KajiGUIInstance
+---@param rows (string|KajiGUIKeyListEntry)[]
+---@param parent Frame? UIParent without one
+---@return NorskenCore.KeysCard
+function Anchors:CreateKeysCard(gui, rows, parent)
+    local inset = gui.theme.paddingMedium
+    ---@type NorskenCore.KeysCard
+    local card = NewStrip(gui, false, parent)
+    card:SetFrameLevel(PANEL_LEVEL)
+    local keys = gui:CreateKeyList(card, nil, {
+        rows = rows,
+        onLayout = function(width, height)
+            card:NCSetSize(width + inset * 2, height + inset * 2)
+        end,
+    })
+    keys:NCSetPoint('TOPLEFT', card, 'TOPLEFT', inset, -inset)
+    card.keys = keys
+    return card
 end
 
 ---The session's settings as a ribbon of groups, each named by a caption under it
@@ -358,74 +380,17 @@ function Anchors:CreatePanel()
         end
     end
 
-    -- The keys card, rows of keycaps right-aligned against what they do
-    local help = NewStrip(gui)
-    help:SetFrameLevel(PANEL_LEVEL)
-    panel.help = help
-    local rows, labels = {}, {}
-    local keyColumn, textWidth = 0, 0
-    for index, row in ipairs(KEY_ROWS) do
-        if type(row) == 'string' then
-            local caption = help:CreateFontString(nil, 'OVERLAY')
-            gui:ApplyFont(caption, 'small')
-            caption:SetText(L[row]:upper())
-            captions[#captions + 1] = caption
-            rows[index] = { caption = caption }
-        else
-            local keys, width = {}, 0
-            for _, key in ipairs(row.keys) do
-                local arrow = ARROWS[key]
-                local keycap = gui:CreateButton(help, arrow and '' or L[key]:upper(), {
-                    width = KEY_HEIGHT,
-                    height = KEY_HEIGHT,
-                    fontSize = 'small',
-                    bgColor = theme.bgDark,
-                    -- Latched only for its accent label
-                    selected = true,
-                    selectionStyle = 'text',
-                    image = arrow and ARROW_TEXTURE or nil,
-                    imageSize = KEY_HEIGHT - 6,
-                    imageRotation = arrow and rad(arrow.rotation) or nil,
-                    imageColor = theme.accent,
-                })
-                -- A keycap, not a control, so it never takes the mouse
-                keycap:EnableMouse(false)
-                if not arrow then
-                    keycap:NCSetWidth(max(KEY_HEIGHT, ToPixelGrid(keycap.text:GetStringWidth()) + KEY_PAD * 2))
-                end
-                keys[#keys + 1] = keycap
-                width = width + keycap:GetWidth() + KEY_GAP
-            end
-            local label = help:CreateFontString(nil, 'OVERLAY')
-            gui:ApplyFont(label, 'normal')
-            label:SetText(L[row.text])
-            labels[#labels + 1] = label
-            rows[index] = { keys = keys, width = width - KEY_GAP, label = label }
-            keyColumn = max(keyColumn, width - KEY_GAP)
-            textWidth = max(textWidth, label:GetStringWidth())
-        end
-    end
-
-    local y = inset
-    for index, row in ipairs(rows) do
-        if row.caption then
-            if index > 1 then
-                y = y + GAP
-            end
-            row.caption:NCSetPoint('TOPLEFT', help, 'TOPLEFT', inset, -y)
-            y = y + captionHeight + GAP
-        else
-            local keyX = inset + keyColumn - row.width
-            for _, keycap in ipairs(row.keys) do
-                keycap:NCSetPoint('TOPLEFT', help, 'TOPLEFT', keyX, -y)
-                keyX = keyX + keycap:GetWidth() + KEY_GAP
-            end
-            local labelY = y + ToPixelGrid((KEY_HEIGHT - row.label:GetStringHeight()) / 2)
-            row.label:NCSetPoint('TOPLEFT', help, 'TOPLEFT', inset + keyColumn + GAP, -labelY)
-            y = y + KEY_HEIGHT + GAP
-        end
-    end
-    help:NCSetSize(inset + keyColumn + GAP + ceil(textWidth / mult) * mult + inset, y - GAP + inset)
+    -- The keys card
+    local rows = { L['Selected Box'] }
+    tAppendAll(rows, Anchors:NudgeKeys())
+    tAppendAll(rows, {
+        { keys = { L['RMB'] }, text = L['Open its settings'] },
+        { keys = { L['Ctrl'], L['RMB'] }, text = L['Reset it to default'] },
+        L['Anywhere'],
+        { keys = { L['Shift'] }, text = L['Hold to fade the boxes'] },
+        { keys = { L['Esc'] }, text = L['Leave anchors'] },
+    })
+    panel.help = Anchors:CreateKeysCard(gui, rows)
 
     -- Raised by the room it keeps for a label, measured once placed
     panel.show:NCSetPoint('TOPLEFT', show, 'TOPLEFT', 0, 0)
@@ -441,15 +406,12 @@ function Anchors:CreatePanel()
     panel.show:NCSetPoint('TOPLEFT', show, 'TOPLEFT', 0, room)
 
     local function Paint()
-        local muted, line, text, accent = theme.textMuted, theme.widgetBorder, theme.textSecondary, theme.accent
+        local muted, line, accent = theme.textMuted, theme.widgetBorder, theme.accent
         for _, caption in ipairs(captions) do
             caption:SetTextColor(muted[1], muted[2], muted[3], 1)
         end
         for _, divider in ipairs(dividers) do
             divider:SetColorTexture(line[1], line[2], line[3], 1)
-        end
-        for _, label in ipairs(labels) do
-            label:SetTextColor(text[1], text[2], text[3], 1)
         end
         for _, dot in ipairs(dots) do
             dot:SetColorTexture(accent[1], accent[2], accent[3], GRIP_ALPHA)

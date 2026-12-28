@@ -57,6 +57,7 @@
     <Script file="Widgets\Text.lua" />
     <Script file="Widgets\ListRow.lua" />
     <Script file="Widgets\SettingRow.lua" />
+    <Script file="Widgets\KeyList.lua" />
     <Script file="Widgets\SortableStack.lua" />
     <Script file="Widgets\Icon.lua" />
     <Script file="Widgets\TalentTree.lua" />
