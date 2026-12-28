@@ -458,6 +458,7 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
     dropdownList:NCSetHeight(1)
     restylePopup()
     dropdownList:SetFrameStrata('FULLSCREEN_DIALOG')
+    -- Always on, as it also cuts off the list's shadow, which would fall over the field's glow
     dropdownList:SetClipsChildren(true)
     dropdownList:Hide()
 
@@ -505,17 +506,30 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
 
     -- Hover level even when open, as full strength over the open list was too much
     local fieldGlow = gui:CreateFrameGlow(dropdownButton, gui.theme.glowReach, row)
+    local listShown = false -- Until it has slid shut, _isOpen ends as that starts
+    local fieldLit = false
     local function PaintFieldGlow()
-        local lit = dropdownButton:IsEnabled() and (row._isOpen or row._hovered)
+        local lit = dropdownButton:IsEnabled() and (listShown or row._hovered == true)
         gui:SetFrameGlow(fieldGlow, lit and Kaji.GLOW_HOVER or 0, accent)
+        -- Only on a change, as each call starts the fade again
+        if lit ~= fieldLit then
+            fieldLit = lit
+            SetBorderHover(lit)
+        end
     end
     row._paintGlow = PaintFieldGlow
+
+    -- Without the fade, which stops halfway on a hidden field
+    local function SettleBorder()
+        local edge = fieldLit and accent or theme.widgetBorder
+        SetBorderHoverSync(edge[1], edge[2], edge[3], edge[4] or 1)
+        dropdownButton:SetBackdropBorderColor(edge[1], edge[2], edge[3], edge[4] or 1)
+    end
 
     local function CloseDropdown(instant)
         if scrollHold then return end
         if not row._isOpen then return end
         row._isOpen = false
-        PaintFieldGlow()
 
         if instant then
             dropdownList:NCSetHeight(1)
@@ -579,9 +593,6 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
         local smooth = Smooth(progress)
         local newHeight = startHeight + (targetHeight - startHeight) * smooth
         dropdownList:NCSetHeight(newHeight)
-        if row._isOpen and newHeight < targetHeight then
-            dropdownList:SetClipsChildren(false)
-        end
     end)
 
     -- The callback waits for this, as run at once it could rebuild the dropdown mid-close
@@ -599,8 +610,6 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
                 Kaji.ClearMixed(row)
                 Core:SafeCall(row._callback, value)
             end
-        else
-            dropdownList:SetClipsChildren(true)
         end
     end)
 
@@ -895,7 +904,7 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
         dropdownList:NCSetHeight(targetHeight)
         dropdownList:Show()
         dropdownList:NCSetHeight(startHeight)
-        row._isOpen = true
+        row._isOpen, listShown = true, true
         PaintFieldGlow()
 
         if gui._activeDropdown and gui._activeDropdown ~= dropdownButton then
@@ -928,7 +937,6 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
     dropdownButton:SetScript('OnEnter', function()
         row._hovered = true
         PaintFieldGlow()
-        SetBorderHover(true)
         if not row._isOpen then
             Kaji.ShowTooltip(row)
         end
@@ -936,7 +944,6 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
     dropdownButton:SetScript('OnLeave', function()
         row._hovered = false
         PaintFieldGlow()
-        SetBorderHover(false)
         Kaji.HideTooltip()
     end)
 
@@ -963,8 +970,11 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
     end
 
     dropdownList:SetScript('OnHide', function()
-        row._isOpen = false
+        row._isOpen, listShown = false, false
         PaintFieldGlow()
+        if not dropdownButton:IsVisible() then
+            SettleBorder()
+        end
         -- Focus first, so the cleared box shows its placeholder
         searchBox.editBox:ClearFocus()
         searchBox:Clear()
@@ -976,6 +986,9 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
 
     dropdownButton:SetScript('OnHide', function()
         CloseDropdown(true)
+        row._hovered = false
+        PaintFieldGlow()
+        SettleBorder()
         if gui._activeDropdown == dropdownButton then
             gui._activeDropdown = nil
         end
@@ -996,7 +1009,6 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
         local bgSource = row._bgSource or active.bgMedium
         bg[1], bg[2], bg[3] = bgSource[1], bgSource[2], bgSource[3]
 
-        local edge = active.widgetBorder
         Kaji.RefreshBackdrop(dropdownButton)
         restylePopup(bg)
         PaintFieldGlow()
@@ -1007,7 +1019,7 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
         end
 
         arrow:SetVertexColor(active.textSecondary[1], active.textSecondary[2], active.textSecondary[3], 1)
-        SetBorderHoverSync(edge[1], edge[2], edge[3], edge[4] or 1)
+        SettleBorder()
 
         -- Repaint the selection so its own option color (or the accent default) follows
         if row._currentValue ~= nil then
