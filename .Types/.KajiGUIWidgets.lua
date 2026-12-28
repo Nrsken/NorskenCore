@@ -529,6 +529,7 @@
 ---@field slider? KajiGUISettingRange a slider in place of the switch
 ---@field options? table a dropdown in place of the switch, as Dropdown's options
 ---@field media? "font"|"statusbar"|"spark"|"sound"|"border"|"background" a searchable dropdown of LSM media
+---@field link? KajiGUILink an arrow after the label, opening where the rest of it is set
 ---@field callback? fun(value: any, revert?: fun(shouldRevert: boolean))
 
 ---@class KajiGUISettingRange

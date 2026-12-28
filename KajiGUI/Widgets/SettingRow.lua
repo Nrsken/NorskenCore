@@ -21,6 +21,7 @@ card:Row(40, 0):Divider():SettingRow(L['Chat Messages'], {
     slider = { min = 1, max = 10, step = 1 }, -- In place of the switch, for a number
     options = { { value = 'All', text = L['All'] } }, -- Or a dropdown's, for a pick
     media = 'sound', -- Or a searchable dropdown of LSM media
+    link = { onClick = OpenFonts, tooltip = L['Open Fonts'] },
     callback = function(checked)
         db.ChatMessages = checked
     end,
@@ -44,7 +45,16 @@ function SettingRowMixin:OnLayout(width)
     local controlWidth = self.checkbox and SWITCH_WIDTH or width * FIELD_SHARE
     self.control:NCSetWidth(controlWidth)
     -- Up to the control, so a long label is cut off instead of running under it
-    self.label:NCSetWidth(width - controlWidth - self.gui.theme.paddingSmall * 3)
+    local labelWidth = width - controlWidth - self.gui.theme.paddingSmall * 3
+    if self._link then
+        labelWidth = labelWidth - Kaji.LINK_WIDTH
+        -- Sized to its text when that fits, as the link follows the label's right edge
+        if self.label:GetUnboundedStringWidth() <= labelWidth then
+            self.label:SetWidth(0)
+            return
+        end
+    end
+    self.label:NCSetWidth(labelWidth)
 end
 
 -- State --
@@ -114,6 +124,7 @@ function SettingRowMixin:OnAcquire(parent, labelText, config)
         self.gui:SetTooltip(self.control, labelText, tooltip)
     end
 
+    self.gui:SetLink(self, self.label, config.link)
     self:SetEnabled(true)
     self:UpdateColors()
     self:Show()
@@ -130,7 +141,7 @@ Kaji:RegisterWidgetType(WIDGET_TYPE, function(gui)
     ---@type KajiGUISettingRow
     local row = Mixin(CreateFrame('Button', nil, gui._poolHost), SettingRowMixin)
     row.gui = gui
-    gui:CreateRowSelection(row)
+    gui:CreateRowSelection(row, nil, 'center')
 
     local label = row:CreateFontString(nil, 'OVERLAY')
     label:NCSetPoint('LEFT', row, 'LEFT', gui.theme.paddingSmall, 0)

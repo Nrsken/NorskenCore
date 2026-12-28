@@ -24,7 +24,6 @@ local Mixin = Mixin
 local pairs = pairs
 
 local ROW_TYPE = 'Row'
-local STRIPE_ALPHA = 0.05
 
 ---@class KajiGUIRowMixin
 local RowMixin = {}
@@ -185,8 +184,7 @@ function RowMixin:SetStripe(shown)
     end
     if not self._stripe then return end
 
-    -- A white wash, as the background shades sit too close together to read
-    self._stripe:SetColorTexture(1, 1, 1, STRIPE_ALPHA)
+    self._stripe:SetColorTexture(1, 1, 1, Kaji.STRIPE_ALPHA)
     self._stripe:SetShown(shown)
 end
 

@@ -258,6 +258,7 @@ function FluentCard:SettingRows(db, settings, onChange)
             slider = setting.slider,
             options = setting.options,
             media = setting.media,
+            link = setting.link,
             conditions = setting.conditions,
             callback = function(value)
                 db[setting.key] = value

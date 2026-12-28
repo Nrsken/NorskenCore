@@ -73,7 +73,6 @@ local SPINE_X = ICON_SIZE / 2 -- Through the middle of the top-level icons
 local CHILD_INDENT = 28 -- How far a shared group's rows step in
 local STEP_SIZE = 12
 local STEP_BUTTON = STEP_SIZE + 8
-local STRIPE_ALPHA = 0.05 -- The wash a striped card row uses
 local STRIPE_BLEED = 4 -- Past the rows into the card's padding
 local DROP_LINE = 2
 -- The share of a row, top and bottom, that drops before or after rather than into
@@ -138,7 +137,7 @@ function StackMixin:PaintRow(row)
     local name = selected and theme.accent or (item.locked and theme.textMuted or theme.textPrimary)
     row.nameColor(hovered and theme.accent or name)
     row.description:SetTextColor(theme.textMuted[1], theme.textMuted[2], theme.textMuted[3], 1)
-    row.stripe:SetColorTexture(1, 1, 1, STRIPE_ALPHA)
+    row.stripe:SetColorTexture(1, 1, 1, Kaji.STRIPE_ALPHA)
 
     for _, step in ipairs(row.steps) do
         step:SetHovered(settled and step.hovered == true)

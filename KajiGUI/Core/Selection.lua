@@ -24,17 +24,52 @@ local SELECT_HOVER = 0.2 -- How strongly hover previews the selection, in white
 local SELECT_FADE = 0.15
 local SELECT_EDGE_ALPHA = 0.6 -- The lines above and below a row's tint
 
+-- Brightest in the middle, as two halves since a gradient only takes two colors
+---@param row Frame
+---@param alpha number
+---@param side? "TOP"|"BOTTOM" a line along that edge, else the whole row
+---@param height? number the line's
+---@return table wash
+local function CreateWash(row, alpha, side, height)
+    local wash = { alpha = alpha }
+    for _, half in ipairs({ 'LEFT', 'RIGHT' }) do
+        local texture = row:CreateTexture(nil, 'BACKGROUND', nil, side and 2 or 1)
+        texture:SetTexture(WHITE)
+        local other = half == 'LEFT' and 'RIGHT' or 'LEFT'
+        texture:NCSetPoint((side or 'TOP') .. half, row, (side or 'TOP') .. half, 0, 0)
+        texture:NCSetPoint((side or 'BOTTOM') .. other, row, side or 'BOTTOM', 0, 0)
+        if height then
+            texture:NCSetHeight(height)
+        end
+        texture:NCDisablePixelSnap()
+        wash[half] = texture
+    end
+    return wash
+end
+
 ---A list row's or tab's selection, a 2px bar on its track's edge and a tint fading from it
 ---Dark until gui:SetRowSelection lights it, move row.selection.bar for a narrower stretch
 ---@param row Frame
 ---@param edge? "left"|"bottom" the track's side, left by default
----@param look? boolean|"line"|"none" true or line for only the bar, none for only the progress
+---True or line is only the bar, none only the progress, center for rows never selected
+---@param look? boolean|"line"|"none"|"center"
 function InstanceMixin:CreateRowSelection(row, edge, look)
     local theme = self.theme
     if look == true then
         look = 'line'
     end
     local s = { lit = 0, hover = 0, litTo = 0, hoverTo = 0, lineOnly = look == 'line', none = look == 'none' }
+    if look == 'center' then
+        s.washes = {
+            CreateWash(row, theme.selectionGlowAlpha),
+            CreateWash(row, SELECT_EDGE_ALPHA, 'TOP', theme.borderSize),
+            CreateWash(row, SELECT_EDGE_ALPHA, 'BOTTOM', theme.borderSize),
+        }
+        row.selection = s
+        self:SetRowSelection(row, 0, 0, true)
+        return
+    end
+
     local bottom = edge == 'bottom'
     -- The tint fades away from the bar, VERTICAL runs bottom (first color) to top
     s.orientation = bottom and 'VERTICAL' or 'HORIZONTAL'
@@ -90,6 +125,9 @@ local HOVER_LIGHTEN = 0.6 -- How far a full hover goes toward textPrimary
 ---An accent shape lightens half as far as a label, a small shift on the bright color
 Kaji.ACCENT_HOVER = 0.5
 
+---The white wash on every other row of a long list, as the background shades sit too close
+Kaji.STRIPE_ALPHA = 0.05
+
 ---A color lightened toward textPrimary as it's hovered, for every list, tab and button hover
 ---@param rest number[]
 ---@param hover number 0 at rest, 1 fully hovered
@@ -111,8 +149,14 @@ local function PaintRowSelection(row, theme)
     for _, line in ipairs(s.edges or {}) do
         line:SetShown(tinted)
     end
+    for _, wash in ipairs(s.washes or {}) do
+        wash.LEFT:SetShown(tinted)
+        wash.RIGHT:SetShown(tinted)
+    end
 
     if light <= 0 or s.none then
+        if s.washes then return end
+
         s.bar:Hide()
         s.tint:Hide()
         return
@@ -122,6 +166,15 @@ local function PaintRowSelection(row, theme)
     local a, w = theme.accent, l / light
     local r, g, b = 1 + (a[1] - 1) * w, 1 + (a[2] - 1) * w, 1 + (a[3] - 1) * w
     local clear = CreateColor(r, g, b, 0)
+
+    if s.washes then
+        for _, wash in ipairs(s.washes) do
+            local color = CreateColor(r, g, b, wash.alpha * light)
+            wash.LEFT:SetGradient('HORIZONTAL', clear, color)
+            wash.RIGHT:SetGradient('HORIZONTAL', color, clear)
+        end
+        return
+    end
 
     s.bar:SetVertexColor(r, g, b, light)
     s.tint:SetGradient(s.orientation, CreateColor(r, g, b, theme.selectionGlowAlpha * light), clear)
