@@ -23,6 +23,7 @@ page:PremadeCard('PositionCard', {
     showAnchorFrameType = true,
     showParentToAnchor = true, -- False for a secure frame, which mustn't change parent
     showNameplate = false, -- Offer the target's or focus' nameplate, db needs an AnchorUnit
+    frameNames = names, -- A KajiGUIFrameNames for frames Select Frame can't find by a global name
     showStrata = false,
     disableAnchorFrom = false,
     sliderRange = { -2000, 2000 },
@@ -127,10 +128,23 @@ Kaji.premadeCards.PositionCard = {
                 })
             elseif currentType == 'SELECTFRAME' then
                 local row2 = card:Row(theme.rowHeight)
-                local frameInput = row2:EditBox(L['Frame'], {
+                local names = config.frameNames
+                local function describe(frameName)
+                    return names and names.describe(frameName) or frameName
+                end
+
+                local frameInput
+                frameInput = row2:EditBox(L['Frame'], {
                     width = 0.5,
-                    value = getValue('ParentFrame', ''),
-                    callback = function(val) setValue('ParentFrame', val ~= '' and val or nil) end,
+                    tooltip = names and names.tooltip,
+                    value = describe(getValue('ParentFrame', '')),
+                    callback = function(val)
+                        if names then
+                            val = names.read(val) or getValue('ParentFrame', '')
+                            frameInput:SetValue(describe(val))
+                        end
+                        setValue('ParentFrame', val ~= '' and val or nil)
+                    end,
                 })
 
                 local frameChooser = gui:GetFrameChooser()
@@ -141,12 +155,12 @@ Kaji.premadeCards.PositionCard = {
                     callback = function()
                         frameChooser:Start(function(frameName, isPreview)
                             if frameName then
-                                frameInput:SetValue(frameName)
+                                frameInput:SetValue(describe(frameName))
                                 if not isPreview then
                                     setValue('ParentFrame', frameName)
                                 end
                             end
-                        end, getValue('ParentFrame', ''))
+                        end, getValue('ParentFrame', ''), names and names.find)
                     end,
                 })
 

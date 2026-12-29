@@ -21,6 +21,14 @@ addon.GUI:GetFrameChooser():Start(function(name, isPreview)
         db.ParentFrame = name
     end
 end, db.ParentFrame)
+
+## Frames without a name
+
+A finder looks first, for frames only the caller knows and how it names and labels them
+
+addon.GUI:GetFrameChooser():Start(callback, db.ParentFrame, function()
+    return frame, name, label -- The one under the cursor, nothing for the usual pick
+end)
 ]]
 
 local IsMouseButtonDown = IsMouseButtonDown
@@ -208,9 +216,11 @@ function Chooser:_UpdateBox()
 end
 
 ---@param focus Frame?
-function Chooser:_SetTarget(focus)
-    local target, name
-    if focus and not self:_IsBlocked(focus) then
+---@param name string? what a finder calls it, nil to go by its global name
+---@param label string? what a finder shows for it
+function Chooser:_SetTarget(focus, name, label)
+    local target = name and focus or nil
+    if focus and not name and not self:_IsBlocked(focus) then
         target, name = ResolveNamed(focus)
     end
 
@@ -229,11 +239,11 @@ function Chooser:_SetTarget(focus)
     local top = self:_UpdateBox()
     if not top then return end
 
-    local label = self.plate.text
-    label:SetText(name)
+    local text = self.plate.text
+    text:SetText(label or name)
     -- Muted when the hover resolved to an ancestor rather than the frame under the cursor
-    label:SetTextColor(self.gui:Color(exact and 'accent' or 'textSecondary'))
-    self.plate:NCSetWidth(label:GetStringWidth() + PLATE_PADDING * 2)
+    text:SetTextColor(self.gui:Color(exact and 'accent' or 'textSecondary'))
+    self.plate:NCSetWidth(text:GetStringWidth() + PLATE_PADDING * 2)
 
     self.plate:ClearAllPoints()
     if top + PLATE_HEIGHT + PLATE_GAP > self.host:GetHeight() then
@@ -266,12 +276,16 @@ local function OnUpdate(host)
         return
     end
 
-    local focus = MouseFocus()
+    local focus, name, label
+    if self.find then
+        focus, name, label = self.find()
+    end
+    focus = focus or MouseFocus()
     if focus ~= self.lastFocus then
         self.lastFocus = focus
         -- Re-applying every frame restarts the cast cursor's glow, which reads as a flicker
         SetCursor('CAST_CURSOR')
-        self:_SetTarget(focus)
+        self:_SetTarget(focus, name, label)
         if self.callback then
             self.callback(self.targetName, true)
         end
@@ -285,7 +299,8 @@ end
 ---Enters picking mode
 ---@param callback fun(frameName: string?, isPreview: boolean)
 ---@param initialValue? string restored through the callback when the pick is cancelled
-function Chooser:Start(callback, initialValue)
+---@param find? KajiGUIFrameFinder asked for the frame under the cursor before the usual pick
+function Chooser:Start(callback, initialValue, find)
     if self.active then
         self:Stop(true)
     end
@@ -297,6 +312,7 @@ function Chooser:Start(callback, initialValue)
     self.armed = false
     self.callback = callback
     self.initialValue = initialValue
+    self.find = find
     self.lastFocus = nil
     self.target = nil
     self.targetName = nil
@@ -341,6 +357,7 @@ function Chooser:Stop(cancelled)
 
     self.callback = nil
     self.initialValue = nil
+    self.find = nil
     self.lastFocus = nil
     self.target = nil
     self.targetName = nil

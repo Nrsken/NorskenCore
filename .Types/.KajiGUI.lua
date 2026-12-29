@@ -110,10 +110,20 @@
 
 -- FrameChooser --
 
+---@alias KajiGUIFrameFinder fun(): Frame?, string?, string?
+
+-- How Select Frame deals with frames that have no global name of their own
+---@class KajiGUIFrameNames
+---@field find KajiGUIFrameFinder the frame under the cursor, the name to save and what to show for it
+---@field describe fun(frameName: string): string what the box shows for a saved name
+---@field read fun(text: string): string? the name to save for a typed text, nil keeps the old one
+---@field tooltip string?
+
 ---@class KajiGUIFrameChooser
 ---@field gui KajiGUIInstance
 ---@field active boolean
 ---@field initialValue string?
+---@field find KajiGUIFrameFinder?
 
 -- Theme --
 
