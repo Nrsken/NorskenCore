@@ -201,8 +201,8 @@ end
 
 -- Palette --
 
--- Elements look power colors up by token too, the runes element reads RUNES
-local POWER_TOKENS = {
+-- What the game's power events call each power type
+Core.POWER_TOKENS = {
     [0] = 'MANA',
     [1] = 'RAGE',
     [2] = 'FOCUS',
@@ -231,7 +231,8 @@ function Core:LoadCustomColors()
     for powerType, c in next, db.Power do
         local color = CreateColor(c[1], c[2], c[3])
         palette.power[powerType] = color
-        local token = POWER_TOKENS[powerType]
+        -- Elements look power colors up by token too, the runes element reads RUNES
+        local token = Core.POWER_TOKENS[powerType]
         if token then
             palette.power[token] = color
         end
