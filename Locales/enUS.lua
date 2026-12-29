@@ -465,3 +465,7 @@ L['Space'] = true
 L['Item'] = true
 L['Spell'] = true
 L['File ID %d'] = true
+L['Nameplate'] = true
+L['Unit'] = true
+L['Target Nameplate'] = true
+L['Focus Nameplate'] = true

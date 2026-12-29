@@ -18,10 +18,11 @@ Points and offsets go in db.Position when it has one
 
 page:PremadeCard('PositionCard', {
     title = L['Position'],
-    db = db, -- Reads anchorFrameType, ParentFrame, anchorFrameParent, the points, offsets and Strata
+    db = db, -- Reads the anchor keys, AnchorUnit, the points, offsets and Strata
     onChangeCallback = Apply,
     showAnchorFrameType = true,
     showParentToAnchor = true, -- False for a secure frame, which mustn't change parent
+    showNameplate = false, -- Offer the target's or focus' nameplate, db needs an AnchorUnit
     showStrata = false,
     disableAnchorFrom = false,
     sliderRange = { -2000, 2000 },
@@ -58,7 +59,9 @@ Kaji.premadeCards.PositionCard = {
         local xOffsetKey = dbKeys.xOffset or 'XOffset'
         local yOffsetKey = dbKeys.yOffset or 'YOffset'
         -- These stay on db itself when the points and offsets live in db.Position
-        local rootKeys = { anchorFrameType = true, ParentFrame = true, anchorFrameParent = true, Strata = true }
+        local rootKeys = {
+            anchorFrameType = true, ParentFrame = true, anchorFrameParent = true, AnchorUnit = true, Strata = true,
+        }
 
         local function getValue(key, default)
             local position = db.Position
@@ -101,6 +104,7 @@ Kaji.premadeCards.PositionCard = {
                 SCREEN = L['Screen Center'],
                 UIPARENT = L['Screen (UIParent)'],
                 SELECTFRAME = L['Select Frame'],
+                NAMEPLATE = config.showNameplate and L['Nameplate'] or nil,
             }
 
             card:Row(theme.rowHeight):Dropdown(L['Anchored To'], {
@@ -114,7 +118,14 @@ Kaji.premadeCards.PositionCard = {
                 end,
             })
 
-            if currentType == 'SELECTFRAME' then
+            if currentType == 'NAMEPLATE' then
+                card:Row(theme.rowHeight):Dropdown(L['Unit'], {
+                    width = 1,
+                    options = { target = L['Target'], focus = L['Focus'] },
+                    value = db.AnchorUnit,
+                    callback = function(key) setValue('AnchorUnit', key) end,
+                })
+            elseif currentType == 'SELECTFRAME' then
                 local row2 = card:Row(theme.rowHeight)
                 local frameInput = row2:EditBox(L['Frame'], {
                     width = 0.5,
@@ -159,7 +170,7 @@ Kaji.premadeCards.PositionCard = {
             selfPointWidget:SetEnabled(false)
         end
 
-        local anchorPointLabel = showAnchorFrameType and (currentType == 'SELECTFRAME' and L["To Frame's"] or L["To Screen's"]) or
+        local anchorPointLabel = showAnchorFrameType and ((currentType == 'SELECTFRAME' or currentType == 'NAMEPLATE') and L["To Frame's"] or L["To Screen's"]) or
             L["To Frame's"]
         anchorPointWidget = row3:AnchorPicker(anchorPointLabel, {
             width = 0.5,

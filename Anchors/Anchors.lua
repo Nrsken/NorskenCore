@@ -235,10 +235,12 @@ local function GetEntryFrame(entry)
     return entry.frame or entry.frameName and _G[entry.frameName]
 end
 
--- Its anchor count, nil while it's hung off secret geometry and reads secret
+-- Its anchor count, nil off secret geometry or on a nameplate, where anchors can't be read
 ---@param frame Frame
 ---@return number?
 local function NumPoints(frame)
+    if Core:IsUnmeasurable(frame) then return nil end
+
     return Core:SafeValue(frame:GetNumPoints())
 end
 

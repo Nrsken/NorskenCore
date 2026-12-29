@@ -22,7 +22,6 @@ Opening and closing anchors mode and the box, the keys and combat while it's ope
 ]]
 
 local GetCurrentKeyBoardFocus = GetCurrentKeyBoardFocus
-local scrubsecretvalues = scrubsecretvalues
 local IsControlKeyDown = IsControlKeyDown
 local IsAltKeyDown = IsAltKeyDown
 local CreateFrame = CreateFrame
@@ -225,7 +224,9 @@ function Anchors:SetBox(key)
     if Anchors.isActive and not Anchors.boxKey then return end
 
     local entry = key and Anchors.registry[key]
-    if not (entry and entry.addon == self.addon) or Core:InCombat() then
+    -- One on a real nameplate can't be measured, so it gets none
+    local boxed = entry and entry.addon == self.addon and not (entry.frame and Core:IsUnmeasurable(entry.frame))
+    if not boxed or Core:InCombat() then
         Anchors:Exit()
         return
     end
@@ -260,7 +261,7 @@ function Anchors:Exit()
     -- Pinned where they are, as what they track can hide or move while they fade
     for _, overlay in pairs(Anchors.overlays) do
         if overlay:IsShown() then
-            local left, bottom, width, height = scrubsecretvalues(overlay:GetRect())
+            local left, bottom, width, height = Core:GetSafeRect(overlay)
             overlay:ClearAllPoints()
             if left and bottom and width and height then
                 overlay:SetPoint('BOTTOMLEFT', UIParent, 'BOTTOMLEFT', left, bottom)

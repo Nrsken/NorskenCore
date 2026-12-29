@@ -5,6 +5,7 @@ local Restricted = Core.Ace:NewModule('Restricted', 'AceEvent-3.0')
 
 local UnitGroupRolesAssigned = UnitGroupRolesAssigned
 local UnitAffectingCombat = UnitAffectingCombat
+local scrubsecretvalues = scrubsecretvalues
 local InCombatLockdown = InCombatLockdown
 local geterrorhandler = geterrorhandler
 local canaccessvalue = canaccessvalue
@@ -86,6 +87,25 @@ function Core:SafeValue(value)
         return value
     end
     return nil
+end
+
+---Whether a region hangs off a nameplate, which addons can't measure
+---@param region ScriptRegion
+---@return boolean
+function Core:IsUnmeasurable(region)
+    return self:SafeValue(region:IsAnchoringRestricted()) == true
+end
+
+---A region's rect, nil while it's secret, on a nameplate or not laid out
+---@param region ScriptRegion
+---@return number? left
+---@return number? bottom
+---@return number? width
+---@return number? height
+function Core:GetSafeRect(region)
+    if self:IsUnmeasurable(region) then return nil end
+
+    return scrubsecretvalues(region:GetRect())
 end
 
 ---@param unit string

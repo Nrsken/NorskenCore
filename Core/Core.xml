@@ -21,6 +21,7 @@
     <Script file='..\Frames\Update.lua' />
     <Script file='..\Frames\Style.lua' />
     <Script file='..\Frames\Position.lua' />
+    <Script file='..\Frames\Nameplate.lua' />
     <Script file='InjectAPI.lua' />
     <Script file='Formatting.lua' />
     <Script file='Encoding.lua' />

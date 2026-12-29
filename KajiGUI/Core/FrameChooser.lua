@@ -187,8 +187,9 @@ function Chooser:_UpdateBox()
     local target = self.target
     if not target or not target.GetRect then return end
 
-    local left, bottom, width, height = target:GetRect()
-    if not left or not width or width <= 0 or height <= 0 then
+    -- A nameplate can be under the cursor, which has no readable rect
+    local left, bottom, width, height = Core:GetSafeRect(target)
+    if not (left and bottom and width and height) or width <= 0 or height <= 0 then
         self.box:Hide()
         self.plate:Hide()
         return

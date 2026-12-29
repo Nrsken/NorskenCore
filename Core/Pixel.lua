@@ -372,6 +372,8 @@ local parentOf = setmetatable({}, WEAK_KEYS)
 ---@return boolean movable
 ---@return boolean? moved placed some other way since, so it's no longer ours to move
 local function StillPlaced(object, parent, spot)
+    if Core:IsUnmeasurable(object) then return false end
+
     -- Hung off secret geometry this reads back secret too
     local secret = object:IsAnchoringSecret()
     if not canaccessvalue(secret) or secret then return false end
@@ -402,6 +404,8 @@ end
 ---@return number? gridBottom
 ---@return number? step the object's pixel, see GetStep
 local function GetAnchorBase(object, point, relativeTo, relativePoint)
+    if Core:IsUnmeasurable(relativeTo) then return end
+
     local objF = POINT_FRACTION[point]
     local relF = POINT_FRACTION[relativePoint]
     local relLeft = objF and relF and Core:SafeValue(relativeTo:GetLeft())

@@ -15,7 +15,8 @@
 -- What NCApplyPosition places a frame from, a module's or display's settings
 ---@class NorskenCore.PositionedSettings
 ---@field Position NorskenCore.Position
----@field anchorFrameType string? 'SELECTFRAME' anchors to ParentFrame, anything else to UIParent
+---@field anchorFrameType string? 'SELECTFRAME' anchors to ParentFrame, 'NAMEPLATE' to AnchorUnit's, anything else to UIParent
+---@field AnchorUnit string? one of Core.NAMEPLATE_UNITS, set wherever anchorFrameType can be 'NAMEPLATE'
 ---@field ParentFrame string? a frame's global name, set wherever anchorFrameType can be 'SELECTFRAME'
 ---@field anchorFrameParent boolean? on 'SELECTFRAME' it also takes ParentFrame as its parent
 ---@field Strata string? nil places at MEDIUM

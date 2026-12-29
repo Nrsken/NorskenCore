@@ -332,7 +332,7 @@ function Anchors:UpdateOverlay(key)
 
     -- Only the box follows overlayFrame, a drag still moves the entry's own frame
     local target = hasBounds and frame or entry.overlayFrame or frame
-    local x, y, width, height = scrubsecretvalues(target:GetRect())
+    local x, y, width, height = Core:GetSafeRect(target)
     if x and y and width and height then
         local ratio = target:GetEffectiveScale() / UIParent:GetEffectiveScale()
         x, y, width, height = x * ratio, y * ratio, width * ratio, height * ratio
@@ -472,7 +472,7 @@ end
 ---@return number? x on whole pixels, in UIParent's units
 ---@return number? y
 local function PointOnScreen(region, point)
-    local left, bottom, width, height = scrubsecretvalues(region:GetRect())
+    local left, bottom, width, height = Core:GetSafeRect(region)
     local fraction = Pixel.POINT_FRACTION[point]
     if not (left and bottom and width and height and fraction) then return end
 

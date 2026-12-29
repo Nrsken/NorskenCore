@@ -28,7 +28,11 @@ end
 ---@return Frame? picked nil while not on a picked frame or before that frame exists
 local function ParentToAnchor(self, Config, home)
     local selected = Config.anchorFrameType == 'SELECTFRAME'
+    local onNameplate = Config.anchorFrameType == 'NAMEPLATE'
     local picked = selected and _G[Config.ParentFrame] or nil
+    if onNameplate then
+        picked = Core:GetNameplateAnchor(Config.AnchorUnit)
+    end
     if selected and Config.ParentFrame and not picked then
         waiting[self] = Config
         events:RegisterEvent('ADDON_LOADED')
@@ -36,7 +40,8 @@ local function ParentToAnchor(self, Config, home)
         waiting[self] = nil
     end
 
-    if picked and Config.anchorFrameParent then
+    -- On a nameplate it always goes along, as it has to hide with it
+    if picked and (onNameplate or Config.anchorFrameParent) then
         if not homes[self] then
             homes[self] = home or self:GetParent()
             self:SetIgnoreParentScale(true)
@@ -44,6 +49,7 @@ local function ParentToAnchor(self, Config, home)
             events:RegisterMessage('NRSKNUI_PIXEL_SCALE_CHANGED', MatchUIScale)
         end
         self:SetParent(picked)
+        Core:UpdateNameplateAnchors()
         return picked
     end
 
@@ -58,6 +64,7 @@ local function ParentToAnchor(self, Config, home)
     end
     if home then
         self:SetParent(home)
+        Core:UpdateNameplateAnchors()
     end
 
     return picked

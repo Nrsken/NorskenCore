@@ -20,7 +20,6 @@ Dragging a box with its snapping and what the mouse does on one
 ]]
 
 local GetCursorPosition = GetCursorPosition
-local scrubsecretvalues = scrubsecretvalues
 local IsControlKeyDown = IsControlKeyDown
 local IsShiftKeyDown = IsShiftKeyDown
 local CreateFrame = CreateFrame
@@ -91,7 +90,7 @@ dragUpdateFrame:Hide()
 ---@return number? height
 local function ScreenRect(region)
     -- A display holding an aura can have a secret rect
-    local x, y, width, height = scrubsecretvalues(region:GetRect())
+    local x, y, width, height = Core:GetSafeRect(region)
     if not (x and y and width and height) then return end
 
     local ratio = region:GetEffectiveScale() / UIParent:GetEffectiveScale()
@@ -334,7 +333,7 @@ local function OnDragStart(overlay)
     dragStep = Pixel.GetStep(frame)
 
     -- The box is what snaps, it can be bigger than the frame (a group's area)
-    local boxLeft, boxBottom, boxWidth, boxHeight = scrubsecretvalues(overlay:GetRect())
+    local boxLeft, boxBottom, boxWidth, boxHeight = Core:GetSafeRect(overlay)
     if boxLeft and boxBottom and boxWidth and boxHeight then
         dragBox = { boxLeft, boxLeft + boxWidth, boxBottom, boxBottom + boxHeight, boxLeft + boxWidth / 2, boxBottom + boxHeight / 2 }
     else
