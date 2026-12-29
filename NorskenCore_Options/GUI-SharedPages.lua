@@ -897,6 +897,29 @@ function Shared:RegisterGlobalPage(gui, addon, open, extra)
     })
 end
 
+---The mark and name in a window's header, new each time as a window paints its own layers
+---@param addon table
+---@param oneLine? boolean for a slim header, a smaller mark and no version under the name
+---@return KajiGUIWindowLogo
+function Shared:WindowLogo(addon, oneLine)
+    return {
+        layers = {
+            {
+                texture = Core.Media.Logo,
+                glow = Core.Media.LogoGlow,
+                size = oneLine and 24 or 40,
+                anchor = { 'LEFT', 'LEFT', oneLine and -11 or -8, 1 },
+                color = 'accent',
+                alpha = 1,
+            },
+        },
+        title = 'Norsken',
+        titleAccent = addon.shortName,
+        version = not oneLine and addon:GetVersionText() or nil,
+        oneLine = oneLine,
+    }
+end
+
 local HEADER_TOOLTIPS = {
     close = L['Close Settings'],
     home = L['Open Home Page'],
