@@ -72,6 +72,9 @@ Core.SUBREGION_TEMPLATES = {
         Color = { 1, 1, 1, 1 },
         -- %p/%t take the shared Duration Text colors over Color
         GlobalTimeColor = false,
+        -- %dotted and %enemies turn this color once every enemy has the debuff
+        UseAllDottedColor = true,
+        AllDottedColor = { 0.16, 1, 0.24, 1 },
         TimeFormat = 'global',
         PrecisionBelow = 3,
         Precision = 1,

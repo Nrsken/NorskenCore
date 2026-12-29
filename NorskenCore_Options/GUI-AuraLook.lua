@@ -639,9 +639,10 @@ end
 ---@param display table the first display the text is on
 ---@param isValue (fun(trigger: table): boolean)?
 ---@param dropped string? see AuraLookTextContext
+---@param checkCount (fun(text: string, display: table): boolean, string?)? see AuraLookTextContext
 ---@return string[] notes
 ---@return string level
-local function TextNotes(text, display, isValue, dropped)
+local function TextNotes(text, display, isValue, dropped, checkCount)
     local triggers = display.Triggers
     local readsTime, _, _, readsCount, source = Reads(text, triggers, isValue)
     local sourceTrigger = source and triggers[source]
@@ -678,6 +679,13 @@ local function TextNotes(text, display, isValue, dropped)
     if dropped then
         notes[#notes + 1] = DROPPED_NOTES[dropped]
         level = 'warning'
+    end
+    if checkCount then
+        local _, problem = checkCount(text, display)
+        if problem then
+            notes[#notes + 1] = problem
+            level = 'warning'
+        end
     end
     return notes, level
 end
@@ -826,6 +834,7 @@ end
 ---@field isValue (fun(trigger: table): boolean)? a trigger whose %p is a value, not a time
 ---@field codes (fun(triggers: table[]): AuraLookCodeSection[])? the text panel's section per trigger
 ---@field noColor boolean? the caller colours it, so it has no Color row
+---@field checkCount (fun(text: string, display: table): boolean, string?)? whether it holds %dotted and why it can't count
 
 ---@param card table
 ---@param page table
@@ -856,7 +865,7 @@ function AuraLook.TextRows(card, page, element, set, mixed, key, ctx)
     local triggers = displays[1].Triggers
     local readsTime, readsValue, readsPower, readsCount = Reads(element.Text, triggers, ctx.isValue)
     local groupTrigger = not triggers[1] and displays[1].Trigger
-    local notes, level = TextNotes(element.Text, displays[1], ctx.isValue, ctx.dropped)
+    local notes, level = TextNotes(element.Text, displays[1], ctx.isValue, ctx.dropped, ctx.checkCount)
 
     local textRow = card:Row(ROW_HEIGHT)
     if not main then
@@ -964,6 +973,35 @@ function AuraLook.TextRows(card, page, element, set, mixed, key, ctx)
                     set({ 'GlobalTimeColor' }, checked, Apply.Color)
                     page:Refresh()
                 end,
+            })
+        end
+        local readsDotted = false
+        if ctx.checkCount then
+            for _, display in ipairs(displays) do
+                readsDotted = readsDotted or ctx.checkCount(display.SubRegions[ctx.slot].Text, display)
+            end
+        end
+        if readsDotted then
+            local allDotted = key .. ':allDotted'
+            page:SetCondition(allDotted, function() return element.UseAllDottedColor or mixed({ 'UseAllDottedColor' }) end)
+            local dottedRow = card:Row(ROW_HEIGHT)
+            dottedRow:Checkbox(L['Use All Dotted Color'], {
+                width = 0.5,
+                conditions = { shown },
+                tooltip = L['Colors the text once every counted enemy has the debuff.'],
+                value = element.UseAllDottedColor,
+                mixed = mixed({ 'UseAllDottedColor' }),
+                callback = function(checked)
+                    set({ 'UseAllDottedColor' }, checked, Apply.Color)
+                    page:Refresh()
+                end,
+            })
+            dottedRow:ColorPicker(L['All Dotted Color'], {
+                width = 0.5,
+                conditions = { shown, allDotted },
+                value = element.AllDottedColor,
+                mixed = mixed({ 'AllDottedColor' }),
+                callback = function(r, g, b, a) set({ 'AllDottedColor' }, { r, g, b, a }, Apply.Color) end,
             })
         end
     end
@@ -1520,6 +1558,7 @@ end
 ---@field pipName string? a split power bar's "Rune"
 ---@field isValue (fun(trigger: table): boolean)? see TextRows
 ---@field codes (fun(triggers: table[]): AuraLookCodeSection[])? see TextRows
+---@field checkCount (fun(text: string, display: table): boolean, string?)? see TextRows
 ---@field dropped table<table, string>? texts an aura button leaves empty, see Core:DroppedAuraTexts
 ---@field auraGroup boolean? an aura group's button, whose dropped texts are found here
 ---@field rows fun(card: table, page: table, element: table, set: function, mixed: function, key: string)? kinds this file doesn't draw
@@ -1598,7 +1637,7 @@ function AuraLook.SubElements(card, page, displays, apply, opts)
         local slot = dropped and dropped[element] or nil
         local notice
         if element.type == 'text' then
-            local notes, level = TextNotes(element.Text, first, opts.isValue, slot)
+            local notes, level = TextNotes(element.Text, first, opts.isValue, slot, opts.checkCount)
             notice = level == 'warning' and { text = notes } or nil
         end
         local expanded = Section(card, key, title, {
@@ -1643,6 +1682,7 @@ function AuraLook.SubElements(card, page, displays, apply, opts)
                     dropped = slot,
                     isValue = opts.isValue,
                     codes = opts.codes,
+                    checkCount = opts.checkCount,
                 })
             elseif element.type == 'border' then
                 BorderRows(card, page, element, set, mixed, key, opts.pipName)

@@ -401,6 +401,8 @@
 ---@field FontShadow NorskenCore.FontShadow? text
 ---@field FontSize number? text
 ---@field GlobalTimeColor boolean? text, the shared Duration Text colors for %p and %t
+---@field UseAllDottedColor boolean? text, only one with %dotted reads it
+---@field AllDottedColor number[]? text
 ---@field TimeFormat string? text
 ---@field PrecisionBelow number? text
 ---@field Precision number? text

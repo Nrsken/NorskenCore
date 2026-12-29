@@ -43,6 +43,7 @@
     <Script file='..\Auras\Look.lua' />
     <Script file='..\Auras\Display.lua' />
     <Script file='..\Auras\Sounds.lua' />
+    <Script file='..\Auras\Count.lua' />
     <Script file='LoadConditions.lua' />
     <Script file='PreviewManager.lua' />
     <Script file='..\Anchors\Anchors.lua' />

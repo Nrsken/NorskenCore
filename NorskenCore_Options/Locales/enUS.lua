@@ -357,3 +357,6 @@ L['Hangs an ElvUI mover off %s.'] = true
 L['Remove %s, it goes back where it was before.'] = true
 L["Link frames to %s in EllesmereUI's unlock mode."] = true
 L['Open CDM Anchor'] = true
+L['Use All Dotted Color'] = true
+L['All Dotted Color'] = true
+L['Colors the text once every counted enemy has the debuff.'] = true
